@@ -533,6 +533,15 @@ tourne vers le joueur, vient à 1 m de lui sans quitter son trottoir, et frappe 
 quand le joueur est à 6 m, en voiture ou à terre, et fuit au cinquième coup reçu. Un coup lourd le met toujours au sol. Frappé sur
 un passage piéton, tout le monde fuit. Lignes de journal : « is hit by the player », « hits back from ».
 
+**Qui fuit s'éloigne** (`GTPWalk::FleeHow`, `-CrowdFleeWise=0` comme avant) : sur le film, certains couraient vers le héros et passaient
+juste à côté de lui. Le sens était choisi une seule fois, sur le premier pas du trottoir, et qui attrapait la panique fuyait la personne
+qui l'avait, donc vers le héros quand il était derrière elle. Ils regardent maintenant 18 m plus loin le long des rues, des deux côtés,
+prennent le chemin qui les garde le plus loin de lui, regardent de nouveau deux fois par seconde, ne font demi-tour que pour un chemin
+nettement meilleur, et la panique dit ce qu'elle fuit. Ce qu'ils fuient suit le joueur quand c'était là où il était. Au fond d'une impasse
+dont il tient l'entrée, ils restent debout et le regardent. Calculé par `tools/pedestrians/flee_test.cpp` sur les trottoirs de la ville :
+1,0 % de ceux qui courent arrivaient sur un héros immobile, plus aucun ; 3,4 puis 1,2 % quand il court après l'un d'eux. Journal :
+« crowd: running away ». Pas vu en jeu à l'écriture.
+
 **L'arme dans la main du joueur se voit** (`-CrowdGunSeen=0` : seulement une arme tenue sur quelqu'un, ou un tir), à 9 m, par qui a
 le joueur devant lui sans mur entre eux, plus tôt de près : le craintif fuit, le calme presse le pas, le figé regarde puis fuit, le
 hardi tend les mains, le curieux filme. Sur un film du 24 décembre, des gens passaient à 1 m de l'arme sans rien faire. Journal :

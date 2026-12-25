@@ -493,6 +493,14 @@ dodge count (`UGTPCombatMeleeComponent::Strike`). He stops 8 to 14 s later, when
 after the fifth blow he takes. A heavy blow still puts him on the ground. Hit on a crossing everybody runs. Log lines: "is hit by
 the player", "hits back from".
 
+**Who runs away runs away** (`GTPWalk::FleeHow`, `-CrowdFleeWise=0` as before): on the film some ran up to the hero and right past him.
+The way was chosen once, by the first step of the walkway, and whoever caught the panic ran from the person who had it, towards the
+hero when he stood beyond. They now look 18 m ahead along the streets, both ways, take the way that keeps them furthest from him, look
+again twice a second, turn round only for a clearly better way, and the panic says what it is about. What they run from moves with the
+player when it was where he stood. In a dead end behind him they stand and watch. Worked out by `tools/pedestrians/flee_test.cpp` on the
+walkways of the city: 1.0 % of those who run came up to a hero who stands, none now; 3.4 then 1.2 % when he runs after one of them. Log:
+"crowd: running away". Not seen in the game when written.
+
 **A gun in the player's hand is seen** (`-CrowdGunSeen=0`: only a gun held on somebody, or a shot), on 9 m, by who has the player
 before him and no wall between, nearer sooner: the timid runs, the quiet hurries away, the frozen stares then runs, the bold holds
 his hands out, the curious films. On a film of 24 December people walked past the gun at 1 m. Log: "saw a gun in his hand".

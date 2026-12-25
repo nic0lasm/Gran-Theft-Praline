@@ -159,6 +159,10 @@ jobs:
           /tmp/walk_flow_test
           printf '#include "GTPWalkFlow.h"\nint main() { return 0; }\n' > /tmp/hdr_walk_flow.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_walk_flow.cpp
+      - name: Whoever runs from the player runs away from him
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/flee_test.cpp -o /tmp/flee_test
+          /tmp/flee_test
       - name: Passers-by go from standing to walking without a jump, at the pace of their speed
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/gait_test.cpp -o /tmp/gait_test

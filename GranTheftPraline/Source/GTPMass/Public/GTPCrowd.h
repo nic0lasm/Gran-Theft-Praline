@@ -536,6 +536,9 @@ private:
 	/** Few in pink and lilac (GTPPersonColours::FKeeper, -CrowdFewPinks=0: a quarter of them), and how many numbers were passed over. */
 	bool bFewPinks = true;
 	int32 LooksPassedOver = 0;
+	/** Who runs away and came up to the player on his way there, this time (one a person), and how many since the start. */
+	TArray<uint8> RanUpToPlayer;
+	int32 RunawaysAtPlayer = 0;
 	int32 GarmentsDyed = 0;
 	int32 BodiesColoured = 0;
 	int32 SameBodyAgain = 0;

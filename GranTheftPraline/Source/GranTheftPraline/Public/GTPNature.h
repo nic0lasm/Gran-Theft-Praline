@@ -566,7 +566,7 @@ inline EWent Go(const GTPWalk::FGraph& G, FAct& Act, GTPWalk::FWalker& W, const 
 	const auto Runs = [&G, &W, &S, &Act](float Seconds)
 	{
 		GTPWalk::Flee(G, W, Act.At, S);
-		W.FleeTimeLeft = Seconds;
+		W.FleeTimeLeft = W.FleeTimeLeft > 0.f ? Seconds : 0.f; // cornered, he stands
 	};
 	// Knocked down, held up, put elsewhere: that comes first.
 	if (W.Edge < 0 || W.Down > 0.f || (W.Pause > 0.f && W.PauseKind == GTPWalk::EPause::HandsUp))

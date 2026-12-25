@@ -180,6 +180,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 Nature = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdNature="), Nature);
 	bNature = Nature != 0;
+	int32 FleeWise = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdFleeWise="), FleeWise);
+	Settings.bFleeWise = FleeWise != 0;
 	int32 HitBack = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdHitBack="), HitBack);
 	bHitBack = bNature && bLife && HitBack != 0;
@@ -2287,6 +2290,7 @@ void UGTPCrowdSubsystem::StepNatures(float DeltaTime)
 	const bool bThere = Pawn && Pawn->IsA<ACharacter>() && !(Health && Health->IsDead());
 	const GTPWalk::FPoint Player{static_cast<float>(PlayerLocation.X), static_cast<float>(PlayerLocation.Y)};
 	UGTPPedestrianSubsystem* Voices = GetWorld() ? GetWorld()->GetSubsystem<UGTPPedestrianSubsystem>() : nullptr;
+	RanUpToPlayer.SetNumZeroed(Entities.Num());
 	for (int32 Index = 0; Index < Entities.Num(); ++Index)
 	{
 		FGTPCrowdWalkerFragment* W = WalkerOf(Index);
@@ -2298,6 +2302,32 @@ void UGTPCrowdSubsystem::StepNatures(float DeltaTime)
 		if (!bThere && W->Act.Do == GTPNature::EDo::Fight)
 		{
 			W->Act.For = FMath::Min(W->Act.For, 0.8f);
+		}
+		if (Settings.bFleeWise)
+		{
+			// Whom they run from does not stay where he was: a shot or a theft was his if he stood there.
+			if (W->Walker.FleeTimeLeft > 0.f && GTPWalk::Distance(W->Walker.Threat, Player) < 500.f)
+			{
+				W->Walker.Threat = Player;
+			}
+			if (W->Act.IsWaiting() && (W->Act.Do == GTPNature::EDo::Run || W->Act.Do == GTPNature::EDo::Hurry) && GTPWalk::Distance(W->Act.At, Player) < 500.f)
+			{
+				W->Act.At = Player;
+			}
+		}
+		if (W->Walker.FleeTimeLeft <= 0.f)
+		{
+			RanUpToPlayer[Index] = 0;
+		}
+		else if (!RanUpToPlayer[Index] && GTPWalk::Distance(At, Player) < 250.f && Graph.IsValidEdge(W->Walker.Edge))
+		{
+			GTPWalk::FPoint Place, Way;
+			GTPWalk::Locate(Graph, W->Walker, Place, Way);
+			if ((Player.X - At.X) * Way.X + (Player.Y - At.Y) * Way.Y > 0.5f * GTPWalk::Distance(At, Player))
+			{
+				RanUpToPlayer[Index] = 1;
+				++RunawaysAtPlayer;
+			}
 		}
 		const GTPNature::EWent Went = GTPNature::Go(Graph, W->Act, W->Walker, At, Player, DeltaTime, Settings);
 		if (Went == GTPNature::EWent::Hits)
@@ -2483,6 +2513,8 @@ void UGTPCrowdSubsystem::TellNatures() const
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: natures: %s; happened since the start: %d shots, %d crashes, %d run over, %d thefts, %d fights, %d killings, %d bumps, %d hard bumps, %d hit by the player's fists, %d saw a gun in his hand; people ran %d times, hurried off %d, looked %d, filmed %d, called %d, protested %d, crouched %d, hit back %d (%d blows, %d on the player), went on %d; now %d look, %d film, %d call, %d protest, %d with their hands before them, %d crouch, %d fight"),
 		bNature ? TEXT("on") : TEXT("off (-CrowdNature=0)"), Happened[0], Happened[1], Happened[2], Happened[3], Happened[4], Happened[5], Happened[6], Happened[7], Happened[10], Happened[11],
 		DoneAboutIt[1], DoneAboutIt[2], DoneAboutIt[3], DoneAboutIt[4], DoneAboutIt[5], DoneAboutIt[6], DoneAboutIt[8], DoneAboutIt[9], BlowsBack, BlowsBackHit, WentOn, Now[3], Now[4], Now[5], Now[6], Now[7], Now[8], Now[9]);
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: running away: %s; %d ran up to within 2.5 m of the player since the start"),
+		Settings.bFleeWise ? TEXT("they look where the street leads") : TEXT("as before (-CrowdFleeWise=0)"), RunawaysAtPlayer);
 }
 
 void UGTPCrowdSubsystem::OnLoud(const FVector& Where, float Radius, AActor* Cause)
@@ -3513,7 +3545,7 @@ void UGTPCrowdSubsystem::SpreadPanic()
 					TellOne(*O, GTPNature::EEvent::Panic, W->Walker.Threat, static_cast<float>(FVector::Dist2D(O->Location, W->Location)));
 					continue;
 				}
-				if (GTPWalk::CatchPanic(Graph, O->Walker, W->Walker.Generation, Source, Settings, ReactionRng))
+				if (GTPWalk::CatchPanic(Graph, O->Walker, W->Walker.Generation, Source, Settings, ReactionRng, &W->Walker.Threat))
 				{
 					const int32 Slot = NearEntity.IndexOfByKey(Other);
 					if (UGTPThreatResponseComponent* Fear = NearActors.IsValidIndex(Slot) && NearActors[Slot] ? NearActors[Slot]->FindComponentByClass<UGTPThreatResponseComponent>() : nullptr)
