@@ -145,3 +145,14 @@ arrest, the on-foot camera pressed into a granite wall with the player's legs fi
   from the shoulders, body hidden ...%, up to N parts hidden in the way` and `chase camera (10 s): squeezed ...% (last
   by <actor>), raised up to ... cm, arm down to ... cm of ..., up to N parts hidden in the way`.
 - Not proven: nothing compiles in the cloud. To judge on the video at the same moments.
+
+**Along a front the shoulder gives way before the arm (2026-12-25,** `GTPCameraShoulder.h`**).** Film of a run along the shops:
+nearest 16 cm, squeezed 100 % of the time, the player hidden 40 to 100 %, in and out of the picture at every pilaster. The camera
+stands 38 cm to his right; with the front on his right, its way there ends in the wall after a few centimetres. It now tries, when the
+arm has no room, the places behind his head, over the other shoulder and a step further out (up to 95 cm), takes the one that keeps
+the arm longest, and comes back to its shoulder once there has been room there for 0.7 s. Aiming is unchanged: the shoulder is the
+weapon's. When the camera is in his head all the same he is hidden at once, and shown again only 15 cm further out for 0.15 s; his
+hair comes back two frames after his head, for it was drawn for one image where the head had been (the loose tuft seen on that film).
+In the model (`tools/character/camera_shoulder_test.cpp`, a front with pilasters, the view up to 24 degrees off it): 284 cm from him
+on average instead of 181, nearer than 120 cm 1 % of the time instead of 35. `-CamShoulder=0`: always its own shoulder, as before. The
+line of every 10 s ends with "off its shoulder for a wall ...%". Neither compiled nor seen when written.

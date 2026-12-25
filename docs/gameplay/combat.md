@@ -389,6 +389,13 @@ Read in the logs of four films, nearly all at a run: 219 blows met nobody, 5 lan
 - **Log**: "melee: blow aided to X, 182 cm away, 40 degrees off, at 500 cm/s", then the line of the blow.
 - `-FistsAid=0`: as before. Neither compiled nor played when written.
 
+## A blow keeps clear of the walls (2026-12-25)
+
+Filmed: along a shop front, the player's arm went through it at every blow. The hand goes 76 cm ahead of him, and his capsule lets him stand at 35 cm from a wall. From the click until his arm is back he now looks for a wall in five directions, ahead and to both sides (`GTPMelee::FWallRoom`, `StepOffWalls`), and is taken off it, by the movement component, as far as his arm is long: 90 cm ahead, 58 to the sides, at 420 cm/s at most. Nothing changes along the wall: he runs on. Only the player, on foot, on the ground. In the model (any facing, 35 to 120 cm from the wall, standing, walking, running along it or into it, 30 to 144 images a second) the arm goes 2 cm in at most, instead of 52.
+
+- **Log**: "melee: a wall was 40 cm too near for the blow, he was taken off it".
+- `-FistsWallRoom=0`: as before. Neither compiled nor played when written.
+
 ## The fists tried by themselves (2026-12-25)
 
 `-Pedestrians=mass -PunchTest` tries the hero's fists on the passers-by without anybody at the keyboard (`GTPPunchTest.h`), 12 s after the start (`-PunchTestAfter=<seconds>`), seen from the side. Each case makes its own scene: the nearest place of a walkway, up to 55 m away, with room for two and for the camera on level ground; somebody near is brought there, whatever he was at, the hero is put at 90 cm from him, the others within 3.5 m are put elsewhere out of sight. That person stands and looks one way until the blows are given (the first version waited for somebody alone on a sidewalk and found nobody in 90 s: rue de la République is a pedestrian street, which it left out):

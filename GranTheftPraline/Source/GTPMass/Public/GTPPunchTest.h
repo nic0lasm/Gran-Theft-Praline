@@ -108,6 +108,8 @@ private:
 	TArray<float> Blows;
 	double LastBlow = 0.0;
 	int32 BlowsBack = 0;
+	/** The crowd's own count of blows thrown at the player when this case began: those that meet nobody too. */
+	int32 ThrownBefore = 0;
 	float DamageBack = 0.f;
 
 	bool bPausedCamera = false;

@@ -415,7 +415,7 @@ personne ne regarde en ont moins. Pas au volant (plus de 7 m/s).
 Quand il vient d'arriver (le départ, une mission, un hôpital : un saut de plus de 60 m), la rue elle-même est remplie dans la
 première seconde, avant qu'il ne la voie, à partir de 8 m ; ensuite les gens vont et viennent comme ci-dessus.
 
-**Devant un joueur qui court (`-CrowdRunAhead=1`, éteint par défaut depuis les premiers films).** Les films se contredisent : une paire donne 11,5 personnes vues avec et 15,8 sans ; dans l'autre, le joueur « avec » est resté contre un mur toute la seconde moitié, et sur les 30 s d'avant, où les deux suivent le même chemin, 14,0 avec et 10,4 sans. À comparer de nouveau, deux fois chacun, sur un trajet sans mur (« crowd: put back » écrit où il est : deux lignes au même endroit, il est arrêté). Il traverse ces 50 m en dix secondes, et dépasse les gens envoyés
+**Devant un joueur qui court (`-CrowdRunAhead=1`, éteint par défaut depuis les premiers films).** Deux films du même trajet, aller et retour, une passe chacun : 11,7 personnes vues avec et 13,3 sans (12,6 et 11,1 à l'aller, 10,8 et 15,4 au retour), et moins de 57 images par seconde pendant 25 s au lieu de 10. Le modèle promettait 14,0 au lieu de 10,2 : il ne compte pas le retour. Une paire plus ancienne (frappe-2a) ne compare rien après 40 s, le joueur « avec » étant resté contre un mur (« crowd: put back » écrit où il est : deux lignes au même endroit, il est arrêté). Il traverse ces 50 m en dix secondes, et dépasse les gens envoyés
 avant qu'ils y soient. Jusqu'à 4,5 m/s, en proportion : 1,5 personne de plus voulue par m/s, un envoi toutes les 0,25 s au lieu de 0,4,
 sur un chemin de 50 m au plus au lieu de 70 (`GTPPassBy::AtSpeed`). Dans le modèle, sur la course mesurée en jeu rue de la République
 (5,2 m/s, où il donne 10,2 personnes vues comme le journal du jeu) : 14,0, et 15,4 au lieu de 11,6 dans l'autre sens ; en marchant, 15,2
@@ -447,6 +447,10 @@ lui 12 fois (20 à moins de 5 m, leur ombre peut se voir) ; selon la distance co
 `tools/pedestrians/pose_share_test.cpp`). Dans le modèle : 21 poses par image, puis 11, quand 45 personnes courent autour de lui ; 45, puis 17,
 dans une foule à moins de 15 m. Les mesures des pieds ne lisent que les corps qui ont une pose à chaque image. Journal : « crowd: poses:
 N bodies posed a frame », avec la part des images sous 58 par seconde. Ni compilé ni vu en jeu à l'écriture.
+
+**La même fuite, rejouée à l'identique (`-Pedestrians=mass -FleeTest`, `GTPFleeTest.h`, `GTPFleeScene.h`).** Deux parties n'ont jamais les mêmes gens au même endroit : un gain de quelques corps par image ne se distinguait pas du hasard. 12 s après le début (`-FleeTestAfter=<secondes>`), le héros est amené sur un tronçon droit et piéton de la rue de la République, toujours le même (`-FleeTestAt=<x>,<y>`, en cm, cherche ailleurs), après avoir vérifié que rien ne lui barre la route. 28 passants, toujours les mêmes, sont placés de 4 m derrière lui à 30 m devant, sur les trottoirs côte à côte. Deux secondes plus tard ils courent tous, dans le même sens que lui, pour fuir quelque chose à 14 m derrière lui, et lui court huit secondes, 45 m au plus, sans personne au clavier. Puis chacun est remis à sa place et tout recommence : une fois pour rien, puis cinq fois comptées, 40 s en tout. Les deux secondes de remise en place ne sont pas comptées. Les autres gens sont à des places tirées une fois d'un nombre fixe, à 55 m au moins, personne n'est envoyé dans la rue, et les tirages de la foule repartent des mêmes nombres à chaque fuite. Les commandes ne font rien, l'arrestation est coupée, le niveau de recherche remis à zéro. Restent libres : les voitures, la météo (`-DemoDeterministic=1` fixe leurs tirages), et les tirages de la marche elle-même.
+
+Journal : « FleeTest: he runs from ... to ... », une ligne par fuite, puis « FleeTest: done: -CrowdPoses=8: 5 flights, N images in 40 s; X bodies posed an image (most Y); ... » avec la médiane, le 99e centile, la part des images sous 58 par seconde, la médiane et le 99e centile du fil de jeu, le nombre de gens qui courent à moins de 30 m de lui et la distance qu'il a courue. Quand les images sont tenues à 60 par seconde, c'est le fil de jeu qu'il faut lire : il montre un gain que la durée d'une image cache. « VOID (pourquoi) » au lieu de « done » : moins de 20 personnes autour de lui en moyenne, quelque chose l'a retenu, ou il n'a pas couru aussi loin à chaque fois (4 m d'écart). `-FleeTestQuit` quitte le jeu ensuite. Le modèle, sur les trottoirs de la ville, compte 28 personnes à moins de 30 m tout du long, 22 corps animés par image selon la distance seule et 14 avec le compte tenu. Ni compilé ni lancé à l'écriture.
 
 **Les trottoirs doivent mener quelque part.** Ils s'arrêtaient à 60 m des maisons générées, au milieu de la plupart des rues de
 côté : au bout de la rue Simon Maupin (la « rue des Archers » des films), personne ne pouvait tourner le coin, et tout ce qui
@@ -574,6 +578,11 @@ tourne vers le joueur, vient à 1 m de lui sans quitter son trottoir, et frappe 
 6 points de vie ; la garde et l'esquive du joueur comptent (`UGTPCombatMeleeComponent::Strike`). Il s'arrête au bout de 8 à 14 s, ou
 quand le joueur est à 6 m, en voiture ou à terre, et fuit au cinquième coup reçu. Un coup lourd le met toujours au sol. Frappé sur
 un passage piéton, tout le monde fuit. Lignes de journal : « is hit by the player », « hits back from ».
+Le 25 décembre sur le PC, une passante a rendu neuf coups sans toucher personne. Frappée au milieu d'un pas, elle le finissait, dans
+le joueur ; elle était dessinée repoussée à côté de lui, et se tournait vers lui depuis sa place sur le graphe, jusqu'à un quart de
+tour à côté. Un coup coupe maintenant le pas, qui regarde quelque chose se tourne depuis l'endroit où on le voit, et qui se bat garde
+80 cm avec le joueur au lieu de 62. La ligne de journal dit de combien de degrés le coup était à côté. `nature_test.cpp` joue la
+scène des deux façons.
 
 **Un coup se voit sur le corps** (`GTPFlinch.h`, `-CrowdFlinch=0` : rien à voir, comme avant) : les réactions enregistrées n'ont pas
 d'effet sur ces corps, donc quelqu'un frappé au visage continuait comme si de rien n'était jusqu'à sa chute. Le dos plie maintenant dans

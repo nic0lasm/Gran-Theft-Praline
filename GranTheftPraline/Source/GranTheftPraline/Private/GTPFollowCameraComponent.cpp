@@ -80,6 +80,7 @@ void UGTPFollowCameraComponent::SetDriving(bool bDrive)
 	{
 		bManualRecenter = false;
 		SetBodyHidden(nullptr, false);
+		ShowLateParts(true);
 		Occluders.Clear();
 	}
 }
@@ -92,7 +93,12 @@ void UGTPFollowCameraComponent::SetBodyHidden(const ACharacter* Character, bool 
 	{
 		for (const TWeakObjectPtr<UPrimitiveComponent>& Part : HiddenBodyParts)
 		{
-			if (Part.IsValid())
+			if (Part.IsValid() && Part->GetClass()->GetName() == TEXT("GroomComponent"))
+			{
+				LateParts.Add(Part);
+				LateFrames = 2;
+			}
+			else if (Part.IsValid())
 			{
 				Part->SetHiddenInGame(false);
 				Part->SetCastHiddenShadow(false);
@@ -105,6 +111,9 @@ void UGTPFollowCameraComponent::SetBodyHidden(const ACharacter* Character, bool 
 	{
 		return;
 	}
+	// Hidden again before they were shown.
+	HiddenBodyParts.Append(LateParts);
+	LateParts.Reset();
 	TArray<AActor*> Actors;
 	const_cast<ACharacter*>(Character)->GetAttachedActors(Actors, false, true);
 	Actors.Add(const_cast<ACharacter*>(Character));
@@ -125,6 +134,23 @@ void UGTPFollowCameraComponent::SetBodyHidden(const ACharacter* Character, bool 
 			}
 		}
 	}
+}
+
+void UGTPFollowCameraComponent::ShowLateParts(bool bNow)
+{
+	if (LateParts.Num() == 0 || (!bNow && --LateFrames > 0))
+	{
+		return;
+	}
+	for (const TWeakObjectPtr<UPrimitiveComponent>& Part : LateParts)
+	{
+		if (Part.IsValid())
+		{
+			Part->SetHiddenInGame(false);
+			Part->SetCastHiddenShadow(false);
+		}
+	}
+	LateParts.Reset();
 }
 
 void UGTPFollowCameraComponent::NotifyLookInput()
@@ -297,14 +323,18 @@ void UGTPFollowCameraComponent::UpdateCamera(APlayerController* PC, const AChara
 		}
 	}
 	AimHeadOffset = bInstant ? TargetHeadOffset : FMath::Lerp(AimHeadOffset, TargetHeadOffset, AimRate);
-	const FVector Desired = SmoothedPivot + FVector(0.f, 0.f, AimHeadOffset)
-		+ Rotation.RotateVector(FVector(-CurrentArm, Shoulder.X * ShoulderSide, Shoulder.Y));
+	const FVector From = SmoothedPivot + FVector(0.f, 0.f, AimHeadOffset);
+	const auto PlaceFor = [this, &From, &Rotation, &Shoulder](float Share)
+	{
+		return From + Rotation.RotateVector(FVector(-CurrentArm, Shoulder.X * ShoulderSide * Share, Shoulder.Y));
+	};
 
 	// Collision, as in the genre: walls, ground and cars pull the arm in; people and small props (poles, bins,
 	// bollards) do not, they are hidden while in the way. Squeezed, the camera rises over the shoulder instead of
 	// pressing into the back of the head (gate 76: on the roofline against a wall, in the granite, legs in the picture).
 	float HitFraction = 1.f;
 	FVector Pivot = RawPivot;
+	FVector Desired = PlaceFor(Shoulders.Share);
 	FVector Wanted = Desired;
 	TArray<const AActor*> Ignored{Character, Camera};
 	{
@@ -314,6 +344,28 @@ void UGTPFollowCameraComponent::UpdateCamera(APlayerController* PC, const AChara
 	}
 	if (UWorld* World = GetWorld())
 	{
+		// A wall beside him: the camera goes behind his head or over the other shoulder before it comes any nearer.
+		static const bool bShoulder = [] {
+			int32 Value = 1;
+			FParse::Value(FCommandLine::Get(), TEXT("CamShoulder="), Value);
+			return Value != 0;
+		}();
+		if (bShoulder && AimAlpha < 0.01f)
+		{
+			GTPCameraShoulder::Step(Shoulders, [this, World, &RawPivot, &PlaceFor, &Ignored](float Share)
+			{
+				return GTPCameraProbe::Sweep(World, RawPivot, PlaceFor(Share), ProbeRadius, SmallObjectRadius, Ignored);
+			}, DeltaTime);
+			Shoulders.Share = bInstant ? GTPCameraShoulder::PlaceAt[Shoulders.Wanted] : Shoulders.Share;
+		}
+		else
+		{
+			// Aiming, the shoulder is the weapon's.
+			Shoulders.Wanted = GTPCameraShoulder::Home;
+			Shoulders.Share = FMath::Lerp(Shoulders.Share, 1.f, AimRate);
+		}
+		Desired = PlaceFor(Shoulders.Share);
+		Wanted = Desired;
 		FString Wall;
 		const float Flat = GTPCameraProbe::Sweep(World, RawPivot, Desired, ProbeRadius, SmallObjectRadius, Ignored, &Wall);
 		const float TargetLift = Flat < 1.f ? SqueezeLift * (1.f - Flat) : 0.f;
@@ -365,7 +417,8 @@ void UGTPFollowCameraComponent::UpdateCamera(APlayerController* PC, const AChara
 	Camera->GetCameraComponent()->SetFieldOfView(CurrentFOV);
 
 	// Pressed against a wall the camera ends up in the head: hide the body for the player only (shadow kept).
-	SetBodyHidden(Character, CurrentDistance < MinDistance);
+	ShowLateParts(false);
+	SetBodyHidden(Character, GTPCameraShoulder::StepInHead(InHead, CurrentDistance, MinDistance, DeltaTime));
 	// People and small props between the camera and the player's chest, hidden while they are in the way.
 	if (bHideOccluders)
 	{
@@ -376,6 +429,7 @@ void UGTPFollowCameraComponent::UpdateCamera(APlayerController* PC, const AChara
 	if (!bInstant)
 	{
 		StatSeconds += DeltaTime;
+		StatAside += Shoulders.Wanted != GTPCameraShoulder::Home ? DeltaTime : 0.f;
 		StatSqueezed += bSqueezed ? DeltaTime : 0.f;
 		StatBodyHidden += HiddenBodyParts.Num() > 0 ? DeltaTime : 0.f;
 		StatMaxLift = FMath::Max(StatMaxLift, CurrentLift);
@@ -383,9 +437,9 @@ void UGTPFollowCameraComponent::UpdateCamera(APlayerController* PC, const AChara
 		StatMaxOccluders = FMath::Max(StatMaxOccluders, LastOccluderCount);
 		if (StatSeconds >= 10.f)
 		{
-			UE_LOG(LogGTPFollowCamera, Log, TEXT("on-foot camera (10 s): squeezed %.0f%%, raised up to %.0f cm, nearest %.0f cm from the shoulders, body hidden %.0f%%, up to %d parts hidden in the way"),
-				100.f * StatSqueezed / StatSeconds, StatMaxLift, StatMinDistance, 100.f * StatBodyHidden / StatSeconds, StatMaxOccluders);
-			StatSeconds = StatSqueezed = StatBodyHidden = StatMaxLift = 0.f;
+			UE_LOG(LogGTPFollowCamera, Log, TEXT("on-foot camera (10 s): squeezed %.0f%%, raised up to %.0f cm, nearest %.0f cm from the shoulders, body hidden %.0f%%, up to %d parts hidden in the way, off its shoulder for a wall %.0f%%"),
+				100.f * StatSqueezed / StatSeconds, StatMaxLift, StatMinDistance, 100.f * StatBodyHidden / StatSeconds, StatMaxOccluders, 100.f * StatAside / StatSeconds);
+			StatSeconds = StatAside = StatSqueezed = StatBodyHidden = StatMaxLift = 0.f;
 			StatMinDistance = 1e6f;
 			StatMaxOccluders = 0;
 		}
@@ -418,6 +472,7 @@ void UGTPFollowCameraComponent::EndPlay(const EEndPlayReason::Type EndPlayReason
 {
 	Occluders.Clear();
 	SetBodyHidden(nullptr, false);
+	ShowLateParts(true);
 	if (Camera)
 	{
 		Camera->Destroy();

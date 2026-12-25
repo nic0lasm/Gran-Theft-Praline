@@ -150,3 +150,15 @@ l'arrestation, caméra à pied collée à un mur de granit avec les jambes du jo
 - **Lignes pour la porte**, une toutes les 10 s : `on-foot camera (10 s): ...` et `chase camera (10 s): ...` (part du
   temps coincée, hauteur atteinte, distance la plus courte, parties masquées).
 - Non prouvé : rien ne compile dans le cloud. À juger sur la vidéo aux mêmes moments.
+
+**Le long d'une façade, l'épaule cède avant la perche (25/12/2026,** `GTPCameraShoulder.h`**).** Film d'une course le long des
+boutiques : caméra à 16 cm au plus près, coincée 100 % du temps, joueur caché de 40 à 100 %, qui apparaît et disparaît à chaque
+pilastre. La caméra se tient 38 cm à sa droite ; avec la façade à droite, son chemin finit dans le mur au bout de quelques
+centimètres. Quand la perche n'a pas la place, elle essaie maintenant derrière la tête, au-dessus de l'autre épaule et un pas plus loin
+(jusqu'à 95 cm), prend l'endroit qui garde la perche la plus longue, et revient à son épaule quand la place y est depuis 0,7 s. En
+visée rien ne change : l'épaule est celle de l'arme. Si la caméra est quand même dans sa tête, il est caché tout de suite, et ne
+réapparaît que 15 cm plus loin depuis 0,15 s ; ses cheveux reviennent deux images après sa tête, car ils étaient dessinés pendant une
+image là où la tête avait été (la touffe détachée vue sur ce film). Dans le modèle (`tools/character/camera_shoulder_test.cpp`, une
+façade à pilastres, la vue jusqu'à 24 degrés de côté) : 284 cm de lui en moyenne au lieu de 181, à moins de 120 cm 1 % du temps au
+lieu de 35. `-CamShoulder=0` : toujours sa propre épaule, comme avant. La ligne de toutes les 10 s finit par « off its shoulder for a
+wall ...% ». Ni compilé ni vu à l'écriture.

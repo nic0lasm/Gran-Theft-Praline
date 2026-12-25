@@ -385,7 +385,7 @@ the wheel (faster than 7 m/s).
 When he has just come (the start, a mission, a hospital: a jump of more than 60 m), the street itself is filled within the first
 second, before he sees it, from 8 m on; people then come and go as above.
 
-**Before a player who runs (`-CrowdRunAhead=1`, off by default since the first films).** The films disagree: one pair gives 11.5 people seen with it and 15.8 without; in the other the player with it stood against a wall for the second half, and over the 30 s before that the two went the same way, 14.0 people with it and 10.4 without. To compare again, twice each, on a way that meets no wall ("crowd: put back" writes where he is: two lines at one place and he has stopped). He goes through those 50 m in ten seconds, and past the people sent
+**Before a player who runs (`-CrowdRunAhead=1`, off by default since the first films).** Two films of one same run, there and back, one pass each: 11.7 people seen with it and 13.3 without (12.6 and 11.1 on the way there, 10.8 and 15.4 on the way back), and under 57 images a second for 25 s instead of 10. The model promised 14.0 instead of 10.2: it does not count the way back. An earlier pair (frappe-2a) compares nothing after 40 s, the player with it stood against a wall ("crowd: put back" writes where he is: two lines at one place and he has stopped). He goes through those 50 m in ten seconds, and past the people sent
 before they are there. Up to 4.5 m/s, in proportion: 1.5 more people wanted for each m/s, one sent every 0.25 s instead of 0.4, on a
 way of 50 m at most instead of 70 (`GTPPassBy::AtSpeed`). In the model, on the run measured in the game along rue de la République
 (5.2 m/s, where it gives 10.2 people seen as the game's log did): 14.0, and 15.4 instead of 11.6 the other way; walking, 15.2 instead
@@ -414,6 +414,10 @@ second one, the others 12 to 20 times a second, and those behind him 12 (20 with
 that is less (`GTPPoseShare.h`, `tools/pedestrians/pose_share_test.cpp`). In the model: 21 poses an image, then 11, when 45 people run past;
 45, then 17, in a crowd within 15 m. The foot measures only read bodies posed at every image. Log: "crowd: poses: N bodies posed a frame",
 with the share of frames under 58 a second. Neither compiled nor seen in the game when written.
+
+**The same flight, played again and again (`-Pedestrians=mass -FleeTest`, `GTPFleeTest.h`, `GTPFleeScene.h`).** Two runs of the game never have the same people in the same place, so a gain of a few bodies an image could not be told from luck. 12 s after the start (`-FleeTestAfter=<seconds>`) the hero is taken to a straight pedestrian piece of rue de la République, always the same (`-FleeTestAt=<x>,<y>`, in cm, looks elsewhere), after checking that nothing stands in his way. 28 passers-by, always the same ones, are put from 4 m behind him to 30 m ahead, on the walkways side by side. After two seconds all of them run, the way he does, from something 14 m behind him, and he runs for eight seconds, 45 m at most, with nobody at the keyboard. Then everybody is put back and it starts again: once for nothing, then five times counted, 40 s in all. The two seconds of putting back are not counted. The other people are at places drawn once from a fixed number, 55 m away at the least, nobody is sent into the street, and the draws of the crowd begin again at each flight. The keys do nothing, the arrest is off, the level is cleared. Still free: the cars, the weather (`-DemoDeterministic=1` fixes the draws of both), and the draws of the walk itself.
+
+Log: "FleeTest: he runs from ... to ...", a line a flight, then "FleeTest: done: -CrowdPoses=8: 5 flights, N images in 40 s; X bodies posed an image (most Y); median, 99th centile, share of the images under 58 a second; game thread median and 99th centile; people who ran within 30 m of him, how far he ran". With the images held at 60 a second, read the game thread: it tells a gain that the time of an image hides. "VOID (why)" instead of "done": fewer than 20 people around him on average, something held him, or he did not run as far each time (4 m apart). `-FleeTestQuit` leaves the game after it. The model on the city's walkways has 28 people within 30 m all along, 22 bodies posed an image by distance alone and 14 with the count kept. Not compiled nor run when written.
 
 **The walkways must lead somewhere.** They stopped 60 m from the generated houses, in the middle of most side streets: at the end
 of rue Simon Maupin (the "rue des Archers" of the films) nobody could come round the corner, and all that was left hidden was
@@ -531,6 +535,10 @@ without leaving his walkway, and hits with one hand then the other, every 1 to 2
 dodge count (`UGTPCombatMeleeComponent::Strike`). He stops 8 to 14 s later, when the player is 6 m away, in a car or down, and runs
 after the fifth blow he takes. A heavy blow still puts him on the ground. Hit on a crossing everybody runs. Log lines: "is hit by
 the player", "hits back from".
+On the PC on 25 December one of them hit back nine times and met nobody. She had been hit in the middle of a step and finished it,
+into the player; she was drawn pushed aside of him, and turned to him from where the graph had her, up to a quarter turn off. A blow
+now stops the step short, whoever looks at something is turned to it from where he is seen, and a fighter keeps 80 cm from the player
+instead of 62. The log line gives how many degrees off the blow was. `nature_test.cpp` plays the scene both ways.
 
 **A blow is seen on the body** (`GTPFlinch.h`, `-CrowdFlinch=0`: nothing to see, as before): the recorded reactions have no effect on
 these bodies, so somebody hit in the face went on as if nothing had happened until he fell. The back now gives way in the direction of

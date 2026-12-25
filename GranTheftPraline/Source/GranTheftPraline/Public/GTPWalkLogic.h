@@ -1047,7 +1047,7 @@ inline FPoint WayGone(const FPoint& Before, const FPoint& Now, const FPoint& Alo
 }
 
 /** Direction the walker faces: the facade while looking at a window, else the walking direction. */
-inline FPoint Facing(const FGraph& G, const FWalker& W)
+inline FPoint Facing(const FGraph& G, const FWalker& W, const FPoint& Beside = FPoint())
 {
 	FPoint Pos, Dir;
 	Locate(G, W, Pos, Dir);
@@ -1058,8 +1058,8 @@ inline FPoint Facing(const FGraph& G, const FWalker& W)
 	}
 	if ((W.PauseKind == EPause::Gawk || W.PauseKind == EPause::HandsUp) && W.Pause > 0.f)
 	{
-		const float Dx = W.Threat.X - Pos.X;
-		const float Dy = W.Threat.Y - Pos.Y;
+		const float Dx = W.Threat.X - Pos.X - Beside.X;
+		const float Dy = W.Threat.Y - Pos.Y - Beside.Y;
 		const float Len = std::sqrt(Dx * Dx + Dy * Dy);
 		if (Len > 1.f)
 		{

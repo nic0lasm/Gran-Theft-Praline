@@ -543,6 +543,70 @@ static void TestAid()
 	}
 }
 
+/** Hits beside a straight front, X0 cm from him, that he runs along or into; returns how deep the fist or the elbow goes in it at most. */
+static float DeepInWall(bool bRoom, float X0, float Facing, float Speed, float Dt, float& OutFastest)
+{
+	using namespace GTPMelee;
+	const FWallRoom Room;
+	const float Lands = 0.2f;
+	float X = X0, V = Speed * std::cos(Facing), Deep = 0.f;
+	for (float T = 0.f; T < 0.55f; T += Dt)
+	{
+		// The player keeps pressing: what the movement gives back in a frame.
+		V += std::clamp(Speed * std::cos(Facing) - V, -2000.f * Dt, 2000.f * Dt);
+		for (int Look = 0; bRoom && Look < FWallRoom::Looks; ++Look)
+		{
+			const float A = Facing + Room.LookDeg[Look] / 57.29578f;
+			const float Out = std::cos(A); // the wall is ahead along +X
+			const float Free = Out > 0.01f ? X / Out : 1e6f;
+			if (Free < WallRoomAt(Room, Room.LookDeg[Look]))
+			{
+				V = -SpeedOffWall(Room, WallShort(Room, Room.LookDeg[Look], Free, Out), -V, Lands - T);
+			}
+		}
+		OutFastest = std::max(OutFastest, std::fabs(V));
+		X = std::max(X - V * Dt, 34.f); // his capsule holds him
+		// The hand goes 76 cm ahead (measured in the log), its fingers a little further; the elbow 50 to the side first.
+		const float Goes = std::clamp(T < Lands ? T / Lands : 1.f - (T - Lands) / 0.35f, 0.f, 1.f);
+		const float Fist = 86.f * Goes * Goes * (3.f - 2.f * Goes);
+		const float Elbow = 50.f * std::sin(3.14159f * std::clamp(T / 0.35f, 0.f, 1.f));
+		Deep = std::max({Deep, Fist * std::cos(Facing) - X, Elbow * std::fabs(std::sin(Facing)) - X});
+	}
+	return Deep;
+}
+
+static void TestWallRoom()
+{
+	using namespace GTPMelee;
+	const FWallRoom Room;
+	CHECK(std::fabs(WallRoomAt(Room, 0.f) - Room.AheadCm) < 0.01f && std::fabs(WallRoomAt(Room, -90.f) - Room.SideCm) < 0.01f);
+	CHECK(WallShort(Room, 0.f, 200.f, 1.f) == 0.f && WallShort(Room, 0.f, 40.f, 1.f) == Room.AheadCm - 40.f);
+	CHECK(SpeedOffWall(Room, 0.f, -300.f, 0.2f) == -300.f && SpeedOffWall(Room, 20.f, -300.f, 0.2f) == 100.f && SpeedOffWall(Room, 90.f, 0.f, 0.f) == Room.MostSpeed);
+	for (const bool bRoom : {false, true})
+	{
+		float Worst = 0.f, Sum = 0.f, Fastest = 0.f;
+		int Count = 0;
+		for (const float Dt : {1.f / 30.f, 1.f / 60.f, 1.f / 144.f})
+		{
+			for (float X0 = 35.f; X0 <= 120.f; X0 += 5.f)
+			{
+				for (int Facing = -90; Facing <= 90; Facing += 15)
+				{
+					for (const float Speed : {0.f, 200.f, 500.f})
+					{
+						const float Deep = DeepInWall(bRoom, X0, Facing / 57.29578f, Speed, Dt, Fastest);
+						Worst = std::max(Worst, Deep);
+						Sum += Deep;
+						++Count;
+					}
+				}
+			}
+		}
+		std::printf("a blow by a wall, %s: %.0f cm of the arm in it at most, %.1f on average\n", bRoom ? "with room" : "as before", Worst, Sum / Count);
+		CHECK(bRoom ? Worst < 8.f && Fastest < 501.f : Worst > 40.f);
+	}
+}
+
 static void TestCover()
 {
 	using namespace GTPCover;
@@ -644,6 +708,7 @@ int main()
 	TestMelee();
 	TestPunchFit();
 	TestAid();
+	TestWallRoom();
 	TestCover();
 	TestBalance();
 	if (Failures)

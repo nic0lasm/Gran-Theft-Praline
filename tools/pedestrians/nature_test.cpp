@@ -1,6 +1,8 @@
 // People do not all do the same thing at the same moment (GTPNature.h).
 //   g++ -std=c++17 -O2 -Wall -Wextra -IGranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/nature_test.cpp -o /tmp/nature_test
 
+#include "GTPBodySpace.h"
+#include "GTPGait.h"
 #include "GTPNature.h"
 
 #include <algorithm>
@@ -275,6 +277,66 @@ int main()
 		P.Walker.Edge = 0;
 		P.Walker.S = 30000.f;
 		Check(Tell(P.Act, P.Walker, EEvent::Struck, ENature::Bold, Player, 80.f, true, 0.5f, 0.5f) && P.Act.Do == EDo::Run, "hit on a crossing, even the bold runs", 0.0);
+	}
+	// Hit while he walked up to the player: seen in game on 25 December, nine blows back out of nine beside him, for he
+	// finished his step into the player, was drawn pushed aside of him, and turned to him from where he was not.
+	for (const bool bAsBefore : {true, false})
+	{
+		int Hits = 0, Met = 0;
+		float Nearest = 1000.f, MostSide = 0.f;
+		for (int Way = 0; Way < 12; ++Way)
+		{
+			FPerson P;
+			P.Walker.Edge = 0;
+			P.Walker.S = 30000.f;
+			P.Walker.Pace = 1.f;
+			P.Walker.SpeedScale = 1.3f; // the quicker ones
+			// The player before him, a little to one side, and as near as the step of his punch leaves him.
+			const GTPWalk::FPoint Player{30045.f + 7.f * static_cast<float>(Way % 6), Way < 6 ? 6.f : -14.f};
+			GTPBodySpace::FSettings Room;
+			std::vector<GTPBodySpace::FBody> Bodies(1);
+			GTPBodySpace::FPlayer Hero;
+			Hero.bHere = true;
+			Hero.X = Player.X;
+			Hero.Y = Player.Y;
+			GTPWalk::FSettings Eased = Settings;
+			Eased.bPurpose = Eased.bBrake = true;
+			GTPWalk::FRng Rng(static_cast<unsigned>(Way + 1));
+			Tell(P.Act, P.Walker, EEvent::Struck, ENature::Bold, Player, 85.f, false, 0.5f, 0.5f);
+			P.Walker.Pace = bAsBefore ? 1.f : P.Walker.Pace;
+			GTPWalk::Freeze(P.Walker, Player, 5.f, GTPWalk::EPause::Gawk);
+			float Yaw = 0.f;
+			const float Dt = 1.f / 60.f;
+			for (int Frame = 0; Frame < 420; ++Frame)
+			{
+				GTPBodySpace::FBody& Body = Bodies[0];
+				GTPWalk::FPoint At, Along;
+				GTPWalk::Locate(Street, P.Walker, At, Along);
+				const GTPWalk::FPoint Beside{Body.PushX, Body.PushY};
+				const GTPWalk::FPoint Seen{At.X + Beside.X, At.Y + Beside.Y};
+				if (Go(Street, P.Act, P.Walker, bAsBefore ? At : Seen, Player, Dt, Eased) == EWent::Hits)
+				{
+					float Side = 0.f;
+					++Hits;
+					Met += Meets(Seen, Yaw, Player, FBlows(), nullptr, &Side) ? 1 : 0;
+					MostSide = std::max(MostSide, std::fabs(Side));
+				}
+				GTPWalk::Step(Street, P.Walker, Dt, Rng, Eased, false);
+				GTPWalk::Locate(Street, P.Walker, At, Along);
+				const GTPWalk::FPoint To = GTPWalk::Facing(Street, P.Walker, bAsBefore ? GTPWalk::FPoint() : Beside);
+				Yaw = GTPGait::TurnTo(Yaw, std::atan2(To.Y, To.X) * 57.29578f, Dt, 4.f, 170.f);
+				Body.X = At.X;
+				Body.Y = At.Y;
+				Body.PlayerGap = !bAsBefore && P.Act.Do == EDo::Fight && !P.Act.IsWaiting() ? FBlows().Room : 0.f;
+				GTPBodySpace::Step(Bodies, Hero, Dt, Room);
+				if (Frame > 60)
+				{
+					Nearest = std::min(Nearest, std::hypot(At.X + Body.PushX - Player.X, At.Y + Body.PushY - Player.Y));
+				}
+			}
+		}
+		std::printf("     hit on his way to the player, %s: %d blows back, %d meet him, %.0f degrees off at most, %.0f cm from him at the nearest\n", bAsBefore ? "as before" : "now", Hits, Met, MostSide, Nearest);
+		Check(bAsBefore ? Met < Hits : (Hits > 40 && Met == Hits && MostSide < 25.f && Nearest > FBlows().Room - 4.f), "...his blows meet the player, at arm's length", Met);
 	}
 	{
 		int Wrong = 0;
