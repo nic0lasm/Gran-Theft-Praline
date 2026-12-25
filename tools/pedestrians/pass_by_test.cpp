@@ -232,9 +232,11 @@ struct FRun
 };
 
 /** Three hundred people around a player who stands and looks, or walks on at Speed for a while; bSend: as in the game. */
-FRun Play(const FGraph& G, const FHouses& Houses, FPoint Player, FPoint Look, float Speed, bool bSend, float Seconds, unsigned Seed)
+FRun Play(const FGraph& G, const FHouses& Houses, FPoint Player, FPoint Look, float Speed, bool bSend, bool bRunAhead, float Seconds, unsigned Seed)
 {
-	const GTPPassBy::FSettings S;
+	GTPPassBy::FSettings Base;
+	Base.bRunAhead = bRunAhead;
+	GTPPassBy::FSettings S = Base;
 	FSettings Walk;
 	Walk.bPurpose = true;
 	Walk.bBrake = true;
@@ -280,6 +282,7 @@ FRun Play(const FGraph& G, const FHouses& Houses, FPoint Player, FPoint Look, fl
 	for (int Frame = 0; Frame < static_cast<int>(Seconds * 30.f); ++Frame)
 	{
 		const double Now = Frame / 30.0;
+		S = GTPPassBy::AtSpeed(Base, Now < 1.0 ? 0.f : Speed);
 		if (Speed > 0.f)
 		{
 			// Along the walkways, looking where he goes.
@@ -424,12 +427,12 @@ FRun Play(const FGraph& G, const FHouses& Houses, FPoint Player, FPoint Look, fl
 }
 
 /** The mean of six of them, the same walk each time with and without. */
-FRun Several(const FGraph& G, const FHouses& Houses, const FPoint& Player, const FPoint& Look, float Speed, bool bSend)
+FRun Several(const FGraph& G, const FHouses& Houses, const FPoint& Player, const FPoint& Look, float Speed, bool bSend, bool bRunAhead = true)
 {
 	FRun All;
 	for (unsigned Seed = 1; Seed <= 6; ++Seed)
 	{
-		const FRun One = Play(G, Houses, Player, Look, Speed, bSend, 150.f, Seed);
+		const FRun One = Play(G, Houses, Player, Look, Speed, bSend, bRunAhead, 150.f, Seed);
 		All.Mean += One.Mean / 6.0;
 		All.Empty += One.Empty / 6.0;
 		All.Crowded += One.Crowded / 6.0;
@@ -488,6 +491,13 @@ int main(int Argc, char** Argv)
 	}
 	G = Town();
 	FindGoals(G);
+	{
+		const GTPPassBy::FSettings S;
+		const GTPPassBy::FSettings Stands = GTPPassBy::AtSpeed(S, 0.f);
+		const GTPPassBy::FSettings Runs = GTPPassBy::AtSpeed(S, 520.f);
+		Check(Stands.Wanted == S.Wanted && Stands.Every == S.Every && Stands.Longest == S.Longest, "who stands: as it was", Stands.Wanted);
+		Check(Runs.Wanted == 21 && Runs.Every == S.EveryRunning && Runs.Longest == S.LongestRunning, "who runs: more people, sent sooner", Runs.Wanted);
+	}
 	const FPoint Player{51000.f, 48000.f};
 	const FHouses Houses(G, Player, 30000.f, 450.f);
 	for (const float Speed : {0.f, 140.f, 450.f})
@@ -497,6 +507,12 @@ int main(int Argc, char** Argv)
 		Tell("before", Before);
 		Tell("after ", After);
 		Check(After.Mean > 1.2 * Before.Mean && After.Empty <= Before.Empty, "more people in the street he looks at", After.Mean);
+		if (Speed > 200.f)
+		{
+			const FRun Same = Several(G, Houses, Player, {1.f, 0.f}, Speed, true, false);
+			Tell("after, -CrowdRunAhead=0", Same);
+			Check(After.Mean > 1.15 * Same.Mean && After.Empty < Same.Empty + 0.03, "...and more yet before who runs, for his speed", After.Mean / Same.Mean);
+		}
 		Check(After.AtFirst >= 8.0, "...as soon as he comes", After.AtFirst);
 		// The one fullest look of fifteen minutes depends on the draws, and on the compiler: how often counts.
 		Check(After.Crowded < 0.01, "...not a crowd: more than 28 of them, part of the time", After.Crowded);
