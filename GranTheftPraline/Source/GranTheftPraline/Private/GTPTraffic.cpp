@@ -2522,10 +2522,7 @@ void AGTPTrafficNetwork::UpdateDetail(AGTPVehicle* Car, float DistanceToView) co
 	}
 	Car->SetWheelShadows(bShadow);
 	const bool bDrawn = DrawDistance <= 0.f || DistanceToView < DrawDistance;
-	if (Body->IsVisible() != bDrawn)
-	{
-		Body->SetVisibility(bDrawn, true);
-	}
+	Car->ShowInPicture(bDrawn);
 	// Draw cost levers (section 8), all off by default. Hidden-in-game flags, so they do not
 	// fight the visibility above, which propagates to the attached parts.
 	if (DriverDrawDistance >= 0.f && Car->HasAIDriver())
