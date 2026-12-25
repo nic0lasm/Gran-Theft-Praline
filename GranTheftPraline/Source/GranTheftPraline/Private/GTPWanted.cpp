@@ -861,6 +861,9 @@ void AGTPPoliceDirector::BeginPlay()
 	int32 CircuitLinesSwitch = bUnitsOnCircuitLines ? 1 : 0;
 	FParse::Value(FCommandLine::Get(), TEXT("PoliceCircuitLines="), CircuitLinesSwitch);
 	bUnitsOnCircuitLines = CircuitLinesSwitch != 0;
+	int32 UnhookSwitch = bUnhookUnits ? 1 : 0;
+	FParse::Value(FCommandLine::Get(), TEXT("PoliceUnhook="), UnhookSwitch);
+	bUnhookUnits = UnhookSwitch != 0;
 	int32 EasePathSwitch = bEaseUnitsPath ? 1 : 0;
 	FParse::Value(FCommandLine::Get(), TEXT("PoliceEasePath="), EasePathSwitch);
 	bEaseUnitsPath = EasePathSwitch != 0;
@@ -2271,15 +2274,26 @@ float AGTPPoliceDirector::ObstacleAhead(FUnit& Unit, const AGTPVehicle& Car, flo
 void AGTPPoliceDirector::ApplyDrive(FUnit& Unit, const FGTPDriveCommand& Command, bool bHandbrake)
 {
 	AGTPVehicle* Car = Unit.Car.Get();
-	// What the driving asked for is kept: the recovery and the logs judge the car on it.
-	Unit.LastThrottle = Command.Throttle;
-	Unit.LastBrake = Command.Brake;
-	Unit.LastSteer = Command.Steering;
-	// What the car gets follows the steering: full lock with the throttle held down put the units on two
-	// wheels, then on none (gate of candidate 48).
 	float Throttle = Command.Throttle;
 	float Brake = Command.Brake;
 	float Steering = Command.Steering;
+	if (bUnhookUnits && GTPPoliceTactics::LetsGoOfColleague(Unit.LastMet, Unit.LastObstacle, Car->GetSpeedKmh() / 3.6f, Unit.LastLeaderMps))
+	{
+		Throttle = 0.f;
+		Brake = 0.f;
+		bHandbrake = false;
+		if (const float Now = static_cast<float>(GetWorld()->GetTimeSeconds()); Now >= Unit.NextUnhookTraceTime)
+		{
+			Unit.NextUnhookTraceTime = Now + 5.f;
+			GTP_TRACE(LogGTPWanted, TEXT("police unit: %s against %s, both at %.0f km/h: lets go of its pedals"), *Car->GetName(), *GetNameSafe(Unit.MetColleague.Get()), Car->GetSpeedKmh());
+		}
+	}
+	// What the driving asked for is kept: the recovery and the logs judge the car on it.
+	Unit.LastThrottle = Throttle;
+	Unit.LastBrake = Brake;
+	Unit.LastSteer = Steering;
+	// What the car gets follows the steering: full lock with the throttle held down put the units on two
+	// wheels, then on none (gate of candidate 48).
 	if (bAvoidScenery)
 	{
 		// Scenery on the car's way (GTPUnitAvoid.h): looked for along its heading leaned into the turn, then to

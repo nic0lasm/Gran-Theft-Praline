@@ -483,6 +483,10 @@ protected:
 	UPROPERTY(Config, EditAnywhere, Category = "Police|Driving")
 	bool bUnitsOnCircuitLines = true;
 
+	/** A unit against a colleague that drives its way lets go of its pedals (GTPPoliceTactics::LetsGoOfColleague). -PoliceUnhook=0: it brakes. */
+	UPROPERTY(Config, EditAnywhere, Category = "Police|Driving")
+	bool bUnhookUnits = true;
+
 	/**
 	 * On every lane a unit drives its way without the jogs of the lanes (GTPPathEase.h), and a car made behind him rolls
 	 * at the speed that way allows. On the quay, five lanes one after the other each start beside the end of the last:
@@ -630,6 +634,8 @@ private:
 		float LastThrottle = 0.f;
 		float LastBrake = 0.f;
 		float LastSteer = 0.f;
+		/** Pedals let go against a colleague (GTPPoliceTactics::LetsGoOfColleague): not told again before then. */
+		float NextUnhookTraceTime = 0.f;
 		/** Held against something: backs off. Off its wheels or held for good: given up (GTPUnitRecovery.h). */
 		FGTPUnitRecovery Recovery;
 		/** Stopped at the end of a dead end: the unit takes the lane back the other way, until it heads along TurnYaw (degrees). */
