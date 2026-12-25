@@ -209,16 +209,17 @@ def add_awnings(mesh, spec, at, uv_of, fix):
         out = [float(v) for v in np.subtract(at(u0, 0, 1), at(u0, 0, 0))]
         side = [out[2], 0.0, -out[0]]
         a, b = fix(y0), fix(y1)
-        see = lambda u, y: uv_of(u, y, y < JOIN)
+        def paint(low, high, *corners):        # one picture for the whole face, also when it crosses JOIN
+            return [uv_of(u, y, (low + high) / 2 < JOIN) for u, y in corners]
         mesh.quad("Awning", [at(u0, a, reach), at(u1, a, reach), at(u1, b, reach), at(u0, b, reach)], out,
-                  [see(u0, a), see(u1, a), see(u1, b), see(u0, b)])
+                  paint(a, b, (u0, a), (u1, a), (u1, b), (u0, b)))
         for u, w, sign in ((u0, u0 + reach, 1), (u1, u1 - reach, -1)):
             mesh.quad("Awning", [at(u, a, 0), at(u, a, reach), at(u, b, reach), at(u, b, 0)], [sign * c for c in side],
-                      [see(w, a), see(u, a), see(u, b), see(w, b)])
+                      paint(a, b, (w, a), (u, a), (u, b), (w, b)))
         mesh.quad("Awning", [at(u0, a, 0), at(u1, a, 0), at(u1, a, reach), at(u0, a, reach)], down,
-                  [see(u0, a - reach), see(u1, a - reach), see(u1, a), see(u0, a)])
+                  paint(a - reach, a, (u0, a - reach), (u1, a - reach), (u1, a), (u0, a)))
         mesh.quad("Awning", [at(u0, b, 0), at(u1, b, 0), at(u1, b, reach), at(u0, b, reach)], [0.0, 1.0, 0.0],
-                  [see(u0, b), see(u1, b), see(u1, b - 0.05), see(u0, b - 0.05)])
+                  paint(b - 0.05, b, (u0, b), (u1, b), (u1, b - 0.05), (u0, b - 0.05)))
 
 
 def write_glb(path, name, mesh):

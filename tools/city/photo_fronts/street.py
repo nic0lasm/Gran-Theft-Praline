@@ -346,11 +346,23 @@ def paint(w, images, poses, use=None, avoid=(), px=G, y0=Y0, y1=Y1, anchor=None,
                                                    for a, b in zip(cuts, cuts[1:])]
 
 
+def seen_through(w, q, img, other, out, y0, y1, px):
+    """The front as the picture placed at `q` shows it, painted with another one, for what stands `out` metres
+    in front of the wall."""
+    n = np.array([-w["t"][1], w["t"][0]])
+    s, d = station(w, q)
+    near = lambda v, eye: v + (eye - v) * out / d
+    u0, u1, low, high = near(0, s), near(w["L"], s), near(y0, q[1]), near(y1, q[1])
+    pic = view(img, dict(w, org=np.asarray(w["org"]) + n * out), other, u0, u1, low, high, px)
+    return cv2.resize(pic, (int(round(w["L"] * px)), int(round((y1 - y0) * px))), interpolation=cv2.INTER_LINEAR)
+
+
 def paint_strips(w, images, poses, spec, px=G, y0=Y0, y1=Y1):
     """Along a narrow street, each bay from the picture that stands before it: `spec["strips"]`, [[to, picture],
     ...] from left to right, and `spec["high_strips"]` for the storeys. The joints are where the block file
     puts them, between two windows, because a balcony hides something else on each picture. The pictures must
-    have been placed together. Each one gets the light of its neighbour at their joint, or the third
+    have been placed together. `patches` as for `clear`; a sixth value says how far out of the wall what they show
+    stands. Each one gets the light of its neighbour at their joint, or the third
     value of its strip."""
     strips = spec["strips"] if y0 == Y0 else spec["high_strips"]
     cols = int(round(w["L"] * px))
@@ -372,9 +384,13 @@ def paint_strips(w, images, poses, spec, px=G, y0=Y0, y1=Y1):
         before, left = pic, to
     if y0 == Y0:
         out = np.clip(out * np.array(spec.get("light", 1.0), np.float32), 0, 255)
-        for a, b, c, d, name in spec.get("patches", []):
+        for a, b, c, d, name, *stands in spec.get("patches", []):
             i = next(i for i in poses if i.startswith(name))
-            pic = view(images(i), w, poses[i], 0, w["L"], y0, y1, px)
+            if stands:                 # a valance: the pictures only agree on its own plane, that far out of the wall
+                under = next(n for left, to, n in names if left <= (a + c) / 2 <= to)
+                pic = seen_through(w, poses[next(i for i in poses if i.startswith(under))], images(i), poses[i], stands[0], y0, y1, px)
+            else:
+                pic = view(images(i), w, poses[i], 0, w["L"], y0, y1, px)
             out = walk.patched(out, pic, [int(round(v)) for v in (a * px, (y1 - d) * px, c * px, (y1 - b) * px)], px).astype(np.float32)
     elif "stone" in spec:
         out = walk.even(np.clip(out, 0, 255).astype(np.uint8), y1, px, spec["stone"])

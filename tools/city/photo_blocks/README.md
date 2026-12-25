@@ -21,7 +21,8 @@ with the sharper fronts taken from its street pictures (both Licence Ouverte 2.0
 
 `place-bellecour.json`: `box` and `walk`, the area and where the eye goes (x, z in metres); `square`, the ring whose plain
 volumes are removed because `../square_set/` puts the real pavilions and kiosks there; `hung`, the fronts that
-`../photo_fronts/` already has; `drawn`, the sides of a block that the survey shows torn (x0, z0, x1, z1 and the height of
+`../photo_fronts/` already has (x0, z0, x1, z1, then the height under which the survey goes away: the cornice of that
+front, `hung_top` if there is none); `drawn`, the sides of a block that the survey shows torn (x0, z0, x1, z1 and the height of
 the eaves): the plain wall of the map stays there, whole; `returns`, the narrow walls between two fronts, which it does not
 show at all (the two ends, then the heights), laid in the plaster next to them; `far`, the blocks whose first model is better than the sharp one; `whole`, those kept
 whole; `below`, the height over which nothing of a block is kept (a scrap of its neighbour hangs there in the survey);

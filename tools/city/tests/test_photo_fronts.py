@@ -144,6 +144,15 @@ class PhotoFronts(unittest.TestCase):
         rail = p[np.isclose(p[:, 0], 10 + relief_panel.OUT + 0.5)]
         self.assertAlmostEqual(rail[:, 1].max(), 7.0, places=5)
 
+    def test_a_balcony_across_the_joint_keeps_to_one_picture(self):
+        spec = dict(SPEC, balconies=[[2, relief_panel.JOIN - 0.1, 6, relief_panel.JOIN + 1, 0.5]])
+        us, ys, cells = relief_panel.relief(spec, BLOCK, WALL["y_cut"], 1)
+        mesh = relief_panel.Mesh()
+        relief_panel.add_front(mesh, WALL, spec, us, ys, cells, lambda u, y, low: [u / 10, 1.0 if low else 0.0], lambda y: y)
+        faces = np.array(mesh.slots["Awning"]["T"]).reshape(-1, 4, 2)
+        self.assertEqual(len(faces), 5)
+        self.assertTrue(np.all(np.ptp(faces[:, :, 1], axis=1) == 0))
+
     @unittest.skipUnless(walk, "opencv is not installed")
     def test_trees_disappear_from_several_pictures(self):
         rng = np.random.default_rng(1)
@@ -186,6 +195,22 @@ class PhotoFronts(unittest.TestCase):
         self.assertTrue(np.abs(out[5, 20].astype(int) - (90, 60, 30)).max() <= 1)
         self.assertTrue(np.abs(out[5, 90].astype(int) - (90, 60, 30)).max() <= 3)       # in the light of the first
         self.assertTrue(np.abs(out[5, 150].astype(int) - (60, 45, 30)).max() <= 1)      # in its own
+
+    @unittest.skipIf(build is None, "opencv or Pillow is not installed")
+    def test_what_hangs_before_the_wall_is_found_on_another_picture(self):
+        street, asked = build.street, []
+        wall = dict(L=8.0, org=np.array([0.0, 0.0]), t=np.array([1.0, 0.0]))
+        q = [2.0, 2.0, 6.0, 0, 0, 0]                     # an eye 6 m before the wall, at u = 2
+        real = street.view, street.station
+        street.station = lambda w, q: (q[0], q[2])
+        street.view = lambda img, w, q, u0, u1, y0, y1, px: asked.append((w["org"], u0, u1, y0, y1)) or np.zeros((9, 9, 3), np.uint8)
+        try:
+            pic = street.seen_through(wall, q, None, None, 1.5, 0.0, 4.0, 10)
+        finally:
+            street.view, street.station = real
+        self.assertEqual(pic.shape, (40, 80, 3))
+        self.assertTrue(np.allclose(asked[0][0], [0, 1.5]))                  # on its own plane
+        self.assertTrue(np.allclose(asked[0][1:], (0.5, 6.5, 0.5, 3.5)))     # a quarter of the way to the eye
 
     @unittest.skipIf(build is None, "opencv or Pillow is not installed")
     def test_pictures_of_the_atlas_do_not_overlap(self):

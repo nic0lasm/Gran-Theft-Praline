@@ -37,7 +37,9 @@ openings, string courses and cornices in relief. Nothing is removed from the map
      narrow street: each bay is taken from the picture that stands before it, and the joints fall between two windows
      (from 7 m away a balcony hides something else on every picture). The pictures must have been placed together, on
      both sides of the street at once, or the front comes out too long wherever a scaffolding or a row of like windows
-     deceived the matching: compare the houses with the plots of the map. A third value is the light of the strip;
+     deceived the matching: compare the houses with the plots of the map. A third value is the light of the strip.
+     There, the sixth value of `patches` is how far out of the wall the thing hangs, in metres (the valance of an
+     awning, cut by a post): the pictures only agree on its own plane;
    - `awnings`: `[[u0, u1, y] top edge, [u0, u1, y] bottom edge, valance height, reach]`, as the
      picture shows them, slanted; they are rebuilt square and standing out of the wall;
      `balconies`: `[u0, y0, u1, y1, reach]`. Both go to the slot `Awning`, drawn like the wall but
