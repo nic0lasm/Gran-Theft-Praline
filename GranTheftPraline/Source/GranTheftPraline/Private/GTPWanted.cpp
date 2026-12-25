@@ -10,6 +10,7 @@
 #include "GTPHornComponent.h"
 #include "GTPInteraction.h"
 #include "GTPLocalization.h"
+#include "GTPPathEase.h"
 #include "GTPPlayerController.h"
 #include "GTPWeapon.h"
 #include "Engine/TargetPoint.h"
@@ -860,6 +861,9 @@ void AGTPPoliceDirector::BeginPlay()
 	int32 CircuitLinesSwitch = bUnitsOnCircuitLines ? 1 : 0;
 	FParse::Value(FCommandLine::Get(), TEXT("PoliceCircuitLines="), CircuitLinesSwitch);
 	bUnitsOnCircuitLines = CircuitLinesSwitch != 0;
+	int32 EasePathSwitch = bEaseUnitsPath ? 1 : 0;
+	FParse::Value(FCommandLine::Get(), TEXT("PoliceEasePath="), EasePathSwitch);
+	bEaseUnitsPath = EasePathSwitch != 0;
 	int32 InterceptSwitch = bInterceptSpawn ? 1 : 0;
 	FParse::Value(FCommandLine::Get(), TEXT("PoliceIntercept="), InterceptSwitch);
 	bInterceptSpawn = InterceptSwitch != 0;
@@ -916,6 +920,7 @@ void AGTPPoliceDirector::BeginPlay()
 	GTP_TRACE(LogGTPWanted, TEXT("police: on, up to %d units, class %s; scenery %s, straight at a known player within %.0f m with nothing between; flight circuit lanes driven on %s"), MaxUnits,
 		LoadedPoliceClass.Get() ? *GetNameSafe(LoadedPoliceClass.Get()) : TEXT("traffic cars"), bAvoidScenery ? TEXT("gone round") : TEXT("not looked at (-PoliceAvoid=0)"),
 		CloseInDistance * WantedCmToM, bUnitsOnCircuitLines ? TEXT("the circuit's line") : TEXT("their own points (-PoliceCircuitLines=0)"));
+	GTP_TRACE(LogGTPWanted, TEXT("police: a unit drives the lanes %s"), bEaseUnitsPath ? TEXT("without the jogs between them") : TEXT("point by point (-PoliceEasePath=0)"));
 	GTP_TRACE(LogGTPWanted, TEXT("police: cars sent after a player who drives are made %s"), bUpstreamSpawn
 		? *FString::Printf(TEXT("upstream of him on his road, rolling at his speed, %.0f km/h at most"), UpstreamStartKmh) : TEXT("on any lane of the ring (-PoliceUpstream=0)"));
 	GTP_TRACE(LogGTPWanted, TEXT("police: from %d stars %s; a unit behind something that drives its way %s; a unit left behind %s"), LeftBehind.FromStars,
@@ -1255,17 +1260,20 @@ float AGTPPoliceDirector::RollSpeedFor(const FUnit& Unit, int32 Lane, int32 Poin
 	}
 	// The bends of its lane and of every lane it leads to: which one it takes is not known yet.
 	std::vector<FGTPDrivePoint> Own;
-	for (int32 Index = FMath::Max(Point - 3, 0); Index < Lanes[Lane].Points.Num(); ++Index)
+	// Without its jogs the way needs the whole lane behind the car (GTPPathEase.h).
+	const int32 First = bEaseUnitsPath ? 0 : FMath::Max(Point - 3, 0);
+	const auto Driven = [this](const std::vector<FGTPDrivePoint>& Way) { return bEaseUnitsPath ? GTPPathEase::Ease(Way, GTPPathEase::FSettings()) : Way; };
+	for (int32 Index = First; Index < Lanes[Lane].Points.Num(); ++Index)
 	{
 		Own.push_back({static_cast<float>(Lanes[Lane].Points[Index].X) * WantedCmToM, static_cast<float>(Lanes[Lane].Points[Index].Y) * WantedCmToM});
 	}
 	const FVector Location = Car->GetActorLocation();
 	const float X = static_cast<float>(Location.X) * WantedCmToM;
 	const float Y = static_cast<float>(Location.Y) * WantedCmToM;
-	const int32 From = FMath::Min(Point, 3);
+	const int32 From = Point - First;
 	const float HisMps = HisKmh / 3.6f;
 	const float Horizon = GTPDrive::BendHorizon(HisMps, Unit.Settings);
-	float BendMps = GTPDrive::BendSpeedAt(Own, From, X, Y, Horizon, Unit.Settings, HisMps);
+	float BendMps = GTPDrive::BendSpeedAt(Driven(Own), From, X, Y, Horizon, Unit.Settings, HisMps);
 	for (const int32 Exit : Lanes[Lane].Next)
 	{
 		if (Lanes.IsValidIndex(Exit))
@@ -1275,7 +1283,7 @@ float AGTPPoliceDirector::RollSpeedFor(const FUnit& Unit, int32 Lane, int32 Poin
 			{
 				Way.push_back({static_cast<float>(Next.X) * WantedCmToM, static_cast<float>(Next.Y) * WantedCmToM});
 			}
-			BendMps = FMath::Min(BendMps, GTPDrive::BendSpeedAt(Way, From, X, Y, Horizon, Unit.Settings, HisMps));
+			BendMps = FMath::Min(BendMps, GTPDrive::BendSpeedAt(Driven(Way), From, X, Y, Horizon, Unit.Settings, HisMps));
 		}
 	}
 	// The nearest car ahead of it on its line.
@@ -2372,6 +2380,7 @@ void AGTPPoliceDirector::DriveOnLanes(FUnit& Unit, const FVector& Goal, bool bHa
 		Unit.Follower.bIgnoreLaneLimit = true;
 		Unit.Follower.bRouteToGoal = true;
 		Unit.Follower.bDriveCircuitLines = bUnitsOnCircuitLines;
+		Unit.Follower.bEasePath = bEaseUnitsPath;
 		Unit.Follower.AvoidLane = NowSeconds < Unit.AvoidUntil ? Unit.AvoidLane : INDEX_NONE;
 		// The unit's chase settings on the lanes too: the follower's own are the calm city ones
 		// (bends at 2.2 m/s2, soft throttle), which held a chase at 105 km/h near 70.

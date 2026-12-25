@@ -484,6 +484,15 @@ protected:
 	bool bUnitsOnCircuitLines = true;
 
 	/**
+	 * On every lane a unit drives its way without the jogs of the lanes (GTPPathEase.h), and a car made behind him rolls
+	 * at the speed that way allows. On the quay, five lanes one after the other each start beside the end of the last:
+	 * a unit off the circuit's lanes braked to 20 or 30 km/h at each, after a player at 99 (flights of 25/12).
+	 * -PoliceEasePath=0 turns it off.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Police|Driving")
+	bool bEaseUnitsPath = true;
+
+	/**
 	 * Within this (cm) of a player whose place the police know, a unit drives straight at him when no scenery
 	 * stands between them: a car, a passer-by or a tree's crown in the line of sight no longer sends it round the
 	 * block on the lanes (gate 75: a unit 91 m from the stopped player drove away from him, to 200 m). 0: never.

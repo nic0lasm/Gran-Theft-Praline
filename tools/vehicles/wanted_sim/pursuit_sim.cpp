@@ -11,9 +11,13 @@
 // when a level's new car is taken for a replacement (the game: 45 %, 18 at worst) and 61 %, one flight in ten under 35,
 // when that car is made on any lane where his road has no place (the game: 58 %, 21 at worst). It knows nothing of the cars that hold one another. It
 // compares two ways of doing things; it does not say what the game will measure.
+//
+// Three flights of 25/12: 14, 95 and 40 % in the game, 78 here, for here the units took the lanes of the flight circuit
+// and their clean lines. Off those lines: 53 %, 23 for one flight in ten, and 75 without the jogs of the lanes.
 #include "GTPDriveLogic.h"
 #include "GTPFlightCircuit.h"
 #include "GTPLaneRoute.h"
+#include "GTPPathEase.h"
 #include "GTPPoliceIntercept.h"
 #include "GTPPoliceRush.h"
 #include "GTPPoliceTactics.h"
@@ -121,8 +125,11 @@ namespace
 		}
 	};
 
-	/** One-way streets that cross every 75 m and every 60 m, one way then the other, as in the Presqu'ile. */
-	FCity MakeGrid(int Wide, int High, float StepX, float StepY)
+	/**
+	 * One-way streets that cross every 75 m and every 60 m, one way then the other, as in the Presqu'ile. AsideM: every
+	 * other lane of a street this far beside the one before it, as those of the map are.
+	 */
+	FCity MakeGrid(int Wide, int High, float StepX, float StepY, float AsideM = 0.f)
 	{
 		FCity City;
 		std::vector<std::pair<int, int>> Ends;
@@ -144,8 +151,12 @@ namespace
 		}
 		for (const std::pair<int, int>& End : Ends)
 		{
-			const FPoint A = {static_cast<float>(End.first % Wide) * StepX, static_cast<float>(End.first / Wide) * StepY};
-			const FPoint B = {static_cast<float>(End.second % Wide) * StepX, static_cast<float>(End.second / Wide) * StepY};
+			FPoint A = {static_cast<float>(End.first % Wide) * StepX, static_cast<float>(End.first / Wide) * StepY};
+			FPoint B = {static_cast<float>(End.second % Wide) * StepX, static_cast<float>(End.second / Wide) * StepY};
+			const bool bAlongX = End.first / Wide == End.second / Wide;
+			const float Aside = (bAlongX ? std::min(End.first, End.second) % Wide : std::min(End.first, End.second) / Wide) % 2 == 1 ? AsideM : 0.f;
+			(bAlongX ? A.Y : A.X) += Aside;
+			(bAlongX ? B.Y : B.X) += Aside;
 			FLane Lane;
 			const int Steps = static_cast<int>(Gap(A, B) / 4.f);
 			for (int Step = 0; Step <= Steps; ++Step)
@@ -272,6 +283,10 @@ namespace
 		/** A unit left behind out of his sight is pulled along (GTPPoliceRush.h), and the speed a car made behind him rolls at, at most. */
 		bool bRush = true;
 		float RollKmh = 80.f;
+		/** The lanes are driven without the jogs between them (GTPPathEase.h). */
+		bool bEase = true;
+		/** The lanes of the flight circuit are driven on its lines; the ones beside them, which half the units take, have none. */
+		bool bCircuitLines = true;
 
 		FWay()
 		{
@@ -302,6 +317,7 @@ namespace
 		Way.Refused = 0.85f;
 		Way.bRush = false;
 		Way.RollKmh = 50.f;
+		Way.bEase = false;
 		return Way;
 	}
 
@@ -318,6 +334,10 @@ namespace
 		const FCity* City = nullptr;
 		std::vector<int> Route;
 		std::vector<FPoint> Path, Behind;
+		/** bEase: Path without its jogs, OnLanes as the lanes have it. */
+		std::vector<FPoint> OnLanes;
+		bool bEase = true;
+		bool bCircuitLines = true;
 		int Closest = 0;
 		int LaneEnd = 0;
 		float AheadM = 50.f;
@@ -373,7 +393,7 @@ namespace
 			Path = Behind;
 			for (std::size_t Index = 0; Index < Route.size(); ++Index)
 			{
-				const std::vector<GTPFlightCircuit::FLinePoint>* Line = City->bCircuit ? City->Circuit.LineOf(Route[Index]) : nullptr;
+				const std::vector<GTPFlightCircuit::FLinePoint>* Line = City->bCircuit && bCircuitLines ? City->Circuit.LineOf(Route[Index]) : nullptr;
 				if (Line)
 				{
 					for (const GTPFlightCircuit::FLinePoint& Point : *Line)
@@ -387,6 +407,8 @@ namespace
 				}
 				LaneEnd = Index == 0 ? static_cast<int>(Path.size()) : LaneEnd;
 			}
+			OnLanes = Path;
+			Path = bEase ? GTPPathEase::Ease(OnLanes, GTPPathEase::FSettings()) : OnLanes;
 		}
 
 		FGTPDriveCommand Step(const FPoint& Where, float Yaw, float Speed, float TopKmh, float Obstacle, float Leader, float Time, const FGTPDriveSettings& S, std::mt19937& Dice)
@@ -420,7 +442,7 @@ namespace
 			const FGTPDriveCommand Command = GTPDrive::Decide(Path, Where.X, Where.Y, Yaw, Speed, TopKmh / 3.6f, Obstacle, S, Closest, Leader);
 			if (Closest >= LaneEnd && Route.size() > 1)
 			{
-				Behind = GTPDrive::KeptBehind(Path, LaneEnd);
+				Behind = GTPDrive::KeptBehind(OnLanes, LaneEnd, bEase ? GTPPathEase::FSettings().BehindM : GTPDrive::KeepBehindMetres);
 				Closest += static_cast<int>(Behind.size()) - LaneEnd;
 				Route.erase(Route.begin());
 				Plan(Dice);
@@ -657,6 +679,8 @@ namespace
 				}
 				Unit.Car.Where = City.Place(Lane, Point);
 				Unit.Car.Yaw = City.Yaw(Lane, Point);
+				Unit.Follower.bEase = Way.bEase;
+				Unit.Follower.bCircuitLines = Way.bCircuitLines;
 				Unit.Follower.Route = {Lane};
 				Unit.Follower.Closest = Point;
 				Unit.Follower.bHasGoal = true;
@@ -829,7 +853,7 @@ namespace
 		return Sum;
 	}
 
-	void Compare(const char* Where, const FCity& City, const std::vector<FFlight>& Flights, unsigned Repeats, FSum& OutBefore, FSum& OutNow)
+	void Compare(const char* Where, const FCity& City, const std::vector<FFlight>& Flights, unsigned Repeats, FSum& OutBefore, FSum& OutNow, FSum& OutPoints)
 	{
 		std::printf("%s\n", Where);
 		OutBefore = Measure("  until gate 115", City, Flights, Before(), Repeats);
@@ -837,6 +861,16 @@ namespace
 		FWay One = Now();
 		One.Driving = Before().Driving;
 		Measure("    without the faster bends", City, Flights, One, Repeats);
+		One = Now();
+		One.bEase = false;
+		OutPoints = Measure("    the lanes point by point", City, Flights, One, Repeats);
+		if (City.bCircuit)
+		{
+			One.bCircuitLines = false;
+			Measure("    the same off the circuit's lines", City, Flights, One, Repeats);
+			One.bEase = true;
+			Measure("    now, off the circuit's lines", City, Flights, One, Repeats);
+		}
 		One = Now();
 		One.bRush = false;
 		Measure("    without the push out of his sight", City, Flights, One, Repeats);
@@ -869,7 +903,7 @@ namespace
 
 int main(int Count, char** Arguments)
 {
-	FSum Old, New;
+	FSum Old, New, Points;
 	{
 		const FCity Grid = MakeGrid(9, 12, 75.f, 60.f);
 		std::vector<FFlight> Flights;
@@ -877,11 +911,22 @@ int main(int Count, char** Arguments)
 		{
 			Flights.push_back(Wander(Grid, Seed, 65.f));
 		}
-		Compare("One-way streets every 60 and 75 m, 16 flights at random", Grid, Flights, 2, Old, New);
+		Compare("One-way streets every 60 and 75 m, 16 flights at random", Grid, Flights, 2, Old, New, Points);
 		CHECK(New.PlayerKmh > 45.f);
 		CHECK(New.Mean > Old.Mean + 0.08f);
 		CHECK(New.Mean > 0.6f && New.Low > 0.4f);
 		CHECK(New.UnitsKmh > 25.f);
+	}
+	{
+		const FCity Grid = MakeGrid(9, 12, 75.f, 60.f, 1.6f);
+		std::vector<FFlight> Flights;
+		for (unsigned Seed = 1; Seed <= 16; ++Seed)
+		{
+			Flights.push_back(Wander(Grid, Seed, 65.f));
+		}
+		Compare("The same streets, every other lane 1.6 m beside the one before it", Grid, Flights, 2, Old, New, Points);
+		CHECK(New.Mean > 0.6f && New.Low > 0.4f);
+		CHECK(New.Mean > Points.Mean && New.UnitsKmh > Points.UnitsKmh + 2.f);
 	}
 	if (Count > 2)
 	{
@@ -891,7 +936,7 @@ int main(int Count, char** Arguments)
 		{
 			Flights.push_back(Wander(City, Seed, 65.f));
 		}
-		Compare("The lanes of the map, 24 flights at random", City, Flights, 2, Old, New);
+		Compare("The lanes of the map, 24 flights at random", City, Flights, 2, Old, New, Points);
 		CHECK(New.Mean > Old.Mean);
 		Flights.clear();
 		for (int Index = 3; Index < Count; ++Index)
@@ -901,7 +946,7 @@ int main(int Count, char** Arguments)
 		CHECK(ReadCircuit(City, Arguments[2]));
 		if (!Flights.empty())
 		{
-			Compare("The lanes of the map, the flights measured in the game", City, Flights, 6, Old, New);
+			Compare("The lanes of the map, the flights measured in the game", City, Flights, 6, Old, New, Points);
 			CHECK(New.Mean > Old.Mean);
 		}
 	}

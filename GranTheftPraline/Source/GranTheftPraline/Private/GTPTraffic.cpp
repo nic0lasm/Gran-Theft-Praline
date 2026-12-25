@@ -5,6 +5,7 @@
 #include "GTPFlightCircuit.h"
 #include "GTPLaneRoute.h"
 #include "GTPLooseThings.h"
+#include "GTPPathEase.h"
 #include "GTPRoadWidth.h"
 #include "GTPShutInLogic.h"
 #include "GTPStreetHeight.h"
@@ -469,6 +470,11 @@ void FGTPLaneFollower::Plan()
 			CurrentLaneLength = static_cast<int32>(Path.size());
 		}
 	}
+	if (bEasePath)
+	{
+		LanePath = Path;
+		Path = GTPPathEase::Ease(LanePath, GTPPathEase::FSettings());
+	}
 }
 
 bool FGTPLaneFollower::Step(const FVector& Location, float YawDegrees, float SpeedKmh, float MaxSpeedKmh, float ObstacleMetres, FGTPDriveCommand& Out,
@@ -535,7 +541,11 @@ bool FGTPLaneFollower::Step(const FVector& Location, float YawDegrees, float Spe
 			FParse::Value(FCommandLine::Get(), TEXT("LaneKeptBehind="), KeepSwitch);
 			return KeepSwitch != 0;
 		}();
-		std::vector<FGTPDrivePoint> Kept = bKeepLaneEnd ? GTPDrive::KeptBehind(Path, CurrentLaneLength) : std::vector<FGTPDrivePoint>();
+		std::vector<FGTPDrivePoint> Kept;
+		if (bKeepLaneEnd)
+		{
+			Kept = bEasePath ? GTPDrive::KeptBehind(LanePath, CurrentLaneLength, GTPPathEase::FSettings().BehindM) : GTPDrive::KeptBehind(Path, CurrentLaneLength);
+		}
 		Closest += static_cast<int>(Kept.size()) - CurrentLaneLength;
 		LaneBehind = MoveTemp(Kept);
 		// The lanes left lately count for half in a flight's way on (Plan): it does not circle one block.
