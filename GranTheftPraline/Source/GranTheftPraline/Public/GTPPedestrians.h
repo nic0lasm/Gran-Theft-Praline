@@ -65,7 +65,7 @@ public:
 	 * Sits down behind where he stands, or gets up (GTPSeat.h): his hips go Back (cm) onto a seat Height above the ground,
 	 * his feet stay. bHurry: he gets up at once, something happens. No effect without BlendsLoops.
 	 */
-	void SetSeat(bool bSits, float Back, float Height, bool bHurry);
+	void SetSeat(bool bSits, float Back, float Height, bool bHurry, float Own = -1.f);
 
 	/** Cost switches (ADR-0005): no contact shadow, decals, occlusion, GI or per-bone blur, fixed bounds. */
 	void MakeCheap();

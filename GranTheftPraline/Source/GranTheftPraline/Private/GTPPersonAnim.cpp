@@ -41,6 +41,8 @@ protected:
 			SeatBack = Person->Sitting.GetBack();
 			SeatHeight = Person->Sitting.GetHeight();
 			SeatAhead = Person->SeatAhead;
+			Rest = Person->Sitting.GetRest();
+			Person->Gestures.SetForearms(Rest.Forearms);
 			Person->Gestures.Advance(DeltaSeconds);
 			bGestures = Person->Gestures.IsAnything();
 			if (bGestures)
@@ -95,6 +97,17 @@ protected:
 			{
 				const float AtEar = Gesture.Arms[1].bUsed && Gesture.Arms[1].From == GTPArms::EFrom::Head ? ArmPart[1] : 0.f;
 				HeadYaw = FMath::Lerp(HeadYaw, FMath::Min(HeadYaw, GTPArms::MostTurnedAtPhone), AtEar);
+			}
+			if (SeatPart > 0.f)
+			{
+				// He looks around him, unless he looks at the player or is busy with his hands.
+				HeadYaw += Rest.Look * (1.f - FMath::Min(1.f, FMath::Abs(HeadYaw) / 15.f)) * (bGestures ? 1.f - HeadPart : 1.f);
+				// Bent forward he still looks before him, not at the ground.
+				const FVector Before = SeatAhead.GetSafeNormal2D();
+				const FQuat Up(FVector::CrossProduct(FVector::UpVector, Before), FMath::DegreesToRadians(-0.4f * Rest.Lean));
+				const FQuat Level(Before, FMath::DegreesToRadians(0.5f * Rest.Aside));
+				Turn(Output, Neck, Level * Up);
+				Turn(Output, Head, Level * Up);
 			}
 			if (FMath::Abs(HeadYaw) > 0.5f)
 			{
@@ -365,9 +378,17 @@ private:
 		At.R -= At.R * Hips.Down;
 		At.U += (SeatHeight + GTPSeat::Flesh - At.U) * Hips.Down;
 		Place.SetLocation(Body.Of(At));
-		Place.SetRotation((FQuat(Body.Right, FMath::DegreesToRadians(Hips.Lean)) * Place.GetRotation()).GetNormalized());
+		// Half of the way he leans on the seat is in his hips, the rest in his back.
+		const FQuat Bend(Body.Right, FMath::DegreesToRadians(0.25f * Rest.Lean));
+		const FQuat Tilt(Body.Ahead, FMath::DegreesToRadians(-0.5f * Rest.Aside));
+		Place.SetRotation((FQuat(Body.Right, FMath::DegreesToRadians(Hips.Lean + 0.5f * Rest.Lean)) * Place.GetRotation()).GetNormalized());
 		const FCompactPoseBoneIndex Above = Output.Pose.GetBoneContainer().GetParentBoneIndex(HipBone);
 		Output.Pose[HipBone] = Above.IsValid() ? Place.GetRelativeTransform(PlaceOf(Output, Above)) : Place;
+		static const FName Back[2] = {FName(TEXT("spine_02")), FName(TEXT("spine_04"))};
+		for (const FName& Bone : Back)
+		{
+			Turn(Output, Bone, Tilt * Bend);
+		}
 		// The legs of the loop until he begins to go down.
 		const float Part = FMath::Min(1.f, SeatPart * 6.f);
 		for (int32 Side = 0; Side < 2; ++Side)
@@ -384,9 +405,11 @@ private:
 			}
 			// One foot a little before the other, both a little apart.
 			GTPArms::FVec Ankle = Body.From(Leg.Was[2].GetLocation());
-			Ankle.A += (Hand * 3.f - Ankle.A) * Hips.Down;
-			Ankle.R += (Hand * 11.f - Ankle.R) * Hips.Down;
 			const GTPArms::FVec Hip = Body.From(PlaceOf(Output, Leg.Bones[0]).GetLocation());
+			Ankle.R += (Hand * (11.f + Rest.Out[Side]) - Ankle.R) * Hips.Down;
+			const float Wanted = Hand * 3.f + Rest.Ahead[Side];
+			Ankle.A += ((Rest.Ahead[Side] > 0.f ? FMath::Max(Hand * 3.f, GTPSeat::AnkleAhead(Wanted, Hip.A, Hip.U - Ankle.U, Hip.R - Ankle.R, ThighLong + ShinLong)) : Wanted) - Ankle.A) * Hips.Down;
+			Ankle.U += Rest.Lift[Side];
 			const GTPArms::FVec Knees{1.f, Hand * 0.12f, 0.f};
 			const GTPArms::FBent Bent = GTPArms::Reach(Hip, Ankle, ThighLong, ShinLong, Knees);
 			const FVector ThighTo = Body.Of(Bent.Elbow - Hip);
@@ -433,6 +456,7 @@ private:
 	float SeatBack = 0.f;
 	float SeatHeight = 0.f;
 	FVector SeatAhead = FVector::ForwardVector;
+	GTPSeat::FRest Rest;
 	bool bGestures = false;
 	GTPArms::FPose Gesture;
 	float ArmPart[2] = {0.f, 0.f};

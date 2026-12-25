@@ -36,10 +36,13 @@ public:
 	 */
 	void SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpeaks, bool bBag, bool bSits, float Blow = 0.f) { Gestures.Ask(Gesture, bSpeaks, bBag, Own, bSits, Blow); }
 
-	/** Sits down or gets up (GTPSeat.h), in the body's own size. Ahead: the way he faces, in the space of the body. */
-	void SetSeat(bool bSits, float Back, float Height, bool bHurry, const FVector& Ahead)
+	/**
+	 * Sits down or gets up (GTPSeat.h), in the body's own size. Ahead: the way he faces, in the space of the body.
+	 * Own: his number between 0 and 1, by which he moves on the seat; below zero he sits still.
+	 */
+	void SetSeat(bool bSits, float Back, float Height, bool bHurry, const FVector& Ahead, float Own)
 	{
-		Sitting.Ask(bSits, Back, Height, bHurry);
+		Sitting.Ask(bSits, Back, Height, bHurry, Own);
 		SeatAhead = Ahead;
 	}
 	bool HoldsPhone() const { return Gestures.HoldsPhone(); }

@@ -98,8 +98,8 @@ inline FArm BagArm()
 	return Arm;
 }
 
-/** Who sits has his hands on his thighs. */
-inline FArm LapArm(int Side, float Own)
+/** Who sits has his hands on his thighs; Forearms: how far he leans on them, his hands together before his knees. */
+inline FArm LapArm(int Side, float Own, float Forearms = 0.f)
 {
 	FArm Arm;
 	Arm.bUsed = true;
@@ -108,6 +108,15 @@ inline FArm LapArm(int Side, float Own)
 	Arm.Elbow = {-0.7f, 0.6f, -0.5f};
 	Arm.Fingers = {0.92f, -0.3f, -0.2f};
 	Arm.Palm = {-0.2f, 0.f, -1.f};
+	if (Forearms > 0.f)
+	{
+		const auto Mix = [Forearms](const FVec& In, const FVec& There) { return In * (1.f - Forearms) + There * Forearms; };
+		// One hand a little over the other.
+		Arm.Wrist = Mix(Arm.Wrist, {49.f - 2.f * Own, 5.f, Side == 0 ? 13.f : 15.f});
+		Arm.Elbow = Mix(Arm.Elbow, {-0.2f, 0.5f, -1.f});
+		Arm.Fingers = Mix(Arm.Fingers, {0.75f, -0.55f, -0.35f});
+		Arm.Palm = Mix(Arm.Palm, {-0.3f, -0.6f, -0.75f});
+	}
 	return Side == 0 ? Mirror(Arm) : Arm;
 }
 
@@ -351,6 +360,9 @@ public:
 		Time += Dt;
 	}
 
+	/** How far he leans on his thighs when he sits (LapArm). */
+	void SetForearms(float Now01) { Forearms = Now01; }
+
 	/** The pose, and how much each arm and the head have of it. */
 	FPose Get(float (&OutArms)[2], float& OutHead) const
 	{
@@ -362,7 +374,7 @@ public:
 		{
 			if (LapPart[Side] > 0.f && !Pose.Arms[Side].bUsed)
 			{
-				Pose.Arms[Side] = LapArm(Side, Person);
+				Pose.Arms[Side] = LapArm(Side, Person, Forearms);
 				OutArms[Side] = Smooth(LapPart[Side]);
 			}
 		}
@@ -396,5 +408,6 @@ private:
 	float Person = 0.f;
 	float Time = 0.f;
 	float Blow = 0.f;
+	float Forearms = 0.f;
 };
 } // namespace GTPArms

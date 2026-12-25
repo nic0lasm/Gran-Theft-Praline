@@ -173,6 +173,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdBenches="), Sitting);
 	// A body that plays one loop at a time cannot be bent onto a seat.
 	bBenches = bLife && bThings && Sitting != 0 && AGTPPedestrian::BlendsLoops();
+	int32 SitLife = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdSitLife="), SitLife);
+	bSitLife = bBenches && SitLife != 0;
 	StreetScan.SetWalkways(bBenches ? &Graph : nullptr);
 	int32 Nature = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdNature="), Nature);
@@ -1187,9 +1190,10 @@ void UGTPCrowdSubsystem::TellErrands()
 		OnWay += Bench.Edge >= 0 ? 1 : 0;
 		BenchPlaces += Bench.Edge >= 0 ? Bench.Places() * ((Bench.Shape.bOpen[0] ? 1 : 0) + (Bench.Shape.bOpen[1] ? 1 : 0)) : 0;
 	}
-	GTP_TRACE(LogGTPCrowd, TEXT("crowd: benches: %s; %d people sit on one now, %d sat down since the start; %d benches around the player, %d by a walkway with %d places, seat %.0f cm high on the first; %d times one was looked at and no seat was read"),
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: benches: %s; %d people sit on one now, %d sat down since the start; %d benches around the player, %d by a walkway with %d places, seat %.0f cm high on the first; %d times one was looked at and no seat was read; they %s"),
 		bBenches ? TEXT("on") : TEXT("off (-CrowdBenches=0, -CrowdLife=0, -CrowdThings=0 or -CrowdGait=0)"), AtKind[4], ErrandTally.Bench, static_cast<int32>(StreetScan.GetBenches().size()), OnWay, BenchPlaces,
-		StreetScan.GetBenches().empty() ? 0.f : StreetScan.GetBenches().front().Shape.Height, StreetScan.GetNoSeat());
+		StreetScan.GetBenches().empty() ? 0.f : StreetScan.GetBenches().front().Shape.Height, StreetScan.GetNoSeat(),
+		bSitLife ? TEXT("move on their seat") : TEXT("sit still (-CrowdSitLife=0)"));
 }
 
 namespace GTPCrowdCars
@@ -3250,7 +3254,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				const float Turned = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(At.Faces.Y - At.Spot.Y, At.Faces.X - At.Spot.X)));
 				const bool bSits = bBenches && GTPErrand::Sits(At) && FMath::Abs(FMath::FindDeltaAngleDegrees(W->Yaw, Turned)) < 10.f
 					&& FMath::Abs(Room.PushX) + FMath::Abs(Room.PushY) < 4.f;
-				Actor->SetSeat(bSits, At.SeatBack, At.SeatHeight, !At.IsOn());
+				Actor->SetSeat(bSits, At.SeatBack, At.SeatHeight, !At.IsOn(), bSitLife ? W->Own : -1.f);
 				// The hand with the bag does not hit.
 				const bool bBag = GTPErrand::WaysOf(W->Own).bBag;
 				Actor->SetGesture(Gesture, W->Own, bSpeaks, bBag, bSits, W->Act.FistOut() * (W->Act.bLeft && !bBag ? -1.f : 1.f));

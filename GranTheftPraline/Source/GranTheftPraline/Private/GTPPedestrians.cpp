@@ -501,13 +501,13 @@ UStaticMeshComponent* AGTPPedestrian::Hold(const TCHAR* Name, bool bRightHand, c
 	return Thing;
 }
 
-void AGTPPedestrian::SetSeat(bool bSits, float Back, float Height, bool bHurry)
+void AGTPPedestrian::SetSeat(bool bSits, float Back, float Height, bool bHurry, float Own)
 {
 	if (UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance()))
 	{
 		// In the body's own size, and which way it is mounted on the actor.
 		const float Size = FMath::Max(static_cast<float>(Body->GetComponentScale().Z), 0.1f);
-		Person->SetSeat(bSits, Back / Size, Height / Size, bHurry, Body->GetRelativeRotation().UnrotateVector(FVector::ForwardVector));
+		Person->SetSeat(bSits, Back / Size, Height / Size, bHurry, Body->GetRelativeRotation().UnrotateVector(FVector::ForwardVector), Own);
 	}
 }
 

@@ -488,6 +488,13 @@ a été lu (« crowd: bench SM_... »).
 Attendu sur un film : pieds immobiles, bassin sur le bois, personne dans le dossier ni dans son voisin. La ligne « crowd:
 benches » compte les bancs, leurs places et les gens assis.
 
+**Qui est assis ne reste pas figé** (`GTPSeat::FSettling`, `-CrowdSitLife=0` : il le reste) : toutes les 9 à 16 s il se met
+autrement, en 1,6 s : droit, penché sur ses genoux les mains jointes, contre le dossier, une jambe allongée, ou les pieds sous
+l'assise. Un pied qui bouge quitte le sol, et ne va pas plus loin que sa jambe. Entre-temps il regarde ailleurs toutes les 3 à 8 s,
+sauf s'il regarde le joueur ou son téléphone, et il se balance un peu. Tout est tiré de son propre nombre : deux voisins de banc
+ne bougent pas ensemble. Il quitte sa pose avant de se lever. C'est calculé par-dessus la boucle, comme l'assise : aucune
+animation, corps proches seulement.
+
 **Ils s'arrêtent sur un pas et tournent sur leurs pieds** (`-CrowdEase=0` : en une image, comme avant) : celui qui doit
 s'arrêter finit le pas commencé (0,6 s, 45 cm environ, jamais au-delà d'une bordure ; sur-le-champ sous la menace d'une arme),
 ralentit sur les 70 derniers centimètres avant sa place à un passage, et tourne à 170 degrés par seconde au plus sur place, 330

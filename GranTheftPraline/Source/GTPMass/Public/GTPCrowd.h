@@ -720,6 +720,8 @@ private:
 	bool bEase = true;
 	/** They sit on the benches too (GTPSeat.h, -CrowdBenches=0). */
 	bool bBenches = true;
+	/** Who sits changes the way he sits and looks around him (GTPSeat::FSettling, -CrowdSitLife=0: he sits still). */
+	bool bSitLife = true;
 	float SinceErrands = 0.f;
 	GTPErrand::FSettings Errands;
 	GTPErrand::FTally ErrandTally;

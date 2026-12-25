@@ -452,6 +452,12 @@ feet stay on the ground. Four benches of the town are also known by their height
 one hull is met; the log says once for each mesh what was read ("crowd: bench SM_..."). Expected on a film: feet still, hips on the wood, nobody in the back
 of the bench nor in his neighbour. The line "crowd: benches" counts the benches, their places and who sits.
 
+**Who sits does not sit still** (`GTPSeat::FSettling`, `-CrowdSitLife=0`: he does): every 9 to 16 s he sits another way, over
+1.6 s: upright, leaning on his knees with his hands together, against the back, a leg out, or his feet under the seat. A foot
+that moves leaves the ground, and goes no further than his leg does. In between he looks elsewhere every 3 to 8 s, unless he looks
+at the player or at his phone, and he sways a little. Everything is drawn from his own number, so two on a bench do not do it
+together. He leaves his pose before he gets up. Computed on top of the loop like the seat itself: no animation, near bodies only.
+
 **They stop over a step and turn on their feet** (`-CrowdEase=0`: in one frame, as before): who has to stand goes on for the
 step he was at (0.6 s, about 45 cm, never over a kerb; at once with a gun on him), slows down for the last 70 cm to his place at
 a crossing, and turns at 170 degrees a second at most where he stands, 330 along a corner, 720 when he runs away. While he turns
