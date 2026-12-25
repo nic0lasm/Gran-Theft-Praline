@@ -127,7 +127,17 @@ int main()
 			Darkest = std::fmin(Darkest, std::fmin(A.R, std::fmin(A.G, A.B)));
 		}
 		Check(Alike == 0, "two people drawn one after the other do not wear the same");
-		Check(Lightest < 0.35f && Darkest > 0.015f, "neither white nor black");
+		Check(Lightest < 0.5f && Darkest > 0.015f, "neither white nor black");
+		int Bright = 0;
+		for (int I = 0; I < 100; ++I)
+		{
+			const FColour A = Top((static_cast<float>(I) + 0.5f) / 100.f, RangeOf(I % 2 == 0));
+			Bright += 0.2126f * A.R + 0.7152f * A.G + 0.0722f * A.B > 0.18f ? 1 : 0;
+		}
+		Check(Bright > 45 && Bright < 75, "half of the tops at least are lighter than a mid grey, not all");
+		const FColour Best = Top(0.9f, RangeOf(false));
+		const FColour Under = Bottom(0.9f, RangeOf(false));
+		Check(Best.R > Best.B && Under.B > Under.R, "the lightest men wear beige over blue, not green over mauve");
 		const FColour Lighter = Beside({0.2f, 0.2f, 0.2f}, {0.1f, 0.1f, 0.1f}, {0.05f, 0.02f, 0.02f});
 		Check(std::fabs(Lighter.R - 0.1f) < 1e-4f && std::fabs(Lighter.G - 0.04f) < 1e-4f, "the stripes stay as light beside the cloth as they were");
 		Check(Melanin(0.f) < 0.5f && Melanin(1.f) > 0.99f && SkinTile(0.1f) == 1 && SkinTile(0.9f) == 0, "fair with brown hair, dark with black hair");

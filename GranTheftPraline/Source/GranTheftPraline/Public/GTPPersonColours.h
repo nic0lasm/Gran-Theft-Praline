@@ -29,14 +29,16 @@ struct FRange
 };
 
 /**
- * As the pack has it nobody wears anything but nearly black; a street in winter has some beige, blue and brick too.
+ * As the pack has it nobody wears anything but nearly black; a street in winter has some beige, blue and brick too. Up
+ * to 0.28 and 0.34 (bLight false) the crowd still looked dark on the films of 24/12, and the lightest men were in mint
+ * green over mauve trousers. With bLight a man goes from black by grey blue and brick to beige over navy, as a woman does.
  * The far material is told the same Lightest (its parameter ClothingLightnessMax).
  */
-inline FRange RangeOf(bool bWoman)
+inline FRange RangeOf(bool bWoman, bool bLight = true)
 {
 	FRange Range;
-	Range.HueShift = bWoman ? 0.2f : 0.6f;
-	Range.Lightest = bWoman ? 0.34f : 0.28f;
+	Range.HueShift = bWoman ? 0.2f : (bLight ? 0.23f : 0.6f);
+	Range.Lightest = bLight ? (bWoman ? 0.46f : 0.42f) : (bWoman ? 0.34f : 0.28f);
 	return Range;
 }
 

@@ -77,6 +77,9 @@ public:
 	 */
 	static bool PlayPunch(ACharacter& Body, int32 Index, float LandsIn);
 
+	/** Striker's fist lands on Target, who may guard or dodge it if he can fight. false: it met nobody. */
+	static bool Strike(AActor& Striker, AActor& Target, float Damage, bool bHeavy);
+
 	/** Clips of punches the game has: the help on screen names the punch only when it can be seen. */
 	static int32 CountPunches();
 

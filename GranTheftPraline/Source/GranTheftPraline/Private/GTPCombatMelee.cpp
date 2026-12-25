@@ -375,31 +375,37 @@ void UGTPCombatMeleeComponent::LandBlow(const GTPMelee::FStep& Step)
 		UGTPCombatAudio::PlayMelee(this, Owner->GetActorLocation(), EGTPMeleeSound::Swish);
 		return;
 	}
-	float Damage = Step.BlowDamage;
-	bool bHeavy = Step.bHeavy;
-	if (UGTPCombatMeleeComponent* Other = Target->FindComponentByClass<UGTPCombatMeleeComponent>())
+	Strike(*Owner, *Target, Step.BlowDamage, Step.bHeavy);
+}
+
+bool UGTPCombatMeleeComponent::Strike(AActor& Striker, AActor& Target, float Damage, bool bHeavy)
+{
+	if (UGTPCombatMeleeComponent* Other = Target.FindComponentByClass<UGTPCombatMeleeComponent>())
 	{
-		const GTPMelee::FReceiveResult R = Other->Receive(Damage, bHeavy, Owner->GetActorLocation());
+		const GTPMelee::FReceiveResult R = Other->Receive(Damage, bHeavy, Striker.GetActorLocation());
 		if (R.Outcome == GTPMelee::EReceive::Dodged)
 		{
-			UGTPCombatAudio::PlayMelee(this, Owner->GetActorLocation(), EGTPMeleeSound::Swish);
-			return;
+			UGTPCombatAudio::PlayMelee(&Striker, Striker.GetActorLocation(), EGTPMeleeSound::Swish);
+			return false;
 		}
 		Damage = R.Damage;
 		bHeavy = R.bKnockdown;
 	}
-	if (UGTPCombatSubsystem* Combat = UGTPCombatSubsystem::Get(this))
+	UGTPCombatSubsystem* Combat = UGTPCombatSubsystem::Get(&Striker);
+	if (!Combat)
 	{
-		FGTPCombatHit Hit;
-		Hit.Instigator = Owner;
-		Hit.Victim = Target;
-		Hit.Location = Target->GetActorLocation();
-		Hit.Direction = (Target->GetActorLocation() - Owner->GetActorLocation()).GetSafeNormal();
-		Hit.bMelee = true;
-		Hit.bHeavy = bHeavy;
-		Hit.FixedDamage = Damage;
-		Combat->ApplyHit(Hit);
+		return false;
 	}
+	FGTPCombatHit Hit;
+	Hit.Instigator = &Striker;
+	Hit.Victim = &Target;
+	Hit.Location = Target.GetActorLocation();
+	Hit.Direction = (Target.GetActorLocation() - Striker.GetActorLocation()).GetSafeNormal();
+	Hit.bMelee = true;
+	Hit.bHeavy = bHeavy;
+	Hit.FixedDamage = Damage;
+	Combat->ApplyHit(Hit);
+	return true;
 }
 
 void UGTPCombatMeleeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)

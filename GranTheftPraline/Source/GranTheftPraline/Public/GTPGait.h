@@ -171,6 +171,15 @@ inline FStride StrideFor(float Speed, float Natural, float Full = 0.85f, float S
 }
 
 /**
+ * How much of a run is shown at Speed: a loop made for a sprint, played whole at the pace of somebody who gets away, is a
+ * sprint in slow motion. Its strides are shortened instead, and it is played at nearly its own pace.
+ */
+inline FStride RunFor(float Speed, float Natural)
+{
+	return StrideFor(Speed, Natural, std::min(1.f, std::max(0.6f, Speed / (0.85f * std::max(Natural, 1.f)))), 0.6f, 1.8f);
+}
+
+/**
  * One frame of turning towards a direction (degrees, any of its turns): quick at first and slower as he gets there, never
  * faster than Most (degrees a second). A body that turned round in a tenth of a second looked like a weathercock.
  */
@@ -196,7 +205,9 @@ inline FStride TurningSteps(float Rate)
 
 /**
  * How fast a loop walks when it is played as it is, read on the feet of those who play it: the foot that is on the
- * ground goes back under the body at that speed. One for each loop; the middle of what was read is kept.
+ * ground goes back under the body at that speed. One for each loop; the middle of what was read is kept. It is read on
+ * the ankle, which rolls forward over the foot: a loop that goes 206 cm/s was read 149 (film of 24/12). What was
+ * measured when the loop was made is better (Set).
  */
 class FFootSpeed
 {
@@ -206,6 +217,12 @@ public:
 	static constexpr float OnGround = 2.5f;
 
 	bool IsKnown() const { return Known > 0.f; }
+	/** Known beforehand: nothing is read. */
+	void Set(float Speed)
+	{
+		Known = Speed;
+		Read.clear();
+	}
 	/** Speed of the loop (cm/s), or What while it is not known. */
 	float Get(float What) const { return IsKnown() ? Known : What; }
 	std::size_t Num() const { return Read.size(); }

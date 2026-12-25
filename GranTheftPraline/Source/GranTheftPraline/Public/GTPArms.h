@@ -41,14 +41,15 @@ enum class EGesture : int
 	Talk = 5,
 	Film = 6,    // holds his phone up before him
 	Protest = 7, // both hands out: what are you doing?
-	Easy = 8     // both hands before him, palms out: calm down
+	Easy = 8,    // both hands before him, palms out: calm down
+	Fists = 9    // fists up before his face, and one goes out (Blow)
 };
 
 /** Where a wrist is counted from. */
 enum class EFrom : int
 {
 	Shoulder = 0, // of the same arm
-	Head = 1,
+	Head = 1, // along with the hand, all of it turns as the head does
 	Hips = 2
 };
 
@@ -112,9 +113,10 @@ inline FArm LapArm(int Side, float Own)
 
 /**
  * A gesture at a time. Own: a number between 0 and 1 that is the person's, so that no two do it in step or quite alike.
- * bSpeaks: of those who talk, the one who has the word; the others listen and nod.
+ * bSpeaks: of those who talk, the one who has the word; the others listen and nod. Blow: how far a fist is out, from 0 to 1
+ * for the right one and to -1 for the left one.
  */
-inline FPose PoseOf(EGesture Gesture, float Time, float Own, bool bSpeaks = false)
+inline FPose PoseOf(EGesture Gesture, float Time, float Own, bool bSpeaks = false, float Blow = 0.f)
 {
 	FPose Pose;
 	const float T = Time + 37.f * Own;
@@ -132,10 +134,11 @@ inline FPose PoseOf(EGesture Gesture, float Time, float Own, bool bSpeaks = fals
 	case EGesture::Call:
 		Right.bUsed = true;
 		Right.From = EFrom::Head;
-		Right.Wrist = {5.f, 13.f, -5.f + 0.6f * std::sin(0.9f * T)};
+		// By the corner of the jaw, the hand up along the ear (the ear is 5 cm over the bone of the head, 1 before it).
+		Right.Wrist = {1.5f, 14.f, -9.f + 0.4f * std::sin(0.9f * T)};
 		Right.Elbow = {0.25f, 0.55f, -1.f};
-		Right.Fingers = {-0.12f, -0.3f, 0.95f};
-		Right.Palm = {-0.1f, -1.f, -0.3f};
+		Right.Fingers = {-0.26f, -0.25f, 0.95f};
+		Right.Palm = {0.f, -1.f, -0.26f};
 		Pose.HeadAside = 6.f;
 		Pose.HeadDown = 4.f + 4.f * std::sin(0.37f * T);
 		break;
@@ -187,6 +190,23 @@ inline FPose PoseOf(EGesture Gesture, float Time, float Own, bool bSpeaks = fals
 		}
 		Pose.HeadDown = 3.f;
 		return Pose;
+	case EGesture::Fists:
+		for (int Side = 0; Side < 2; ++Side)
+		{
+			const float Out = std::min(1.f, std::max(0.f, Side == 0 ? -Blow : Blow));
+			const auto Mix = [Out](const FVec& In, const FVec& There) { return In * (1.f - Out) + There * Out; };
+			const float Sway = std::sin(4.1f * T + static_cast<float>(Side));
+			FArm Arm;
+			Arm.bUsed = true;
+			// One fist a little before the other; out, it goes to the middle, at the height of the shoulder.
+			Arm.Wrist = Mix({21.f + (Side == 0 ? 5.f : 0.f) + Sway, -5.f, -1.f + 1.2f * Sway}, {47.f, -13.f, 3.f});
+			Arm.Elbow = Mix({-0.1f, 0.35f, -1.f}, {-0.1f, 0.6f, -0.8f});
+			Arm.Fingers = Mix({0.35f, -0.25f, 0.9f}, {1.f, -0.3f, 0.05f});
+			Arm.Palm = Mix({-0.6f, -0.75f, 0.05f}, {0.05f, -0.2f, -1.f});
+			Pose.Arms[Side] = Side == 0 ? Mirror(Arm) : Arm;
+		}
+		Pose.HeadDown = 7.f;
+		return Pose;
 	case EGesture::Talk:
 	{
 		// A phrase, then the hands come down for a moment: they do not wave all the time.
@@ -226,6 +246,24 @@ inline FPose PoseOf(EGesture Gesture, float Time, float Own, bool bSpeaks = fals
 	}
 	return Pose;
 }
+
+/** A thing in the right hand: Along the fingers, Aside to the thumb, Out of the palm; turned to the thumb by Turn degrees. */
+struct FHeld
+{
+	float Along = 0.f;
+	float Aside = 0.f;
+	float Out = 0.f;
+	float Turn = 0.f;
+};
+
+/** The phone lies in the hand; at the ear, it stands out before the fingers and goes down to the mouth. */
+inline FHeld PhoneIn(bool bAtEar)
+{
+	return bAtEar ? FHeld{10.5f, -4.2f, 2.2f, 18.f} : FHeld{9.5f, 0.f, 2.4f, 0.f};
+}
+
+/** The head does not turn further than this towards the phone at that ear (degrees, to his right). */
+constexpr float MostTurnedAtPhone = 20.f;
 
 /** The elbow and the wrist of an arm that reaches for a place. */
 struct FBent
@@ -271,8 +309,9 @@ inline float Smooth(float Part) { return Part * Part * (3.f - 2.f * Part); }
 class FGestures
 {
 public:
-	void Ask(EGesture Gesture, bool bSpeaks, bool bBag, float Own, bool bSits = false)
+	void Ask(EGesture Gesture, bool bSpeaks, bool bBag, float Own, bool bSits = false, float InBlow = 0.f)
 	{
+		Blow = InBlow;
 		bAskedLap = bSits;
 		Asked = Gesture;
 		bAskedSpeaks = bSpeaks && Gesture == EGesture::Talk;
@@ -314,7 +353,7 @@ public:
 	/** The pose, and how much each arm and the head have of it. */
 	FPose Get(float (&OutArms)[2], float& OutHead) const
 	{
-		FPose Pose = PoseOf(Now, Time, Person, bNowSpeaks);
+		FPose Pose = PoseOf(Now, Time, Person, bNowSpeaks, Blow);
 		OutHead = Smooth(Part);
 		OutArms[0] = Pose.Arms[0].bUsed ? OutHead : 0.f;
 		OutArms[1] = Pose.Arms[1].bUsed ? OutHead : 0.f;
@@ -335,6 +374,7 @@ public:
 	}
 
 	bool HoldsPhone() const { return (Now == EGesture::ReadPhone || Now == EGesture::Call || Now == EGesture::Film) && Part > 0.4f; }
+	bool HoldsAtEar() const { return Now == EGesture::Call; }
 	bool IsAnything() const { return Part > 0.f || BagPart > 0.f || LapPart[0] > 0.f || LapPart[1] > 0.f; }
 	void Forget() { *this = FGestures(); }
 
@@ -354,5 +394,6 @@ private:
 	float LapPart[2] = {0.f, 0.f};
 	float Person = 0.f;
 	float Time = 0.f;
+	float Blow = 0.f;
 };
 } // namespace GTPArms

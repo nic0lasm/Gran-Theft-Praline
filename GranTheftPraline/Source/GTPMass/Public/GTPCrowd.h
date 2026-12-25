@@ -10,6 +10,7 @@
 #include "GTPErrand.h"
 #include "GTPGaze.h"
 #include "GTPNature.h"
+#include "GTPPassBy.h"
 #include "GTPWalkFlow.h"
 #include "GTPGait.h"
 #include "GTPShopWindows.h"
@@ -24,6 +25,7 @@
 class UInstancedStaticMeshComponent;
 class UStaticMesh;
 class AGTPPedestrian;
+class UGTPCombatSubsystem;
 class UGTPWantedComponent;
 class UAnimSequenceBase;
 class USkeletalMesh;
@@ -533,6 +535,8 @@ private:
 	/** Skin, hair and clothes in the colours his far mesh has (GTPPersonColours.h, -CrowdColours=0: those of the body). */
 	void GiveColours(AGTPPedestrian* Actor, float Look, bool bWoman);
 	bool bColours = true;
+	/** Lighter clothes, near and far (GTPPersonColours::RangeOf, -CrowdLightClothes=0: as dark as before). */
+	bool bLightClothes = true;
 	int32 GarmentsDyed = 0;
 	int32 BodiesColoured = 0;
 	int32 SameBodyAgain = 0;
@@ -553,8 +557,20 @@ private:
 	void StepNatures(float DeltaTime);
 	/** Does the player walk into the person drawn there, and since when? */
 	void LookForBump(int32 Slot, FGTPCrowdWalkerFragment& W, const FVector& Drawn);
+	/** Who has the player before him, a gun in his hand, does something about it (-CrowdGunSeen=0: only when it is held on him). */
+	void LookForGun(float DeltaTime);
+	bool bGunSeen = true;
+	float NextGunLook = 0.f;
 	void OnCrime(EGTPCrimeKind Kind, const FVector& Where, bool bVictimInvolved, const AActor* Scene);
 	void TellNatures() const;
+	/** Who is hit by the player's fists does something about it, and the bold hits back (-CrowdHitBack=0: he walks on). */
+	bool bHitBack = true;
+	void OnBlow(AActor* Instigator, AActor* Victim, bool bMelee, float HealthAfter);
+	/** The fist of this one is out: does it meet the player? */
+	void HitPlayer(int32 Index, const FGTPCrowdWalkerFragment& W);
+	TWeakObjectPtr<UGTPCombatSubsystem> BlowsOf;
+	int32 BlowsBack = 0;
+	int32 BlowsBackHit = 0;
 	TWeakObjectPtr<UGTPWantedComponent> CrimesOf;
 	float NextCrimeLook = 0.f;
 	int32 Happened[GTPNature::Events] = {};
@@ -586,8 +602,30 @@ private:
 	float EyeZ = 0.f;
 	double PutAnywhereUntil = 0.0;
 	bool bUnseen = true;
+	/** Cosine of half of what the picture shows, without what Sight adds for a turn of the head. */
+	float PictureCosHalf = 0.75f;
 	int32 PutInSight = 0;
 	float NearestPutInSight = 0.f;
+
+	/** The street he looks at is not left empty: people nobody sees are sent through it (GTPPassBy.h, -CrowdPassBy=0). */
+	void SendThrough(float DeltaTime);
+	/** Somebody whose walker was just put somewhere else: he stands there, at nothing. */
+	GTPWalk::FPoint Settle(FGTPCrowdWalkerFragment& Person);
+	bool bPassBy = true;
+	GTPPassBy::FSettings PassBy;
+	GTPPassBy::FWatch Watch;
+	GTPPassBy::FWays WaysThere;
+	GTPWalk::FRng PassByRng{77011u};
+	double NextSending = 0.0;
+	double LastSendingLog = 0.0;
+	int32 SentThrough = 0;
+	int32 NobodyToSend = 0;
+	int32 NoPlaceToSend = 0;
+	int32 SeenSum = 0;
+	int32 SeenLeast = 0;
+	int32 SeenFrames = 0;
+	double SendingSeconds = 0.0;
+	double SlowestSending = 0.0;
 
 	/** The legs of a near character, slot for slot: where he was drawn, at what speed, and his feet at the last frame. */
 	struct FLegs

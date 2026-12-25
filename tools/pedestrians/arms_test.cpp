@@ -23,7 +23,7 @@ int main()
 	const FVec Head{3.f, 0.f, 160.f}, Hips{0.f, 0.f, 95.f};
 	float Bend = 0.f, LengthOff = 0.f, Missed = 0.f, Jump = 0.f, InBody = 0.f, Backwards = 0.f;
 	int Same = 0;
-	for (const EGesture Gesture : {EGesture::ReadPhone, EGesture::Call, EGesture::Pocket, EGesture::Pockets, EGesture::Talk, EGesture::Film, EGesture::Protest, EGesture::Easy, EGesture::None})
+	for (const EGesture Gesture : {EGesture::ReadPhone, EGesture::Call, EGesture::Pocket, EGesture::Pockets, EGesture::Talk, EGesture::Film, EGesture::Protest, EGesture::Easy, EGesture::Fists, EGesture::None})
 	{
 		for (const bool bSpeaks : {false, true})
 		{
@@ -70,6 +70,59 @@ int main()
 	Check(Bend < 65.f, "no wrist bent further than one goes (degrees)", Bend);
 	Check(InBody == 0.f, "no wrist in the chest (frames)", InBody);
 	Check(Backwards == 0.f, "no elbow over its shoulder (frames)", Backwards);
+
+	// A fist that goes out: further than the other, near the middle, level with the shoulders, and it does not jump.
+	{
+		float Least = 100.f, Off = 0.f, Turned = 0.f, Most = 0.f;
+		for (int Side = 0; Side < 2; ++Side)
+		{
+			const FVec Shoulder{0.f, Side == 0 ? -17.f : 17.f, 142.f};
+			FVec Before;
+			for (int Frame = 0; Frame <= 12; ++Frame)
+			{
+				const float Part = static_cast<float>(Frame) / 12.f;
+				const float Out = Smooth(Part);
+				const FPose Pose = PoseOf(EGesture::Fists, 1.f + static_cast<float>(Frame) / 60.f, 0.4f, false, Side == 0 ? -Out : Out);
+				const FBent Bent = Reach(Shoulder, Shoulder + Pose.Arms[Side].Wrist, Upper, Fore, Pose.Arms[Side].Elbow);
+				Turned = std::max(Turned, std::acos(std::min(1.f, Dot(Unit(Bent.Wrist - Bent.Elbow), Unit(Pose.Arms[Side].Fingers)))) * 57.3f);
+				Most = Frame > 0 ? std::max(Most, Length(Bent.Wrist - Before)) : Most;
+				Before = Bent.Wrist;
+				if (Frame == 12)
+				{
+					Least = std::min(Least, Bent.Wrist.A - PoseOf(EGesture::Fists, 1.2f, 0.4f).Arms[1 - Side].Wrist.A);
+					Off = std::max(Off, std::fabs(Bent.Wrist.R));
+				}
+			}
+		}
+		Check(Least > 15.f, "a fist out is before the other (cm)", Least);
+		Check(Off < 10.f, "...before his chest (cm off the middle)", Off);
+		Check(Turned < 65.f, "...its wrist no further bent than one goes (degrees)", Turned);
+		Check(Most < 5.f, "...quick, without a jump (cm in a frame)", Most);
+	}
+
+	// The phone at the ear, from the bone of the head: its top by the ear, its foot towards the mouth, beside the head and not
+	// in it, and seen before the fingers.
+	{
+		const FArm Arm = PoseOf(EGesture::Call, 0.f, 0.f).Arms[1];
+		const FHeld Held = PhoneIn(true);
+		const FVec X = Unit(Arm.Fingers);
+		const FVec Z = Unit(Arm.Palm - X * Dot(Arm.Palm, X));
+		// To the thumb: Z x X, as the engine does it (ahead, right, up).
+		const FVec Y = {Z.R * X.U - Z.U * X.R, Z.U * X.A - Z.A * X.U, Z.A * X.R - Z.R * X.A};
+		const float Turn = Held.Turn / 57.29578f;
+		const FVec Long = X * std::cos(Turn) + Y * std::sin(Turn);
+		const FVec Middle = Arm.Wrist + X * Held.Along + Y * Held.Aside + Z * Held.Out;
+		const FVec Top = Middle + Long * 7.4f;
+		const FVec Foot = Middle - Long * 7.4f;
+		const FVec Ear{1.f, 8.f, 5.f};
+		const FVec Upper3 = Middle + Long * 4.5f;
+		Check(Length(Upper3 - Ear) < 3.f, "the top of the phone is at the ear (cm)", Length(Upper3 - Ear));
+		Check(Foot.A > 4.f && Foot.U < -2.f && Foot.U > -8.f, "...its foot towards the mouth (cm before the bone of the head)", Foot.A);
+		Check(Top.R > 7.f && Foot.R > 7.f, "...beside the head, not in it (cm)", std::min(Top.R, Foot.R));
+		Check(-Held.Aside + 3.6f > 4.f + 2.5f, "...seen before the fingers (cm)", -Held.Aside + 3.6f - 4.f);
+		const FVec Tips = Arm.Wrist + X * 17.f;
+		Check(Tips.A < 2.f && Tips.U < 10.f, "...no finger on the eye (cm before the bone of the head)", Tips.A);
+	}
 
 	for (float T = 0.f; T < 10.f; T += 0.1f)
 	{

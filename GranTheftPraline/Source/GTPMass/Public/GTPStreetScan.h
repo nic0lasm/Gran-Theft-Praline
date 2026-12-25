@@ -36,6 +36,8 @@ private:
 		float Bottom = 0.f;
 		float Top = 0.f;
 		bool bBench = false;
+		/** Its own height is this many times the one of its mesh. */
+		float Size = 1.f;
 		TWeakObjectPtr<const UPrimitiveComponent> Component;
 	};
 	/** A mesh as the player bumps into it, in its own space; not valid: nothing to walk round. */
@@ -44,7 +46,9 @@ private:
 	/** It stands on the ground people walk on, and stands out of it. */
 	static bool StandsOnGround(const UWorld& World, const FPending& Each, float& OutGround);
 	/** Reads the heights of a bench across it. False: nothing there to sit on. */
-	static bool ReadSeat(const UWorld& World, const FPending& Each, float Ground, GTPSeat::FBench& Out);
+	bool ReadSeat(const UWorld& World, const FPending& Each, float Ground, GTPSeat::FBench& Out);
+	/** The meshes whose heights are in the log already. */
+	TSet<FString> SaidSeats;
 
 	GTPStreetThings::FStore Store;
 	TMap<TWeakObjectPtr<const UStaticMesh>, FBox> Shapes;

@@ -91,6 +91,11 @@ protected:
 			// The neck does a third of the way, the head the rest.
 			static const FName Neck(TEXT("neck_01"));
 			static const FName Head(TEXT("head"));
+			if (bGestures)
+			{
+				const float AtEar = Gesture.Arms[1].bUsed && Gesture.Arms[1].From == GTPArms::EFrom::Head ? ArmPart[1] : 0.f;
+				HeadYaw = FMath::Lerp(HeadYaw, FMath::Min(HeadYaw, GTPArms::MostTurnedAtPhone), AtEar);
+			}
 			if (FMath::Abs(HeadYaw) > 0.5f)
 			{
 				Turn(Output, Neck, FQuat(FVector::UpVector, FMath::DegreesToRadians(HeadYaw * 0.35f)));
@@ -135,11 +140,46 @@ private:
 		return Place;
 	}
 
+	/** The same in the reference pose. */
+	static FTransform RestOf(const FPoseContext& Output, FCompactPoseBoneIndex Index)
+	{
+		const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+		FTransform Place = Bones.GetRefPoseTransform(Index);
+		for (FCompactPoseBoneIndex Parent = Bones.GetParentBoneIndex(Index); Parent.IsValid(); Parent = Bones.GetParentBoneIndex(Parent))
+		{
+			Place = Place * Bones.GetRefPoseTransform(Parent);
+		}
+		return Place;
+	}
+
 	/** The body's own directions, read on the shoulders, and what the places of a gesture are counted from. */
 	struct FBody
 	{
 		FVector Ahead = FVector::ForwardVector;
 		FVector Right = FVector::RightVector;
+		FVector Up = FVector::UpVector;
+
+		/** The same directions turned as the head is: read on its bone, against the pose in which it looks straight ahead. */
+		FBody Along(const FPoseContext& Output, FCompactPoseBoneIndex Head) const
+		{
+			static const FName Shoulders[2] = {FName(TEXT("upperarm_l")), FName(TEXT("upperarm_r"))};
+			const FCompactPoseBoneIndex Left = Find(Output, Shoulders[0]);
+			const FCompactPoseBoneIndex Other = Find(Output, Shoulders[1]);
+			FBody Turned = *this;
+			if (!Head.IsValid() || !Left.IsValid() || !Other.IsValid())
+			{
+				return Turned;
+			}
+			const FVector Across = (RestOf(Output, Other).GetLocation() - RestOf(Output, Left).GetLocation()).GetSafeNormal2D();
+			if (!Across.IsNearlyZero())
+			{
+				const FQuat Round = PlaceOf(Output, Head).GetRotation() * RestOf(Output, Head).GetRotation().Inverse();
+				Turned.Right = Round.RotateVector(Across);
+				Turned.Ahead = Round.RotateVector(FVector::CrossProduct(Across, FVector::UpVector));
+				Turned.Up = Round.RotateVector(FVector::UpVector);
+			}
+			return Turned;
+		}
 
 		bool Read(const FPoseContext& Output)
 		{
@@ -155,10 +195,10 @@ private:
 			return !Right.IsNearlyZero();
 		}
 
-		FVector Of(const GTPArms::FVec& V) const { return Ahead * V.A + Right * V.R + FVector::UpVector * V.U; }
+		FVector Of(const GTPArms::FVec& V) const { return Ahead * V.A + Right * V.R + Up * V.U; }
 		GTPArms::FVec From(const FVector& V) const
 		{
-			return {static_cast<float>(FVector::DotProduct(V, Ahead)), static_cast<float>(FVector::DotProduct(V, Right)), static_cast<float>(V.Z)};
+			return {static_cast<float>(FVector::DotProduct(V, Ahead)), static_cast<float>(FVector::DotProduct(V, Right)), static_cast<float>(FVector::DotProduct(V, Up))};
 		}
 	};
 
@@ -224,6 +264,8 @@ private:
 		// The gestures are written for an arm of 52 cm.
 		const float Size = (UpperLong + LowerLong) / 52.f;
 		FVector Start = Shoulder;
+		// What is counted from the head turns with it: a hand at the ear stays there, it was on the cheek when he looked aside.
+		FBody Frame = Body;
 		if (Arm.From != GTPArms::EFrom::Shoulder)
 		{
 			const FCompactPoseBoneIndex Bone = Find(Output, From[Arm.From == GTPArms::EFrom::Head ? 0 : 1]);
@@ -232,8 +274,9 @@ private:
 				return;
 			}
 			Start = PlaceOf(Output, Bone).GetLocation();
+			Frame = Arm.From == GTPArms::EFrom::Head ? Body.Along(Output, Bone) : Body;
 		}
-		const GTPArms::FBent Bent = GTPArms::Reach({}, Body.From(Start - Shoulder) + Arm.Wrist * Size, UpperLong, LowerLong, Arm.Elbow);
+		const GTPArms::FBent Bent = GTPArms::Reach({}, Body.From(Start - Shoulder + Frame.Of(Arm.Wrist * Size)), UpperLong, LowerLong, Arm.Elbow);
 		const FVector UpperTo = Body.Of(Bent.Elbow);
 		const FVector LowerTo = Body.Of(Bent.Wrist - Bent.Elbow);
 		const FVector HingeTo = FVector::CrossProduct(UpperTo, LowerTo).GetSafeNormal();
@@ -255,7 +298,7 @@ private:
 			const FVector Palm = FVector::CrossProduct(Fingers, Knuckles) * (Side == 1 ? -1.0 : 1.0);
 			if (!Palm.IsNearlyZero())
 			{
-				HandNow = Between(Fingers, Palm, Body.Of(Arm.Fingers), Body.Of(Arm.Palm)) * Hand.GetRotation();
+				HandNow = Between(Fingers, Palm, Frame.Of(Arm.Fingers), Frame.Of(Arm.Palm)) * Hand.GetRotation();
 			}
 		}
 		// The forearm shares the turn of the wrist, more of it nearer the hand.

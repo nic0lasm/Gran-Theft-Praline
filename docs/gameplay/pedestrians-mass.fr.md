@@ -401,6 +401,25 @@ le joueur est dans sa moitié ouest, aucune place ne convient, et la recherche p
 - **La ligne du journal, toutes les 10 s :** `crowd: put back: on the walkways around the player; N people in N frames, N tries a
   frame (most N), N ms a frame (most N); all the walking N ms a frame (most N); N m of walkway ...`. Attendu : moins de 2 ms partout.
 
+## La rue que le joueur regarde (`-CrowdPassBy=0` pour la laisser telle quelle)
+
+Les gens autour du joueur sont répartis sur tous les trottoirs à moins de 135 m, la plupart derrière des murs : sur les films du
+24 décembre, la rue des Archers ne montrait personne la moitié du temps, avec treize personnes à moins de 30 m. Quand moins de 14
+sont vues à l'image à moins de 50 m ou en route vers là, une de celles que personne n'a vues depuis 4 s, à 40 m ou plus, sans
+occupation et sans corps complet, est prise toutes les 0,4 s et mise sur un chemin de 50 m au plus qui passe par l'endroit situé
+35 m devant le joueur, plus loin quand il avance, avec un but au-delà (`GTPPassBy.h`). Elle est mise là où le joueur ne la voit
+pas (`IsSeen`), à 25 m ou plus : personne n'apparaît ni ne disparaît à l'image, et il y a autant de monde qu'avant, les rues que
+personne ne regarde en ont moins. Pas au volant (plus de 7 m/s).
+
+- **Modèle** (`tools/pedestrians/pass_by_test.cpp`, avec les trottoirs de la carte en argument ; maisons devinées d'après les
+  trottoirs ; six fois 150 s) : à l'arrêt rue des Archers, 5 personnes vues puis 13, deux ou moins 33 % du temps puis jamais ; devant
+  les boutiques du départ, à 10 m du mur, 1 puis 4. En marchant ou en courant dans des rues animées, cela change peu.
+- **Coût :** huit personnes regardées par image et, de temps en temps, huit places essayées au plus, deux rayons chacune quand elles
+  sont dans l'image. Plus de corps complets sont à l'image : la fluidité est à mesurer de nouveau.
+- **Ligne de journal, toutes les 10 s :** `crowd: street: N people seen in the picture within 50 m (least N, 14 wanted), N on their
+  way; N sent through it, N times nobody to send, N times no place out of sight; N ms a frame (most N)`. « appeared before the
+  player's eyes » (plus haut) reste à 0.
+
 ## Des passants qui vont quelque part, et cela se voit (quatre interrupteurs)
 
 Essai du 24 décembre, version `etape-1d` : les passants « font n'importe quoi ». Lu dans le journal et le film de cette
@@ -445,7 +464,10 @@ donne le nombre.
 Ce que font les mains est calculé par-dessus les boucles (`GTPArms.h`, `tools/pedestrians/arms_test.cpp`), sans animation :
 téléphone lu ou à l'oreille, une main ou les deux dans les poches, mains qui accompagnent la parole, sac de courses dans la
 main gauche, téléphone levé par quatre badauds sur dix. Le bras plie autour de l'axe propre du coude, lu sur la boucle, et
-l'avant-bras partage la rotation du poignet. Le téléphone et le sac sont des boîtes accrochées à la main. Attendu sur un
+l'avant-bras partage la rotation du poignet. Le téléphone et le sac sont des boîtes accrochées à la main. Une
+main à l'oreille est placée d'après la tête et tourne avec elle (elle l'était d'après les épaules : sur un film du 24 décembre,
+une femme qui regardait le joueur en téléphonant avait la main sur l'œil), et la tête ne tourne pas à plus de 20 degrés de ce
+côté. Le téléphone va de l'oreille à la bouche et dépasse devant les doigts. Attendu sur un
 film : à moins de 30 m, un tiers des gens occupés et un autre tiers avec quelque chose dans les mains, pas deux voisins qui
 font la même chose en cadence, pas de main dans un corps. La ligne « crowd: life » donne les nombres.
 
@@ -454,12 +476,16 @@ travers, en 13 points, avec une boule descendue sur ses triangles : on en tire l
 (`GTPSeat.h`, `tools/pedestrians/seat_test.cpp`). Quelqu'un sans sac marche jusqu'à une place libre, lui tourne le dos et
 s'assoit 25 à 100 s : le bassin recule et descend sur l'assise en 1,5 s, les pieds ne bougent pas et les jambes se plient pour
 les rejoindre, si bien qu'aucune animation n'a à tomber juste sur le banc. Il lit son téléphone, appelle, ou a les mains sur les
-genoux. Il est debout en 0,45 s quand il se passe quelque chose. De loin (remplaçants), il se tient debout devant le banc.
+genoux. Il est debout en 0,45 s quand il se passe quelque chose. De loin (remplaçants), il se tient debout devant le banc. L'assise
+est la plus large partie plane entre 31 et 63 cm (59 pour le banc en bois de la ville), le dossier ce qui dépasse de 14 cm à côté ;
+sur une assise haute il se met plus près du bord, pour que ses pieds restent au sol. Quatre bancs de la ville sont aussi connus par
+leurs hauteurs (`GTPSeat::KnownBenches`), pour une version où seule une enveloppe répond ; le journal dit une fois par modèle ce qui
+a été lu (« crowd: bench SM_... »).
 Attendu sur un film : pieds immobiles, bassin sur le bois, personne dans le dossier ni dans son voisin. La ligne « crowd:
 benches » compte les bancs, leurs places et les gens assis.
 
 **Ils s'arrêtent sur un pas et tournent sur leurs pieds** (`-CrowdEase=0` : en une image, comme avant) : celui qui doit
-s'arrêter finit le pas commencé (0,45 s, 30 cm environ, jamais au-delà d'une bordure ; sur-le-champ sous la menace d'une arme),
+s'arrêter finit le pas commencé (0,6 s, 45 cm environ, jamais au-delà d'une bordure ; sur-le-champ sous la menace d'une arme),
 ralentit sur les 70 derniers centimètres avant sa place à un passage, et tourne à 170 degrés par seconde au plus sur place, 330
 dans un coin de rue, 720 quand il fuit. Quand il tourne sur place, ses pieds se lèvent : une part de la marche est mélangée,
 d'autant plus qu'il tourne vite (`GTPGait::TurnTo`, `TurningSteps`).
@@ -481,6 +507,7 @@ pour s'y mettre :
 | Conducteur sorti de sa voiture | fuit à moins de 8 m | appelle les secours ou regarde | regarde | proteste à moins de 13 m | filme |
 | Bagarre | fuit | fuit à moins de 4 m, sinon regarde | regarde | proteste | filme |
 | Le joueur le percute | s'écarte | proteste, regarde, s'écarte la deuxième fois | regarde | proteste, tourné vers lui | proteste |
+| Le joueur le frappe à mains nues | fuit | fuit, ou montre ses mains, puis fuit | s'accroupit, puis fuit | rend les coups | proteste, puis fuit |
 | Arme pointée sur lui | fuit ou lève les mains | lève les mains | lève les mains | fait face, mains devant lui, puis les lève | lève les mains |
 
 Celui qui fuit un coup de feu court 9 à 16 s (4 avant) ; il entraîne les craintifs et la plupart des discrets, les autres se
@@ -488,6 +515,17 @@ tournent pour voir. Personne ne s'arrête sur la chaussée pour cela. La foule c
 délits du joueur arrivent à la foule par `UGTPWantedComponent::OnCrime`. Attendu sur un film : un coup de feu dans une rue animée
 ne la vide pas en une image, on voit au moins trois comportements différents, et personne ne garde les mains en l'air ou le
 téléphone levé indéfiniment. La ligne « crowd: natures » donne les nombres.
+
+**Le hardi rend les coups** (`-CrowdHitBack=0` : la personne frappée continue son chemin, comme avant) : les poings levés, il se
+tourne vers le joueur, vient à 1 m de lui sans quitter son trottoir, et frappe d'une main puis de l'autre, toutes les 1 à 2 s, pour
+6 points de vie ; la garde et l'esquive du joueur comptent (`UGTPCombatMeleeComponent::Strike`). Il s'arrête au bout de 8 à 14 s, ou
+quand le joueur est à 6 m, en voiture ou à terre, et fuit au cinquième coup reçu. Un coup lourd le met toujours au sol. Frappé sur
+un passage piéton, tout le monde fuit. Lignes de journal : « is hit by the player », « hits back from ».
+
+**L'arme dans la main du joueur se voit** (`-CrowdGunSeen=0` : seulement une arme tenue sur quelqu'un, ou un tir), à 9 m, par qui a
+le joueur devant lui sans mur entre eux, plus tôt de près : le craintif fuit, le calme presse le pas, le figé regarde puis fuit, le
+hardi tend les mains, le curieux filme. Sur un film du 24 décembre, des gens passaient à 1 m de l'arme sans rien faire. Journal :
+« saw a gun in his hand ».
 
 **On passe à côté des bancs, des poubelles et des poteaux** (`-CrowdThings=0` comme avant) : les cheminements ne disent rien de ce
 qui est posé dessus, et des gens traversaient un banc. Les objets fixes qui arrêtent le joueur (35 cm de haut au moins, 7 m de
@@ -501,7 +539,9 @@ au loin tire peau, cheveux, haut et bas d'un seul nombre, que le moteur tire pou
 des 34 corps habillés, avec ses couleurs à lui : cheveux et habits changeaient en une image, et les mêmes tenues revenaient. La
 graine est maintenant la nôtre : le nombre de chacun est connu, et son corps de près prend les mêmes couleurs, soit le ton de la
 peau (3 cases de l'atlas), les cheveux, le tissu du haut et du bas (`A_CrowdColor_main` ; jeans et chaussures restent comme ils
-sont). Les habits au loin, presque noirs dans le pack, montent à 0,28 pour les hommes et 0,34 pour les femmes. Qui revient
+sont). Les habits au loin, presque noirs dans le pack, montent à 0,42 pour les hommes et 0,46 pour les femmes,
+du noir au beige sur bleu marine en passant par le gris bleu et la brique (`-CrowdLightClothes=0` : 0,28 et 0,34, plus sombre,
+et du vert sur du mauve pour les hommes). Qui revient
 retrouve son corps si personne ne l'a pris. La coupe des habits et des cheveux peut encore changer. Deux hommes sur cinq
 paraissaient chauves : la calvitie et la coupe rase, simple peinture, sortent cinq fois moins souvent (`CrowdScantHairShare`), et
 la coupe rase prend les cheveux courts peints pour le joueur. Journal : « crowd: colours ».

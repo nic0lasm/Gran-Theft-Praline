@@ -361,7 +361,7 @@ struct FSettings
 	// And he stops over a step, he is not stopped: slower as he comes to his place at a kerb, and one more step when
 	// something makes him stand. false: from his pace to nothing in one frame.
 	bool bBrake = false;
-	float BrakeSeconds = 0.45f;     // from walking to standing
+	float BrakeSeconds = 0.6f;      // from walking to standing (45 to 50 cm, as in the recorded stops)
 	float CrossingWaitMax = 7.f;    // after that they cross anyway: cars give way to people
 	// People cross a road with cars on it in groups, as at a pedestrian light: they step onto a crossing during the
 	// first CrossingWalkSeconds of every CrossingCycleSeconds, and wait at the kerb for the rest (each crossing has

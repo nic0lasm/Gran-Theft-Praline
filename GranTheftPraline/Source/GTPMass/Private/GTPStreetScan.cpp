@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <array>
 
+DEFINE_LOG_CATEGORY_STATIC(LogGTPStreetScan, Log, All);
+
 namespace GTPStreetScanLocal
 {
 /** The squares within this many of the player's are kept known, each looked at again after so many seconds. */
@@ -139,6 +141,7 @@ void FGTPStreetScan::Look(const UWorld& World, int32 I, int32 J, float GroundZ)
 		Thing.Top = static_cast<float>(Middle.Z + Extent.Z);
 		Thing.Component = Component;
 		Thing.bBench = Mesh->GetName().Contains(TEXT("Bench"));
+		Thing.Size = static_cast<float>(FMath::Abs(At.GetScale3D().Z));
 	}
 }
 
@@ -211,6 +214,34 @@ bool FGTPStreetScan::ReadSeat(const UWorld& World, const FPending& Each, float G
 		Heights[static_cast<std::size_t>(Place)] = Height;
 	}
 	Out.Shape = GTPSeat::Read(Heights, Out.HalfDeep());
+	const UStaticMeshComponent* Component = Cast<UStaticMeshComponent>(Each.Component.Get());
+	const FString Name = Component && Component->GetStaticMesh() ? Component->GetStaticMesh()->GetName() : FString();
+	bool bKnown = false;
+	for (const GTPSeat::FKnown& Known : GTPSeat::KnownBenches())
+	{
+		if (!Out.Shape.bSeat && Name == UTF8_TO_TCHAR(Known.Mesh))
+		{
+			// One hull was met, or nothing one sits on: its triangles as they were read beforehand.
+			bool bTold = false;
+			const std::array<float, GTPSeat::Across> Stands = GTPSeat::AsItStands(Known, Each.Size, Heights, bTold);
+			if (bTold)
+			{
+				Out.Shape = GTPSeat::Read(Stands, Out.HalfDeep());
+				bKnown = Out.Shape.bSeat;
+			}
+		}
+	}
+	if (!SaidSeats.Contains(Name))
+	{
+		SaidSeats.Add(Name);
+		FString Told;
+		for (const float Height : Heights)
+		{
+			Told += FString::Printf(TEXT(" %.0f"), Height);
+		}
+		UE_LOG(LogGTPStreetScan, Log, TEXT("crowd: bench %s: across it%s cm (half depth %.0f): %s, seat %.0f cm high, open sides %d %d"), *Name, *Told, Out.HalfDeep(),
+			bKnown ? TEXT("seat by its known heights") : (Out.Shape.bSeat ? TEXT("seat read") : TEXT("NO SEAT")), Out.Shape.bSeat ? Out.Shape.Height : 0.f, Out.Shape.bOpen[0] ? 1 : 0, Out.Shape.bOpen[1] ? 1 : 0);
+	}
 	return Out.Shape.bSeat;
 }
 

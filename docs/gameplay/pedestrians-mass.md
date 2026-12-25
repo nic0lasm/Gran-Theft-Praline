@@ -372,6 +372,25 @@ the west half of it no place fits, and the search took 136 ms of a frame of 141 
 - **The log line, every 10 s:** `crowd: put back: on the walkways around the player; N people in N frames, N tries a frame (most N),
   N ms a frame (most N); all the walking N ms a frame (most N); N m of walkway ...`. Expected: under 2 ms at any place.
 
+## The street the player looks at (`-CrowdPassBy=0` to leave it as it is)
+
+The people around the player are spread over all the walkways within 135 m, most of them behind walls: on the films of 24
+December, rue des Archers showed nobody half of the time with thirteen people within 30 m. When fewer than 14 are seen in the
+picture within 50 m or on their way there, one of those nobody has seen for 4 s, 40 m away or more, at nothing and without a full
+body, is taken every 0.4 s and put on a way of 50 m at most that leads by the place 35 m before the player, further when he moves,
+and given somewhere to go beyond it (`GTPPassBy.h`). He is put where the player does not see him (`IsSeen`), 25 m off or more, so
+nobody appears nor vanishes in the picture, and there are as many people as before: the streets nobody looks at have fewer. Not at
+the wheel (faster than 7 m/s).
+
+- **Model** (`tools/pedestrians/pass_by_test.cpp`, with the walkways of the map as argument; houses guessed from the walkways; six
+  times 150 s): standing in rue des Archers, 5 people seen then 13, two or fewer 33 % of the time then never; before the shops of the
+  start, 10 m from the wall, 1 then 4. Walking and running along busy streets it changes little.
+- **Cost:** eight people looked at a frame and eight places tried at most now and then, two rays each when they are in the picture.
+  More full bodies are in the picture: the frame rate is to be read again.
+- **The log line, every 10 s:** `crowd: street: N people seen in the picture within 50 m (least N, 14 wanted), N on their way; N sent
+  through it, N times nobody to send, N times no place out of sight; N ms a frame (most N)`. "appeared before the player's eyes" (above)
+  stays 0.
+
 ## People who go somewhere, seen as such (four switches)
 
 Played on 24 December, version `etape-1d`: passers-by "do anything". Read in the log and the film of that session: people
@@ -413,7 +432,10 @@ one of these, or go on (`GTPShopWindows.h`, `tools/pedestrians/shop_windows_test
 What the hands do is computed on top of the loops (`GTPArms.h`, `tools/pedestrians/arms_test.cpp`), no animation is needed: a
 phone read or at the ear, a hand or both in the pockets, hands that move with the talk, a shopping bag in the left hand, a
 phone held up by four onlookers out of ten. An arm bends about its elbow's own axis, read on the loop, and the forearm
-shares the turn of the wrist. The phone and the bag are boxes hung from the hand. Expected on a film: within 30 m a third of
+shares the turn of the wrist. The phone and the bag are boxes hung from the hand. A hand at the ear is
+placed from the head and turns with it (it was placed from the shoulders: on a film of 24 December, a woman who looked at the
+player as she called had her hand on her eye), and the head turns 20 degrees at most to that side. The phone goes from the ear
+to the mouth and stands out before the fingers. Expected on a film: within 30 m a third of
 the people at something and another third with something in their hands, no two neighbours doing the same in step, no hand in a
 body. The line "crowd: life" gives the counts.
 
@@ -422,11 +444,14 @@ a ball let down on its triangles: that tells the height of the seat, and its fro
 `tools/pedestrians/seat_test.cpp`). Somebody without a bag walks to a free place, turns his back to it and sits for 25 to 100 s:
 his hips go back and down onto the seat in 1.5 s while his feet stay where they are, and the legs are bent to join them, so no
 animation has to fit the bench. He reads his phone, calls, or has his hands on his knees. He is up in 0.45 s when something
-happens. From afar (stand-ins) he stands before the bench. Expected on a film: feet still, hips on the wood, nobody in the back
+happens. From afar (stand-ins) he stands before the bench. The seat is the widest level part between 31 and 63 cm (the wooden
+bench of the town has it at 59), the back what is 14 cm higher beside it; on a high seat he sits nearer to its edge, so that his
+feet stay on the ground. Four benches of the town are also known by their heights (`GTPSeat::KnownBenches`), for a build where only
+one hull is met; the log says once for each mesh what was read ("crowd: bench SM_..."). Expected on a film: feet still, hips on the wood, nobody in the back
 of the bench nor in his neighbour. The line "crowd: benches" counts the benches, their places and who sits.
 
 **They stop over a step and turn on their feet** (`-CrowdEase=0`: in one frame, as before): who has to stand goes on for the
-step he was at (0.45 s, about 30 cm, never over a kerb; at once with a gun on him), slows down for the last 70 cm to his place at
+step he was at (0.6 s, about 45 cm, never over a kerb; at once with a gun on him), slows down for the last 70 cm to his place at
 a crossing, and turns at 170 degrees a second at most where he stands, 330 along a corner, 720 when he runs away. While he turns
 on the spot his feet lift: a part of the walk is mixed in, the more the faster he turns (`GTPGait::TurnTo`, `TurningSteps`).
 
@@ -445,6 +470,7 @@ a hundred people 34 are timid, 26 quiet, 10 freeze, 13 are bold and 17 curious, 
 | Driver pulled out of his car | runs within 8 m | calls for help or looks | looks | protests within 13 m | films |
 | Fight | runs | runs within 4 m, else looks | looks | protests | films |
 | The player runs into him | gets away | protests, looks, gets away the second time | looks | protests, turned to him | protests |
+| The player hits him with his fists | runs | runs, or shows his hands, then runs | crouches, then runs | hits back | protests, then runs |
 | Gun held on him | runs or puts his hands up | hands up | hands up | faces it, hands before him, then hands up | hands up |
 
 Who runs from a shot runs 9 to 16 s (4 before); a runner takes the timid and most of the quiet with him, the others turn to
@@ -452,6 +478,16 @@ see. Nobody stands in the road for it. The crowd now screams and cries out, as t
 reach the crowd by `UGTPWantedComponent::OnCrime`. Expected on a film: a shot in a busy street does not empty it in one frame,
 at least three different things are seen, and nobody keeps his hands up or his phone out for ever. The line "crowd: natures"
 gives the counts.
+
+**The bold hits back** (`-CrowdHitBack=0`: who is hit walks on, as before): fists up, he turns to the player, comes to 1 m of him
+without leaving his walkway, and hits with one hand then the other, every 1 to 2 s, for 6 points of health; the player's guard and
+dodge count (`UGTPCombatMeleeComponent::Strike`). He stops 8 to 14 s later, when the player is 6 m away, in a car or down, and runs
+after the fifth blow he takes. A heavy blow still puts him on the ground. Hit on a crossing everybody runs. Log lines: "is hit by
+the player", "hits back from".
+
+**A gun in the player's hand is seen** (`-CrowdGunSeen=0`: only a gun held on somebody, or a shot), on 9 m, by who has the player
+before him and no wall between, nearer sooner: the timid runs, the quiet hurries away, the frozen stares then runs, the bold holds
+his hands out, the curious films. On a film of 24 December people walked past the gun at 1 m. Log: "saw a gun in his hand".
 
 **Benches, bins and posts are walked round** (`-CrowdThings=0` as before): the walkways say nothing of what stands on them, and
 people walked through a bench. The static objects that stop the player (at least 35 cm high, 7 m long at most, standing on the
@@ -465,7 +501,8 @@ takes skin, hair, top and bottom from one number the engine draws for each insta
 bodies with colours of its own: hair and clothes changed in one frame, and the same outfits came back. The seed is now ours, so
 the number of each person is known, and his near body takes the same colours: the tone of the skin (3 tiles of the atlas), the
 hair, the cloth of the top and of the bottom (`A_CrowdColor_main`; jeans and shoes stay as made). The far clothes, nearly black
-in the pack, go up to 0.28 for men and 0.34 for women. Whoever comes back finds his own body again when nobody took it. The cut
+in the pack, go up to 0.42 for men and 0.46 for women, from
+black by grey blue and brick to beige over navy (`-CrowdLightClothes=0`: 0.28 and 0.34, darker, and green over mauve for men). Whoever comes back finds his own body again when nobody took it. The cut
 of the clothes and of the hair may still change. Two men out of five looked bald: hair loss and the buzz cut, a mere paint, are
 now drawn five times less often (`CrowdScantHairShare`), and the buzz cut takes the short hair painted for the player. Log:
 "crowd: colours".

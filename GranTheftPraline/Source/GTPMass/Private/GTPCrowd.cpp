@@ -23,8 +23,11 @@
 #include "EngineUtils.h"
 #include "GTPAudioWorld.h"
 #include "GTPBodySpace.h"
+#include "GTPCombat.h"
+#include "GTPCombatMelee.h"
 #include "GTPErrand.h"
 #include "GTPGaze.h"
+#include "GTPHealth.h"
 #include "GTPPersonColours.h"
 #include "GTPWalkFlow.h"
 #include "GTPDriverLook.h"
@@ -38,6 +41,7 @@
 #include "GTPTraffic.h"
 #include "GTPVehicle.h"
 #include "GTPWanted.h"
+#include "GTPWeapon.h"
 #include "GTPWalkRing.h"
 #include "HAL/PlatformTime.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -142,6 +146,10 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		bUnseen ? TEXT("out of the player's sight") : TEXT("anywhere (-CrowdUnseen=0)"),
 		AGTPPedestrian::BlendsLoops() ? TEXT("at the pace of their speed") : TEXT("one loop at a time (-CrowdGait=0)"),
 		bSeeTraffic ? TEXT("see each other") : TEXT("only at speed (-CrowdTraffic=0)"));
+	int32 Through = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdPassBy="), Through);
+	bPassBy = bUnseen && Through != 0;
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: the street the player looks at: %s"), bPassBy ? TEXT("people are sent through it when it is empty") : TEXT("left as it is (-CrowdPassBy=0 or -CrowdUnseen=0)"));
 	int32 LeaveCar = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdLeaveCar="), LeaveCar);
 	Settings.bLeaveCar = LeaveCar != 0;
@@ -170,12 +178,21 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 Nature = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdNature="), Nature);
 	bNature = Nature != 0;
+	int32 HitBack = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdHitBack="), HitBack);
+	bHitBack = bNature && bLife && HitBack != 0;
+	int32 GunSeen = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdGunSeen="), GunSeen);
+	bGunSeen = bNature && GunSeen != 0;
 	int32 Notice = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdNotice="), Notice);
 	bNotice = Notice != 0;
 	int32 Colours = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdColours="), Colours);
 	bColours = Colours != 0;
+	int32 LightClothes = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdLightClothes="), LightClothes);
+	bLightClothes = LightClothes != 0;
 	int32 Flow = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdFlow="), Flow);
 	bFlow = Flow != 0;
@@ -374,6 +391,7 @@ void UGTPCrowdSubsystem::LookThroughCamera()
 	// A little wider than the picture: he turns his head.
 	Sight.CosHalf = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(Camera->GetFOVAngle() * 0.5f + 12.f, 30.f, 85.f)));
 	Sight.Far = AppearDistance;
+	PictureCosHalf = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(Camera->GetFOVAngle() * 0.5f, 20.f, 75.f)));
 }
 
 bool UGTPCrowdSubsystem::IsSeen(const GTPWalk::FPoint& Where) const
@@ -430,6 +448,24 @@ bool UGTPCrowdSubsystem::PlaceAroundPlayer(GTPWalk::FWalker& Walker, GTPWalk::FR
 	return false;
 }
 
+GTPWalk::FPoint UGTPCrowdSubsystem::Settle(FGTPCrowdWalkerFragment& Person)
+{
+	GTPWalk::FPoint Where, Heading;
+	GTPWalk::Locate(Graph, Person.Walker, Where, Heading);
+	Person.Aside = GTPStreetThings::FAside();
+	Person.Errand = GTPErrand::FErrand();
+	Person.bNewHere = true;
+	Person.Act = GTPNature::FAct();
+	if (bLife)
+	{
+		Person.Walker.SpeedScale *= GTPErrand::PaceOf(GTPErrand::WaysOf(Person.Own));
+	}
+	Person.Location = FVector(Where.X, Where.Y, 0.f);
+	Person.GroundZ = GroundAt(Person.Location);
+	Person.Yaw = FMath::RadiansToDegrees(FMath::Atan2(Heading.Y, Heading.X));
+	return Where;
+}
+
 bool UGTPCrowdSubsystem::PutBack(FGTPCrowdWalkerFragment& Person, GTPWalk::FRng& Rng)
 {
 	// While the crowd is being made (bRunning still false) everybody is put at once, behind the loading screen.
@@ -443,19 +479,7 @@ bool UGTPCrowdSubsystem::PutBack(FGTPCrowdWalkerFragment& Person, GTPWalk::FRng&
 	const bool bPut = PlaceAroundPlayer(Person.Walker, Rng);
 	if (bPut)
 	{
-		GTPWalk::FPoint Where, Heading;
-		GTPWalk::Locate(Graph, Person.Walker, Where, Heading);
-		Person.Aside = GTPStreetThings::FAside();
-		Person.Errand = GTPErrand::FErrand();
-		Person.bNewHere = true;
-		Person.Act = GTPNature::FAct();
-		if (bLife)
-		{
-			Person.Walker.SpeedScale *= GTPErrand::PaceOf(GTPErrand::WaysOf(Person.Own));
-		}
-		Person.Location = FVector(Where.X, Where.Y, 0.f);
-		Person.GroundZ = GroundAt(Person.Location);
-		Person.Yaw = FMath::RadiansToDegrees(FMath::Atan2(Heading.Y, Heading.X));
+		const GTPWalk::FPoint Where = Settle(Person);
 		++PeopleThere[Ring.PartOf(Graph, Person.Walker)];
 		++PutNow;
 		if (bRunning && WorldNow > PutAnywhereUntil && IsSeen(Where))
@@ -545,7 +569,7 @@ UInstancedStaticMeshComponent* UGTPCrowdSubsystem::MakeInstances(const TCHAR* Na
 			// The engine draws one number for each instance from this seed, in their order, and the material takes all his
 			// colours from it: known here, they are given to his near body too (Spawn, GiveColours).
 			Made->InstancingRandomSeed = GTPCrowdLocal::ColourSeed + (Mesh == Cast<UStaticMesh>(FarWomanMesh.ResolveObject()) ? 1 : 0);
-			const GTPPersonColours::FRange Range = GTPPersonColours::RangeOf(Mesh == Cast<UStaticMesh>(FarWomanMesh.ResolveObject()));
+			const GTPPersonColours::FRange Range = GTPPersonColours::RangeOf(Mesh == Cast<UStaticMesh>(FarWomanMesh.ResolveObject()), bLightClothes);
 			for (int32 Slot = 0; Slot < Made->GetNumMaterials(); ++Slot)
 			{
 				if (UMaterialInstanceDynamic* Lighter = Made->CreateDynamicMaterialInstance(Slot, Made->GetMaterial(Slot)))
@@ -685,6 +709,10 @@ void UGTPCrowdSubsystem::Tick(float DeltaTime)
 		PlayerGroundZ = PlayerLocation.Z - 90.f;
 	}
 	LookThroughCamera();
+	if (bPassBy)
+	{
+		SendThrough(DeltaTime);
+	}
 	if (bThings && GetWorld())
 	{
 		StreetScan.Update(*GetWorld(), PlayerLocation, PlayerGroundZ);
@@ -692,6 +720,7 @@ void UGTPCrowdSubsystem::Tick(float DeltaTime)
 	if (bNature)
 	{
 		StepNatures(DeltaTime);
+		LookForGun(DeltaTime);
 	}
 	UpdateNear(DeltaTime);
 	SinceFlow += DeltaTime;
@@ -725,6 +754,118 @@ void UGTPCrowdSubsystem::Tick(float DeltaTime)
 			Far->MarkRenderStateDirty();
 		}
 	}
+}
+
+void UGTPCrowdSubsystem::SendThrough(float DeltaTime)
+{
+	const UWorld* World = GetWorld();
+	if (!World || Entities.IsEmpty() || DeltaTime <= 0.f)
+	{
+		return;
+	}
+	const double Started = FPlatformTime::Seconds();
+	const double Now = World->GetTimeSeconds();
+	const GTPWalk::FPoint Player{static_cast<float>(PlayerLocation.X), static_cast<float>(PlayerLocation.Y)};
+	const auto PlaceOf = [](const FGTPCrowdWalkerFragment& W) { return GTPWalk::FPoint{static_cast<float>(W.Location.X), static_cast<float>(W.Location.Y)}; };
+	if (Watch.Num() != static_cast<std::size_t>(Entities.Num()))
+	{
+		Watch.Resize(static_cast<std::size_t>(Entities.Num()));
+		NextSending = Now + 3.0; // everybody is looked at first
+	}
+	// A few of them a frame, each one about twice a second.
+	for (int32 Each = 0; Each < 8; ++Each)
+	{
+		const std::size_t Who = Watch.Next();
+		const FGTPCrowdWalkerFragment* W = WalkerOf(static_cast<int32>(Who));
+		if (W && W->Walker.Edge >= 0)
+		{
+			const GTPWalk::FPoint At = PlaceOf(*W);
+			const float Away = GTPWalk::Distance(At, Player);
+			const float Before = (At.X - Sight.Eye.X) * Sight.Look.X + (At.Y - Sight.Eye.Y) * Sight.Look.Y;
+			const bool bInPicture = Before > PictureCosHalf * GTPWalk::Distance(At, Sight.Eye);
+			Watch.Saw(Who, IsSeen(At), Away < PassBy.Within && bInPicture, Now);
+		}
+	}
+	const int32 SeenNow = Watch.CountNear();
+	SeenLeast = SeenFrames > 0 ? FMath::Min(SeenLeast, SeenNow) : SeenNow;
+	SeenSum += SeenNow;
+	++SeenFrames;
+	const APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
+	const float PlayerSpeed = Pawn ? static_cast<float>(Pawn->GetVelocity().Size2D()) : 0.f;
+	if (Now >= NextSending && PlayerSpeed < PassBy.TooFast)
+	{
+		NextSending = Now + static_cast<double>(PassBy.Every);
+		const GTPWalk::FPoint Place = GTPPassBy::PlaceLookedAt(Player, Sight.Look, PlayerSpeed, PassBy);
+		if (!WaysThere.Serves(Place, 400.f))
+		{
+			WaysThere.Look(Graph, Place, PassBy.Longest);
+		}
+		// The furthest of those nobody has seen for a while, who are at nothing and do not run from anything.
+		int32 Taken = INDEX_NONE;
+		float Furthest = PassBy.TakenFrom;
+		for (int32 Index = 0; Index < Entities.Num(); ++Index)
+		{
+			const std::size_t Who = static_cast<std::size_t>(Index);
+			const FGTPCrowdWalkerFragment* W = WalkerOf(Index);
+			if (!W || W->Walker.Edge < 0)
+			{
+				continue;
+			}
+			if (Watch.IsOnHisWay(Who, Now, PassBy) && WaysThere.WayFrom(Graph, W->Walker) > PassBy.Longest)
+			{
+				Watch.GiveUp(Who);
+			}
+			const float Away = GTPWalk::Distance(PlaceOf(*W), Player);
+			if (Away <= Furthest || !Watch.MayTake(Who, Now, PassBy) || W->Errand.IsOn() || W->Walker.FleeTimeLeft > 0.f || W->Walker.Pause > 0.f
+				|| W->Walker.Down > 0.f || W->Walker.WaitSlot >= 0)
+			{
+				continue;
+			}
+			const FGTPCrowdLookFragment* Look = LookOf(Index);
+			if (Look && !Look->bNear)
+			{
+				Furthest = Away;
+				Taken = Index;
+			}
+		}
+		if (!WaysThere.IsEmpty() && SeenNow + Watch.CountOnTheirWay(Now, PassBy) < PassBy.Wanted)
+		{
+			FGTPCrowdWalkerFragment* W = Taken != INDEX_NONE ? WalkerOf(Taken) : nullptr;
+			if (!W || IsSeen(PlaceOf(*W)))
+			{
+				++NobodyToSend;
+			}
+			else if (WaysThere.Put(Graph, Player, MinSpawnDistance, PassBy, PassByRng, Settings, [this](const GTPWalk::FPoint& Where) { return !IsSeen(Where); }, W->Walker))
+			{
+				Settle(*W);
+				W->bNewHere = false; // he walks there, he is not put before a window
+				Watch.Sent(static_cast<std::size_t>(Taken), Now);
+				++SentThrough;
+			}
+			else
+			{
+				++NoPlaceToSend;
+			}
+		}
+	}
+	const double Took = FPlatformTime::Seconds() - Started;
+	SendingSeconds += Took;
+	SlowestSending = FMath::Max(SlowestSending, Took);
+	if (Now - LastSendingLog < 10.0)
+	{
+		return;
+	}
+	LastSendingLog = Now;
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: street: %.1f people seen in the picture within %.0f m (least %d, %d wanted), %d on their way; %d sent through it, %d times nobody to send, %d times no place out of sight; %.3f ms a frame (most %.2f)"),
+		static_cast<double>(SeenSum) / FMath::Max(1, SeenFrames), PassBy.Within / 100.f, SeenLeast, PassBy.Wanted, Watch.CountOnTheirWay(Now, PassBy),
+		SentThrough, NobodyToSend, NoPlaceToSend, SendingSeconds / FMath::Max(1, SeenFrames) * 1000.0, SlowestSending * 1000.0);
+	SeenSum = 0;
+	SeenFrames = 0;
+	SentThrough = 0;
+	NobodyToSend = 0;
+	NoPlaceToSend = 0;
+	SendingSeconds = 0.0;
+	SlowestSending = 0.0;
 }
 
 void UGTPCrowdSubsystem::LetPass(float Seconds)
@@ -938,6 +1079,7 @@ GTPArms::EGesture UGTPCrowdSubsystem::GestureOf(const FGTPCrowdWalkerFragment& W
 		case GTPNature::EDo::Call: return GTPArms::EGesture::Call;
 		case GTPNature::EDo::Protest: return GTPArms::EGesture::Protest;
 		case GTPNature::EDo::Easy: return GTPArms::EGesture::Easy;
+		case GTPNature::EDo::Fight: return GTPArms::EGesture::Fists;
 		default: return GTPArms::EGesture::None;
 		}
 	}
@@ -1578,7 +1720,8 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 				RoundThing += W.Aside.IsAside() ? 1 : 0;
 				NoWayPast += W.Aside.bNoWay ? 1 : 0;
 			}
-			W.Speed = R.Speed;
+			// Who hits back comes at the player, turned to him, while his walk waits (GTPNature::ComeAt).
+			W.Speed = W.Act.Do == GTPNature::EDo::Fight && !R.bMoving ? W.Act.Comes : R.Speed;
 			const FVector Previous = W.Location;
 			if (R.bStandsAside)
 			{
@@ -1851,12 +1994,19 @@ void UGTPCrowdSubsystem::SetupNearActors(UWorld& InWorld)
 	if (UAnimSequenceBase* Straight = LoadMove(TEXT("M_Neutral_Walk_Loop_F")))
 	{
 		Walk = Straight;
+		// The way each goes on the skeleton of the pack, as make_crowd_animations.py says when it makes them (cm/s).
+		WalkFeet[0].Set(206.f);
 	}
 	if (UAnimSequenceBase* Straight = LoadMove(TEXT("M_Neutral_Run_Loop_F")))
 	{
 		Run = Straight;
+		RunFeet.Set(515.f);
 	}
 	OtherWalk = LoadMove(TEXT("M_Relaxed_Walk_Loop_F"));
+	if (OtherWalk)
+	{
+		WalkFeet[1].Set(170.f);
+	}
 	Stills.Reset();
 	for (int32 Each = 1; Each <= 8; ++Each)
 	{
@@ -1894,6 +2044,10 @@ void UGTPCrowdSubsystem::SetupNearActors(UWorld& InWorld)
 		if (!FearRun)
 		{
 			FearRun = Find({TEXT("Run")});
+		}
+		if (FearRun)
+		{
+			RunFeet = GTPGait::FFootSpeed(); // another loop: its feet are to be read
 		}
 		Cower = Find({TEXT("Cower")});
 		if (!Cower)
@@ -2062,6 +2216,21 @@ void UGTPCrowdSubsystem::StepNatures(float DeltaTime)
 			Crimes->OnCrime.AddUObject(this, &UGTPCrowdSubsystem::OnCrime);
 		}
 	}
+	if (bHitBack && !BlowsOf.IsValid())
+	{
+		BlowsOf = UGTPCombatSubsystem::Get(this);
+		if (UGTPCombatSubsystem* Combat = BlowsOf.Get())
+		{
+			Combat->OnDamageDealt.AddWeakLambda(this, [this](AActor* Instigator, AActor* Victim, float, GTPDamage::EZone, bool bMelee, float HealthAfter)
+			{
+				OnBlow(Instigator, Victim, bMelee, HealthAfter);
+			});
+		}
+	}
+	// Nobody to hit once he is down, or in a car.
+	const APawn* Pawn = UGameplayStatics::GetPlayerPawn(GetWorld(), 0);
+	const UGTPHealthComponent* Health = Pawn ? Pawn->FindComponentByClass<UGTPHealthComponent>() : nullptr;
+	const bool bThere = Pawn && Pawn->IsA<ACharacter>() && !(Health && Health->IsDead());
 	const GTPWalk::FPoint Player{static_cast<float>(PlayerLocation.X), static_cast<float>(PlayerLocation.Y)};
 	UGTPPedestrianSubsystem* Voices = GetWorld() ? GetWorld()->GetSubsystem<UGTPPedestrianSubsystem>() : nullptr;
 	for (int32 Index = 0; Index < Entities.Num(); ++Index)
@@ -2072,7 +2241,16 @@ void UGTPCrowdSubsystem::StepNatures(float DeltaTime)
 			continue;
 		}
 		const GTPWalk::FPoint At{static_cast<float>(W->Location.X), static_cast<float>(W->Location.Y)};
-		if (GTPNature::Go(Graph, W->Act, W->Walker, At, Player, DeltaTime, Settings) != GTPNature::EWent::RanOff)
+		if (!bThere && W->Act.Do == GTPNature::EDo::Fight)
+		{
+			W->Act.For = FMath::Min(W->Act.For, 0.8f);
+		}
+		const GTPNature::EWent Went = GTPNature::Go(Graph, W->Act, W->Walker, At, Player, DeltaTime, Settings);
+		if (Went == GTPNature::EWent::Hits)
+		{
+			HitPlayer(Index, *W);
+		}
+		if (Went != GTPNature::EWent::RanOff)
 		{
 			continue;
 		}
@@ -2086,6 +2264,85 @@ void UGTPCrowdSubsystem::StepNatures(float DeltaTime)
 		{
 			Voices->OnPedestrianScared.Broadcast(FVector(W->Location.X, W->Location.Y, W->GroundZ), nullptr);
 		}
+	}
+}
+
+void UGTPCrowdSubsystem::OnBlow(AActor* Instigator, AActor* Victim, bool bMelee, float HealthAfter)
+{
+	// Who falls is his body's business (UpdateNear), and a shot is heard by everybody (OnLoud).
+	const int32 Slot = Victim ? NearActors.IndexOfByKey(Victim) : INDEX_NONE;
+	FGTPCrowdWalkerFragment* W = Slot != INDEX_NONE && NearEntity[Slot] != INDEX_NONE ? WalkerOf(NearEntity[Slot]) : nullptr;
+	if (!W || !bMelee || HealthAfter <= 0.f || !Instigator || Instigator != UGameplayStatics::GetPlayerPawn(GetWorld(), 0) || NearActors[Slot]->IsRagdoll())
+	{
+		return;
+	}
+	++Happened[static_cast<int32>(GTPNature::EEvent::Struck)];
+	const FVector From = Instigator->GetActorLocation();
+	const bool bDoes = TellOne(*W, GTPNature::EEvent::Struck, GTPWalk::FPoint{static_cast<float>(From.X), static_cast<float>(From.Y)}, static_cast<float>(FVector::Dist2D(W->Location, From)));
+	UE_LOG(LogGTPCrowd, Log, TEXT("crowd: %s is hit by the player: nature %d, does %d%s"), *Victim->GetName(), static_cast<int32>(GTPNature::NatureOf(W->Own)), static_cast<int32>(W->Act.Do),
+		bDoes ? TEXT("") : TEXT(" (nothing new)"));
+}
+
+void UGTPCrowdSubsystem::HitPlayer(int32 Index, const FGTPCrowdWalkerFragment& W)
+{
+	const int32 Slot = NearEntity.IndexOfByKey(Index);
+	AGTPPedestrian* Actor = NearActors.IsValidIndex(Slot) ? NearActors[Slot].Get() : nullptr;
+	ACharacter* Player = Cast<ACharacter>(UGameplayStatics::GetPlayerPawn(GetWorld(), 0));
+	if (!Actor || !Player || Actor->IsRagdoll())
+	{
+		return;
+	}
+	++BlowsBack;
+	// From where he is seen, before him: a step back in time or behind him, and the fist meets nobody.
+	const FVector To = Player->GetActorLocation() - Actor->GetActorLocation();
+	const float Away = static_cast<float>(To.Size2D());
+	const float Heading = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X)));
+	const GTPNature::FBlows Rules;
+	const bool bMeets = Away <= Rules.Reach && FMath::Abs(To.Z) < 200.0 && FMath::Abs(FMath::FindDeltaAngleDegrees(W.Yaw, Heading)) < 50.f;
+	const bool bHit = bMeets && UGTPCombatMeleeComponent::Strike(*Actor, *Player, Rules.Damage, false);
+	BlowsBackHit += bHit ? 1 : 0;
+	UE_LOG(LogGTPCrowd, Log, TEXT("crowd: %s hits back from %.0f cm: %s"), *Actor->GetName(), Away, bHit ? TEXT("on the player") : TEXT("missed"));
+}
+
+void UGTPCrowdSubsystem::LookForGun(float DeltaTime)
+{
+	NextGunLook -= DeltaTime;
+	if (!bGunSeen || NextGunLook > 0.f)
+	{
+		return;
+	}
+	NextGunLook = GTPNature::GunLook;
+	const UWorld* World = GetWorld();
+	const APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
+	const UGTPWeaponComponent* Weapon = Pawn && Pawn->IsA<ACharacter>() && !Pawn->IsHidden() ? Pawn->FindComponentByClass<UGTPWeaponComponent>() : nullptr;
+	if (!Weapon || !Weapon->IsDrawn())
+	{
+		return;
+	}
+	const GTPWalk::FPoint Player{static_cast<float>(PlayerLocation.X), static_cast<float>(PlayerLocation.Y)};
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPCrowdGun), false);
+	const FCollisionObjectQueryParams Town(ECC_WorldStatic);
+	for (int32 Index = 0; Index < Entities.Num(); ++Index)
+	{
+		FGTPCrowdWalkerFragment* W = WalkerOf(Index);
+		const float Away = W ? static_cast<float>(FVector::Dist2D(W->Location, PlayerLocation)) : GTPNature::GunSeen;
+		if (!W || Away >= GTPNature::GunSeen || W->Walker.Edge < 0 || W->Walker.FleeTimeLeft > 0.f || W->Walker.Down > 0.f || W->Act.IsOn() || W->Act.RestLeft > 0.f)
+		{
+			continue;
+		}
+		const float Side = static_cast<float>(FMath::FindDeltaAngleDegrees(static_cast<double>(W->Yaw), FMath::RadiansToDegrees(FMath::Atan2(PlayerLocation.Y - W->Location.Y, PlayerLocation.X - W->Location.X))));
+		if (!GTPNature::SeesGun(Away, Side, NatureRng.Next()))
+		{
+			continue;
+		}
+		// Not through a wall.
+		FHitResult Hit;
+		if (World->LineTraceSingleByObjectType(Hit, FVector(W->Location.X, W->Location.Y, W->GroundZ + 160.f), PlayerLocation, Town, Params))
+		{
+			continue;
+		}
+		++Happened[static_cast<int32>(GTPNature::EEvent::Gun)];
+		TellOne(*W, GTPNature::EEvent::Gun, Player, Away);
 	}
 }
 
@@ -2169,9 +2426,9 @@ void UGTPCrowdSubsystem::TellNatures() const
 			++Now[W->Act.Stands() ? static_cast<int32>(W->Act.Do) : 0];
 		}
 	}
-	GTP_TRACE(LogGTPCrowd, TEXT("crowd: natures: %s; happened since the start: %d shots, %d crashes, %d run over, %d thefts, %d fights, %d killings, %d bumps, %d hard bumps; people ran %d times, hurried off %d, looked %d, filmed %d, called %d, protested %d, crouched %d, went on %d; now %d look, %d film, %d call, %d protest, %d with their hands before them, %d crouch"),
-		bNature ? TEXT("on") : TEXT("off (-CrowdNature=0)"), Happened[0], Happened[1], Happened[2], Happened[3], Happened[4], Happened[5], Happened[6], Happened[7],
-		DoneAboutIt[1], DoneAboutIt[2], DoneAboutIt[3], DoneAboutIt[4], DoneAboutIt[5], DoneAboutIt[6], DoneAboutIt[8], WentOn, Now[3], Now[4], Now[5], Now[6], Now[7], Now[8]);
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: natures: %s; happened since the start: %d shots, %d crashes, %d run over, %d thefts, %d fights, %d killings, %d bumps, %d hard bumps, %d hit by the player's fists, %d saw a gun in his hand; people ran %d times, hurried off %d, looked %d, filmed %d, called %d, protested %d, crouched %d, hit back %d (%d blows, %d on the player), went on %d; now %d look, %d film, %d call, %d protest, %d with their hands before them, %d crouch, %d fight"),
+		bNature ? TEXT("on") : TEXT("off (-CrowdNature=0)"), Happened[0], Happened[1], Happened[2], Happened[3], Happened[4], Happened[5], Happened[6], Happened[7], Happened[10], Happened[11],
+		DoneAboutIt[1], DoneAboutIt[2], DoneAboutIt[3], DoneAboutIt[4], DoneAboutIt[5], DoneAboutIt[6], DoneAboutIt[8], DoneAboutIt[9], BlowsBack, BlowsBackHit, WentOn, Now[3], Now[4], Now[5], Now[6], Now[7], Now[8], Now[9]);
 }
 
 void UGTPCrowdSubsystem::OnLoud(const FVector& Where, float Radius, AActor* Cause)
@@ -2960,7 +3217,9 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				const bool bSits = bBenches && GTPErrand::Sits(At) && FMath::Abs(FMath::FindDeltaAngleDegrees(W->Yaw, Turned)) < 10.f
 					&& FMath::Abs(Room.PushX) + FMath::Abs(Room.PushY) < 4.f;
 				Actor->SetSeat(bSits, At.SeatBack, At.SeatHeight, !At.IsOn());
-				Actor->SetGesture(Gesture, W->Own, bSpeaks, GTPErrand::WaysOf(W->Own).bBag, bSits);
+				// The hand with the bag does not hit.
+				const bool bBag = GTPErrand::WaysOf(W->Own).bBag;
+				Actor->SetGesture(Gesture, W->Own, bSpeaks, bBag, bSits, W->Act.FistOut() * (W->Act.bLeft && !bBag ? -1.f : 1.f));
 			}
 			continue;
 		}
@@ -3143,7 +3402,7 @@ void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPC
 	UAnimSequenceBase* Loop = bRuns ? (FearRun ? FearRun.Get() : Run.Get()) : (bOther ? OtherWalk.Get() : Walk.Get());
 	GTPGait::FFootSpeed& Feet = bRuns ? RunFeet : WalkFeet[bOther ? 1 : 0];
 	const float Natural = Feet.Get(bRuns ? RunAnimationSpeed : WalkAnimationSpeed) * Tall / (bRuns ? 1.f : NearTrim[Slot].Get());
-	const GTPGait::FStride Stride = bRuns ? GTPGait::StrideFor(Legs.Speed, Natural, 1.f, 0.6f, 1.8f) : GTPGait::StrideFor(Legs.Speed, Natural);
+	const GTPGait::FStride Stride = bRuns ? GTPGait::RunFor(Legs.Speed, Natural) : GTPGait::StrideFor(Legs.Speed, Natural);
 	const bool bSame = Actor->GetLoop() == Loop && Actor->IsLoopSettled();
 	Actor->PlayLoop(Loop, Stride.Rate, Idle, Stride.Share);
 	if (!bRuns)
@@ -3590,7 +3849,7 @@ void UGTPCrowdSubsystem::GiveColours(AGTPPedestrian* Actor, float Look, bool bWo
 	const FName TileName(TEXT("AtlasSelector"));
 	const FName MainName(TEXT("A_CrowdColor_main"));
 	const FName OtherNames[2] = {FName(TEXT("A_CrowdColor_var")), FName(TEXT("A_CrowdColor_pattern"))};
-	const GTPPersonColours::FRange Range = GTPPersonColours::RangeOf(bWoman);
+	const GTPPersonColours::FRange Range = GTPPersonColours::RangeOf(bWoman, bLightClothes);
 	const float Melanin = GTPPersonColours::Melanin(Look);
 	const float Redness = GTPPersonColours::Redness(Look);
 	const float Tile = static_cast<float>(GTPPersonColours::SkinTile(Look));
