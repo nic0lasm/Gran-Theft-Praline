@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "GTPCombatMeleeLogic.h"
+#include "Templates/Function.h"
 #include "GTPCombatMelee.generated.h"
 
 class ACharacter;
@@ -137,6 +138,14 @@ private:
 	 * components have none) and is looked for by its place, as for bullets. -FistsHitPeople=0: characters only, as before.
 	 */
 	AActor* FindStrikeTarget(float RangeCm) const;
+	/** Every character within RangeCm, then every passer-by wherever he is (-FistsHitPeople=0: none of these). */
+	void ForEachBodyNear(float RangeCm, TFunctionRef<void(AActor&)> Look) const;
+	/** Somebody a fist may land on: seen, standing, alive, on the same ground, no wall between. */
+	bool CanTakeBlow(AActor& Other) const;
+	/** The player's blow leaves: whom it goes to, if anybody is near enough (GTPMelee::FAid). -FistsAid=0: nobody. */
+	void ChooseAid();
+	/** Turns and brings the player to him until the blow lands. */
+	void StepAid(float DeltaTime);
 	/** For the log: the passer-by nearest to a blow that met nobody. */
 	void TellMissed() const;
 	bool TryTakedown();
@@ -161,6 +170,11 @@ private:
 
 	/** Without a clip of its own a takedown is seen as the heavy punch: he falls when the fist lands. */
 	TWeakObjectPtr<AActor> ToTakeDown;
+
+	/** Whom the blow on its way goes to, whom the one before went to, and how fast the player came at the click. */
+	TWeakObjectPtr<AActor> Aided;
+	TWeakObjectPtr<AActor> LastAided;
+	float SpeedAtClick = 0.f;
 
 	/** The guard as it plays now; null when it is not held. */
 	TWeakObjectPtr<UAnimMontage> HeldGuard;

@@ -253,6 +253,7 @@ void UGTPCombatMeleeComponent::Attack()
 	}
 	if (Before != GTPMelee::EPhase::Windup && Fighter.GetPhase() == GTPMelee::EPhase::Windup)
 	{
+		ChooseAid();
 		ShowPunch();
 	}
 	Wake();
@@ -319,69 +320,153 @@ GTPMelee::FReceiveResult UGTPCombatMeleeComponent::Receive(float Damage, bool bH
 	return R;
 }
 
-AActor* UGTPCombatMeleeComponent::FindStrikeTarget(float RangeCm) const
+bool UGTPCombatMeleeComponent::CanTakeBlow(AActor& Other) const
+{
+	const AActor* Owner = GetOwner();
+	const UWorld* World = GetWorld();
+	// Attached: the clothes of a driver on foot, already there as a character (GTPDriverLook.h).
+	if (!Owner || !World || &Other == Owner || Other.IsHidden() || Other.GetAttachParentActor())
+	{
+		return false;
+	}
+	const AGTPPedestrian* Passer = Cast<AGTPPedestrian>(&Other);
+	const UGTPHealthComponent* Health = Other.FindComponentByClass<UGTPHealthComponent>();
+	if ((Passer && Passer->IsRagdoll()) || (Health && Health->IsDead()))
+	{
+		return false;
+	}
+	// Not through a wall.
+	FHitResult Block;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPMeleeWall), false, Owner);
+	Params.AddIgnoredActor(&Other);
+	const FVector Chest(0.0, 0.0, 130.0);
+	return !World->LineTraceSingleByObjectType(Block, GTPMeleeLocal::FeetOf(*Owner) + Chest, GTPMeleeLocal::FeetOf(Other) + Chest, FCollisionObjectQueryParams(ECC_WorldStatic), Params);
+}
+
+void UGTPCombatMeleeComponent::ForEachBodyNear(float RangeCm, TFunctionRef<void(AActor&)> Look) const
 {
 	const AActor* Owner = GetOwner();
 	UWorld* World = GetWorld();
 	if (!Owner || !World)
 	{
-		return nullptr;
+		return;
 	}
 	static const bool bPeople = [] {
 		int32 Value = 1;
 		FParse::Value(FCommandLine::Get(), TEXT("FistsHitPeople="), Value);
 		return Value != 0;
 	}();
-	const FVector Feet = GTPMeleeLocal::FeetOf(*Owner);
-	const FCollisionObjectQueryParams Town(ECC_WorldStatic);
-	AActor* Best = nullptr;
-	float BestAway = 0.f;
-	auto Consider = [&](AActor* Other)
-	{
-		// Attached: the clothes of a driver on foot, already there as a character (GTPDriverLook.h).
-		if (!Other || Other == Owner || Other == Best || Other->IsHidden() || Other->GetAttachParentActor())
-		{
-			return;
-		}
-		const FVector At = GTPMeleeLocal::FeetOf(*Other);
-		const float Away = static_cast<float>(FVector::Dist2D(At, Feet));
-		if ((Best && Away >= BestAway) || !GTPMelee::Reaches(Away, GTPMeleeLocal::SideOf(*Owner, At), static_cast<float>(At.Z - Feet.Z), RangeCm, StrikeHalfAngleDeg))
-		{
-			return;
-		}
-		const AGTPPedestrian* Passer = Cast<AGTPPedestrian>(Other);
-		const UGTPHealthComponent* Health = Other->FindComponentByClass<UGTPHealthComponent>();
-		if ((Passer && Passer->IsRagdoll()) || (Health && Health->IsDead()))
-		{
-			return;
-		}
-		// Not through a wall.
-		FHitResult Block;
-		FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPMeleeWall), false, Owner);
-		Params.AddIgnoredActor(Other);
-		const FVector Chest(0.0, 0.0, 130.0);
-		if (World->LineTraceSingleByObjectType(Block, Feet + Chest, At + Chest, Town, Params))
-		{
-			return;
-		}
-		Best = Other;
-		BestAway = Away;
-	};
 	TArray<FOverlapResult> Overlaps;
 	const FCollisionQueryParams Around(SCENE_QUERY_STAT(GTPMeleeSweep), false, Owner);
 	World->OverlapMultiByChannel(Overlaps, Owner->GetActorLocation(), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(RangeCm), Around);
 	for (const FOverlapResult& O : Overlaps)
 	{
-		Consider(Cast<ACharacter>(O.GetActor()));
+		if (ACharacter* Body = Cast<ACharacter>(O.GetActor()))
+		{
+			Look(*Body);
+		}
 	}
 	if (bPeople)
 	{
 		for (TActorIterator<AGTPPedestrian> It(World); It; ++It)
 		{
-			Consider(*It);
+			Look(**It);
 		}
 	}
+}
+
+AActor* UGTPCombatMeleeComponent::FindStrikeTarget(float RangeCm) const
+{
+	const AActor* Owner = GetOwner();
+	if (!Owner)
+	{
+		return nullptr;
+	}
+	const FVector Feet = GTPMeleeLocal::FeetOf(*Owner);
+	AActor* Best = nullptr;
+	float BestAway = 0.f;
+	ForEachBodyNear(RangeCm, [this, Owner, Feet, RangeCm, &Best, &BestAway](AActor& Other)
+	{
+		const FVector At = GTPMeleeLocal::FeetOf(Other);
+		const float Away = static_cast<float>(FVector::Dist2D(At, Feet));
+		if ((!Best || Away < BestAway) && GTPMelee::Reaches(Away, GTPMeleeLocal::SideOf(*Owner, At), static_cast<float>(At.Z - Feet.Z), RangeCm, StrikeHalfAngleDeg)
+			&& CanTakeBlow(Other))
+		{
+			Best = &Other;
+			BestAway = Away;
+		}
+	});
 	return Best;
+}
+
+void UGTPCombatMeleeComponent::ChooseAid()
+{
+	static const bool bAid = [] {
+		int32 Value = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("FistsAid="), Value);
+		return Value != 0;
+	}();
+	const ACharacter* Body = Cast<ACharacter>(GetOwner());
+	const UCharacterMovementComponent* Moves = Body ? Body->GetCharacterMovement() : nullptr;
+	Aided.Reset();
+	if (!bAid || !Moves || !Moves->IsMovingOnGround() || !Body->IsPlayerControlled())
+	{
+		return;
+	}
+	const GTPMelee::FAid Aid;
+	const FVector Feet = GTPMeleeLocal::FeetOf(*Body);
+	const float LandsIn = Fighter.GetWindupLeft();
+	SpeedAtClick = static_cast<float>(Body->GetVelocity().Size2D());
+	const float Speed = SpeedAtClick;
+	const AActor* Before = LastAided.Get();
+	AActor* Best = nullptr;
+	float BestScore = 0.f;
+	ForEachBodyNear(Aid.ReachCm + GTPMelee::AidMostSpeed(Aid, Speed) * LandsIn, [this, Body, Aid, Feet, LandsIn, Speed, Before, &Best, &BestScore](AActor& Other)
+	{
+		const FVector At = GTPMeleeLocal::FeetOf(Other);
+		const float Away = static_cast<float>(FVector::Dist2D(At, Feet));
+		const float Side = GTPMeleeLocal::SideOf(*Body, At);
+		const float Score = GTPMelee::AidScore(Away, Side);
+		if ((!Best || Score < BestScore) && FMath::Abs(At.Z - Feet.Z) < 90.0 && GTPMelee::AidReaches(Aid, Away, Side, Speed, LandsIn, &Other == Before) && CanTakeBlow(Other))
+		{
+			Best = &Other;
+			BestScore = Score;
+		}
+	});
+	if (AActor* Unaware = ToTakeDown.Get())
+	{
+		// The one about to be taken from behind, nobody else.
+		Best = Unaware;
+	}
+	Aided = Best;
+	LastAided = Best;
+	if (Best)
+	{
+		GTP_TRACE(LogGTPCombat, TEXT("melee: blow aided to %s, %.0f cm away, %.0f degrees off, at %.0f cm/s"), *Best->GetName(),
+			FVector::Dist2D(GTPMeleeLocal::FeetOf(*Best), Feet), GTPMeleeLocal::SideOf(*Body, Best->GetActorLocation()), Speed);
+	}
+}
+
+void UGTPCombatMeleeComponent::StepAid(float DeltaTime)
+{
+	const AActor* Target = Aided.Get();
+	ACharacter* Body = Cast<ACharacter>(GetOwner());
+	UCharacterMovementComponent* Moves = Body ? Body->GetCharacterMovement() : nullptr;
+	if (!Target || !Moves || Fighter.GetPhase() != GTPMelee::EPhase::Windup || !Moves->IsMovingOnGround())
+	{
+		Aided.Reset();
+		return;
+	}
+	const GTPMelee::FAid Aid;
+	const FVector To = GTPMeleeLocal::FeetOf(*Target) - GTPMeleeLocal::FeetOf(*Body);
+	FRotator Faces = Body->GetActorRotation();
+	Faces.Yaw = FMath::FixedTurn(static_cast<float>(Faces.Yaw), static_cast<float>(To.Rotation().Yaw), Aid.TurnDegPerSecond * DeltaTime);
+	Body->SetActorRotation(Faces);
+	const FVector Wanted = To.GetSafeNormal2D() * GTPMelee::AidSpeed(Aid, static_cast<float>(To.Size2D()), SpeedAtClick, Fighter.GetWindupLeft());
+	const double Share = 1.0 - FMath::Exp(-DeltaTime / Aid.Ease);
+	// The movement component walks it: walls and kerbs hold him as in any step.
+	Moves->Velocity.X += (Wanted.X - Moves->Velocity.X) * Share;
+	Moves->Velocity.Y += (Wanted.Y - Moves->Velocity.Y) * Share;
 }
 
 void UGTPCombatMeleeComponent::TellMissed() const
@@ -474,7 +559,9 @@ void UGTPCombatMeleeComponent::LandBlow(const GTPMelee::FStep& Step)
 		TakeDown(*Target);
 		return;
 	}
-	Strike(*Owner, *Target, GTPMelee::DamageAtSpeed(Fighter.GetSettings(), Step.BlowDamage, GTPMeleeLocal::SpeedOf(*Owner)), Step.bHeavy);
+	// The step of the aid is not a run: his weight counts for the speed he came at himself.
+	const float Speed = GTPMeleeLocal::SpeedOf(*Owner);
+	Strike(*Owner, *Target, GTPMelee::DamageAtSpeed(Fighter.GetSettings(), Step.BlowDamage, LastAided.Get() == Target ? FMath::Min(Speed, SpeedAtClick) : Speed), Step.bHeavy);
 }
 
 bool UGTPCombatMeleeComponent::Strike(AActor& Striker, AActor& Target, float Damage, bool bHeavy)
@@ -524,8 +611,10 @@ void UGTPCombatMeleeComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	}
 	if (Before == GTPMelee::EPhase::Recovery && Fighter.GetPhase() == GTPMelee::EPhase::Windup && Fighter.GetComboIndex() != ComboBefore)
 	{
+		ChooseAid();
 		ShowPunch();
 	}
+	StepAid(DeltaTime);
 	WatchFist(Step.bBlowLands);
 	if (Step.bBlowLands)
 	{
