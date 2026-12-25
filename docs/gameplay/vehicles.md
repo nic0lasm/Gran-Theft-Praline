@@ -817,12 +817,21 @@ camera inside his chest; and our three cars are shells, with neither dashboard n
 
 Not compiled nor seen in the game when written. `-CabinView=0` goes back, `-CabinMesh=0` leaves the cabin out,
 `-DriverPose=0` leaves him standing, `-CabinEyes=X,Y,Z` moves the camera. Log: "cabin: ...", when it is built, then a second
-after the first look inside. No mirror shows a reflection, and the seat is not fitted to him.
+after the first look inside. The seat is not fitted to him.
 
 **Seen in the game on 25/12** (three cars): the road, the wheel and the hands are right. The
 windscreen was covered with pale splinters. They are not broken glass: the panes of our cars are copies of the painted
 windows pushed 4 mm out (section 9.2), a push that folds the finest triangles over, and those face the driver. The panes are no
 longer drawn from inside (`-CabinGlass=0`: as before).
+
+No door, thin lines for pillars, torn edges under the windscreen: the shell of our cars is modelled to be seen from outside.
+From inside its faces look the other way and are not drawn, but for the odd ones. Nothing good can be made of it. While the view is
+inside, the body and the two front doors of the car the cabin comes from (`Body`, `DoorLeft`, `DoorRight`) take its place, at
+the same size and place, painted with the colour of the car (`Paint`): pillars, roof, door cards, bonnet, and mirrors with a
+reflecting material. The car's own shell, glass and wheels are not drawn meanwhile, and the body casts its
+shadow, so the cabin has a roof over it. Outside nothing changes. `-CabinShell=0`: the car's own shell, as before. Log:
+"cabin: round it, SM_Frame_vehCar_vehicle02 and its doors, top 23 cm over the eyes, ..." or "NOT LOADED". Not compiled nor
+seen in the game when written.
 
 ## 9. Making a drivable car
 

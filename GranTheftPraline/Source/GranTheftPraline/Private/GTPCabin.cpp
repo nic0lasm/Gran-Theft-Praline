@@ -12,9 +12,12 @@
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "ReferenceSkeleton.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGTPCabin, Log, All);
@@ -26,6 +29,13 @@ namespace
 		int32 Switch = 1;
 		FParse::Value(FCommandLine::Get(), Name, Switch);
 		return Switch != 0;
+	}
+
+	/** The body and the doors go round this cabin (-CabinShell=0: none). */
+	bool TakesShell(const FGTPCabinSpec& Spec)
+	{
+		static const bool bShell = CabinSwitch(TEXT("CabinShell="));
+		return bShell && !Spec.Body.IsNull() && !Spec.DoorLeft.IsNull() && !Spec.DoorRight.IsNull();
 	}
 
 	GTPSeatPose::FVec ToSeat(const FVector& V)
@@ -188,11 +198,23 @@ void UGTPCabinComponent::Choose()
 		Chosen = INDEX_NONE;
 		return;
 	}
-	for (const FSoftObjectPath* Path : {&Cabins[Chosen].Frame, &Cabins[Chosen].Wheel})
+	TArray<FSoftObjectPath> Ahead = {Cabins[Chosen].Frame, Cabins[Chosen].Wheel};
+	if (TakesShell(Cabins[Chosen]))
 	{
-		if (Path->IsValid() && !Path->ResolveObject())
+		Ahead.Append({Cabins[Chosen].Body, Cabins[Chosen].DoorLeft, Cabins[Chosen].DoorRight});
+	}
+	for (const FSoftObjectPath& Path : Ahead)
+	{
+		if (Path.IsValid() && !Path.ResolveObject())
 		{
-			LoadPackageAsync(Path->GetLongPackageName(), FLoadPackageAsyncDelegate());
+			LoadPackageAsync(Path.GetLongPackageName(), FLoadPackageAsyncDelegate::CreateWeakLambda(this,
+				[this, Path](const FName&, UPackage*, EAsyncLoadingResult::Type)
+				{
+					if (UObject* Read = bBuilt ? nullptr : Path.ResolveObject())
+					{
+						Kept.Add(Read);
+					}
+				}));
 		}
 	}
 }
@@ -241,12 +263,36 @@ void UGTPCabinComponent::Build()
 			Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			Part->SetGenerateOverlapEvents(false);
 			Part->SetCanEverAffectNavigation(false);
+			// The band of the police livery is projected through the whole car: not on its inside.
+			Part->bReceivesDecals = false;
 			Part->SetHiddenInGame(true);
 			Part->RegisterComponent();
 			return Part;
 		};
 		FramePart = Add(FrameMesh, TEXT("GTPCabinFrame"));
 		WheelPart = Add(WheelMesh, TEXT("GTPCabinWheel"));
+		FString Round = TEXT("the car's own");
+		if (TakesShell(Spec))
+		{
+			UStaticMesh* BodyMesh = Cast<UStaticMesh>(Spec.Body.TryLoad());
+			UStaticMesh* LeftMesh = Cast<UStaticMesh>(Spec.DoorLeft.TryLoad());
+			UStaticMesh* RightMesh = Cast<UStaticMesh>(Spec.DoorRight.TryLoad());
+			if (FrameMesh && BodyMesh && LeftMesh && RightMesh)
+			{
+				ShellParts.Add(Add(BodyMesh, TEXT("GTPCabinBody")));
+				ShellParts.Add(Add(LeftMesh, TEXT("GTPCabinDoorLeft")));
+				ShellParts.Add(Add(RightMesh, TEXT("GTPCabinDoorRight")));
+				const int32 Painted = PaintShell(Spec.Paint);
+				const FBox Outside = BodyMesh->GetBoundingBox();
+				Round = FString::Printf(TEXT("%s and its doors, top %.0f cm over the eyes, front at %.0f, %d slot(s) painted"), *BodyMesh->GetName(),
+					CabinPlace.Z + Outside.Max.Z * Scale - Eyes.Z, CabinPlace.X + Outside.Max.X * Scale, Painted);
+			}
+			else
+			{
+				Round = FString::Printf(TEXT("NOT LOADED (body %d, doors %d %d)"), BodyMesh ? 1 : 0, LeftMesh ? 1 : 0, RightMesh ? 1 : 0);
+			}
+		}
+		GTP_TRACE(LogGTPCabin, TEXT("cabin: round it, %s"), *Round);
 		const FBox Room = FrameMesh ? FrameMesh->GetBoundingBox() : FBox(ForceInit);
 		Told = FString::Printf(TEXT("frame %s, wheel %s, scale %.2f, cabin from (%.0f, %.0f, %.0f) to (%.0f, %.0f, %.0f), roof %.0f cm over the eyes"),
 			FrameMesh ? *FrameMesh->GetName() : TEXT("NOT LOADED"), WheelMesh ? *WheelMesh->GetName() : TEXT("NOT LOADED"), Scale,
@@ -260,6 +306,7 @@ void UGTPCabinComponent::Build()
 	{
 		Eyes = FVector(FCString::Atof(*Three[0]), FCString::Atof(*Three[1]), FCString::Atof(*Three[2]));
 	}
+	Kept.Reset(); // the parts hold them now
 	Car->SetInteriorEyes(Eyes);
 	GTP_TRACE(LogGTPCabin, TEXT("cabin: %s: %s; eyes at (%.0f, %.0f, %.0f), wheel at (%.0f, %.0f, %.0f), radius %.1f cm, leaning %.0f degrees"),
 		*Car->GetClass()->GetName(), *Told, Eyes.X, Eyes.Y, Eyes.Z, WheelMiddle.X, WheelMiddle.Y, WheelMiddle.Z, WheelRadius, WheelTiltDeg);
@@ -269,7 +316,12 @@ void UGTPCabinComponent::ShowInside(bool bInside)
 {
 	const AGTPVehicle* Car = Cast<AGTPVehicle>(GetOwner());
 	bInsideShown = bInside;
-	for (UStaticMeshComponent* Part : {FramePart.Get(), WheelPart.Get()})
+	TArray<UStaticMeshComponent*, TInlineAllocator<5>> Inside = {FramePart.Get(), WheelPart.Get()};
+	for (UStaticMeshComponent* Part : ShellParts)
+	{
+		Inside.Add(Part);
+	}
+	for (UStaticMeshComponent* Part : Inside)
 	{
 		if (Part)
 		{
@@ -284,7 +336,7 @@ void UGTPCabinComponent::ShowInside(bool bInside)
 		Car->GetComponents<UPrimitiveComponent>(Parts);
 		for (UPrimitiveComponent* Part : Parts)
 		{
-			if (!Part || Part == FramePart || Part == WheelPart || !Part->IsA<UMeshComponent>())
+			if (!Part || IsCabinPart(Part) || !Part->IsA<UMeshComponent>())
 			{
 				continue;
 			}
@@ -338,9 +390,11 @@ void UGTPCabinComponent::HideOutside(bool bHide)
 	static const FName GlassTag(TEXT("Glass"));
 	TInlineComponentArray<UMeshComponent*> Parts;
 	Car->GetComponents(Parts);
+	// The body and the doors are there: nothing of the shell is of use. Its physics do not need it drawn.
+	const bool bAll = ShellParts.Num() > 0;
 	for (UMeshComponent* Part : Parts)
 	{
-		if (Part && bGlassToo && Part->ComponentHasTag(GlassTag) && !Part->bHiddenInGame)
+		if (Part && !IsCabinPart(Part) && (bAll || (bGlassToo && Part->ComponentHasTag(GlassTag))) && !Part->bHiddenInGame)
 		{
 			// Not SetVisibility: that is how a broken pane goes (AGTPVehicle::BreakGlass), and it must not come back.
 			Part->SetHiddenInGame(true, false);
@@ -348,6 +402,40 @@ void UGTPCabinComponent::HideOutside(bool bHide)
 		}
 	}
 	GTP_TRACE(LogGTPCabin, TEXT("cabin: %d part(s) made for the outside not drawn from inside"), HiddenOutside.Num());
+}
+
+bool UGTPCabinComponent::IsCabinPart(const UPrimitiveComponent* Part) const
+{
+	return Part == FramePart.Get() || Part == WheelPart.Get()
+		|| ShellParts.ContainsByPredicate([Part](const TObjectPtr<UStaticMeshComponent>& Each) { return Each.Get() == Part; });
+}
+
+int32 UGTPCabinComponent::PaintShell(const FLinearColor& Paint)
+{
+	static const FName PaintSlot(TEXT("veh_carPaint"));
+	int32 Painted = 0;
+	if (Paint.A <= 0.f)
+	{
+		return Painted;
+	}
+	for (UStaticMeshComponent* Part : ShellParts)
+	{
+		for (const FName& Name : Part->GetMaterialSlotNames())
+		{
+			const int32 Slot = Name.ToString().StartsWith(PaintSlot.ToString()) ? Part->GetMaterialIndex(Name) : INDEX_NONE;
+			if (Slot == INDEX_NONE || !Part->GetMaterial(Slot))
+			{
+				continue;
+			}
+			if (UMaterialInstanceDynamic* Coat = Part->CreateDynamicMaterialInstance(Slot))
+			{
+				// An alpha of 1: this colour, not the looked-up one (GTPCarPaint.h).
+				Coat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(Paint.R, Paint.G, Paint.B, 1.f));
+				++Painted;
+			}
+		}
+	}
+	return Painted;
 }
 
 void UGTPCabinComponent::HideHead(bool bHide)

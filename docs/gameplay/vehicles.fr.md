@@ -881,12 +881,22 @@ plancher, la caméra dans son buste ; et nos trois voitures sont des coques, san
 
 Ni compilé ni vu en jeu à l'écriture. `-CabinView=0` revient en arrière, `-CabinMesh=0` se passe de l'habitacle,
 `-DriverPose=0` le laisse debout, `-CabinEyes=X,Y,Z` déplace la caméra. Journal : « cabin: ... », à la construction, puis une
-seconde après le premier regard à l'intérieur. Aucun rétroviseur ne reflète, et le siège n'est pas ajusté à lui.
+seconde après le premier regard à l'intérieur. Le siège n'est pas ajusté à lui.
 
 **Vu en jeu le 25/12** (trois voitures) : la route, le volant et les mains sont justes. Le pare-brise était couvert
 d'éclats clairs. Ce n'est pas du verre brisé : les vitres de nos voitures sont des copies des vitres peintes poussées de
 4 mm vers l'extérieur (section 9.2), ce qui retourne les plus petits triangles, et ceux-là regardent le conducteur. Les
 vitres ne sont plus dessinées de l'intérieur (`-CabinGlass=0` : comme avant).
+
+Pas de portière, des montants réduits à des lignes, des bords déchirés sous le pare-brise : la coque de nos voitures est
+modelée pour être vue du dehors. De l'intérieur, ses faces regardent de l'autre côté et ne sont pas dessinées, sauf quelques-unes.
+On n'en tirera rien de bon. Quand la vue est à l'intérieur, la carrosserie et les deux portières avant de la voiture dont vient
+l'habitacle (`Body`, `DoorLeft`, `DoorRight`) prennent sa place, à la même taille et au même endroit, peintes à la couleur
+de la voiture (`Paint`) : montants, toit, garnitures de portes, capot, et des rétroviseurs dont la matière est réfléchissante. La
+coque, les vitres et les roues de la voiture ne sont pas dessinées pendant ce temps, et la carrosserie porte ombre :
+l'habitacle a un toit. Rien ne change au dehors. `-CabinShell=0` : la coque de la voiture, comme avant. Journal :
+« cabin: round it, SM_Frame_vehCar_vehicle02 and its doors, top 23 cm over the eyes, ... » ou « NOT LOADED ». Ni compilé ni
+vu en jeu à l'écriture.
 
 ## 9. Préparer une voiture conduisible
 

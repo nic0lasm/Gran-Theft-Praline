@@ -40,6 +40,23 @@ struct FGTPCabinSpec
 	 */
 	UPROPERTY(EditAnywhere, Category = "Cabin")
 	FVector Eyes = FVector::ZeroVector;
+
+	/**
+	 * What goes round the cabin: the body of the car it was made for (pillars, roof, bonnet) and its two front doors, with
+	 * their mirrors. All three or none. While they show, nothing of the car's own outside is drawn.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Cabin")
+	FSoftObjectPath Body;
+
+	UPROPERTY(EditAnywhere, Category = "Cabin")
+	FSoftObjectPath DoorLeft;
+
+	UPROPERTY(EditAnywhere, Category = "Cabin")
+	FSoftObjectPath DoorRight;
+
+	/** The paint of that body, for its bonnet and mirrors to be those of this car. Alpha 0: the one it comes with. */
+	UPROPERTY(EditAnywhere, Category = "Cabin")
+	FLinearColor Paint = FLinearColor(0.f, 0.f, 0.f, 0.f);
 };
 
 /**
@@ -51,6 +68,9 @@ struct FGTPCabinSpec
  * (GTPSeatPose.h) with both hands on the rim, in the two views. A gun out of the window: the right hand holds it.
  *
  * Made by AGTPVehicle::SetInteriorView for the player's car only; costs nothing on the others.
+ * Round it, the body and the doors of the car the cabin was made for: from inside, a shell modelled to be seen from outside
+ * is not there (its faces look the other way) but for torn edges. It has pillars, a roof, door cards and real mirrors.
+ * -CabinShell=0: as before.
  * The panes of our cars are not drawn from inside (-CabinGlass=0: as before): copies of the painted windows pushed 4 mm
  * out, made to be seen from outside; where the push folded the finest triangles over, those face the driver.
  * -CabinView=0: as before. -CabinMesh=0: no cabin. -DriverPose=0: he stands. -CabinEyes=X,Y,Z: other eyes (cm).
@@ -92,6 +112,10 @@ private:
 	void ShowInside(bool bInside);
 	void HideHead(bool bHide);
 	void HideOutside(bool bHide);
+	/** One of the meshes put in the car by this component. */
+	bool IsCabinPart(const UPrimitiveComponent* Part) const;
+	/** Gives the borrowed body the colour of this car; returns the slots painted. */
+	int32 PaintShell(const FLinearColor& Paint);
 	void TurnWheel();
 	/** The hero's drawn body (the pawn's own mesh is hidden), when he is in the seat. */
 	void TakeDriver();
@@ -106,6 +130,14 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> WheelPart;
+
+	/** Body and doors round the cabin; empty when the car keeps its own outside. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> ShellParts;
+
+	/** Read from disk ahead of the first look inside: kept until then. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UObject>> Kept;
 
 	TWeakObjectPtr<ACharacter> Seated;
 	TWeakObjectPtr<USkeletalMeshComponent> Body;
