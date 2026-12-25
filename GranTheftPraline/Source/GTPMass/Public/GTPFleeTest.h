@@ -35,6 +35,7 @@ private:
 		Arrives, // he is taken there, the street appears
 		Stands,  // all are put back at their places, and stay there
 		Flees,
+		Leaves, // -FleeTestQuit: the engine ends its CSV profile first
 		Done
 	};
 
@@ -55,6 +56,7 @@ private:
 	void EndFlight();
 	void Tell(const UGTPCrowdSubsystem& Crowd);
 	void Finish(APlayerController* PC, UGTPCrowdSubsystem* Crowd);
+	void Leave();
 
 	GTPFleeScene::FSettings Scene;
 	GTPFleeScene::FRun Run;
@@ -86,6 +88,8 @@ private:
 	/** How far he ran in each flight (cm). */
 	TArray<float> Ran;
 	double LastImage = 0.0;
+	double LeaveStart = 0.0;
+	double CaptureEnd = 0.0;
 
 	TWeakObjectPtr<ACharacter> Listens;
 	bool bHeldStreet = false;
