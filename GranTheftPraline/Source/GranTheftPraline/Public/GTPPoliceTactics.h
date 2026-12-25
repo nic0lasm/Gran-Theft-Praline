@@ -138,6 +138,21 @@ namespace GTPPoliceTactics
 		return bDrives && AlongMps >= FollowMinMps ? AlongMps : -1.f;
 	}
 
+	/** A unit this near a colleague (m) touches it; faster than it by more than this (m/s) it still brakes. */
+	constexpr float TouchMetres = 1.5f;
+	constexpr float TouchFasterMps = 1.5f;
+
+	/**
+	 * Does a unit let go of its pedals, against a colleague that drives its way? A flight of 25/12: the second car came
+	 * from a side street into the first, and they stayed hooked for 12 s, one with the whole brake for a colleague 0 m
+	 * ahead of it, the other with the whole throttle and the push: 23, 25 then 33 km/h, three seconds apart, both 250 m
+	 * behind him. The brake of the one behind held them both; with nothing on its pedals the one ahead pulls clear.
+	 */
+	inline bool LetsGoOfColleague(EMet Met, float ObstacleMetres, float MyMps, float LeaderMps)
+	{
+		return Met == EMet::Police && ObstacleMetres >= 0.f && ObstacleMetres < TouchMetres && LeaderMps >= FollowMinMps && MyMps < LeaderMps + TouchFasterMps;
+	}
+
 	/** How a unit left behind catches up (CatchUpKmh). */
 	struct FCatchUp
 	{

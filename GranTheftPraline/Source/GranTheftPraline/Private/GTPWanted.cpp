@@ -10,6 +10,7 @@
 #include "GTPHornComponent.h"
 #include "GTPInteraction.h"
 #include "GTPLocalization.h"
+#include "GTPPathEase.h"
 #include "GTPPlayerController.h"
 #include "GTPWeapon.h"
 #include "Engine/TargetPoint.h"
@@ -860,6 +861,15 @@ void AGTPPoliceDirector::BeginPlay()
 	int32 CircuitLinesSwitch = bUnitsOnCircuitLines ? 1 : 0;
 	FParse::Value(FCommandLine::Get(), TEXT("PoliceCircuitLines="), CircuitLinesSwitch);
 	bUnitsOnCircuitLines = CircuitLinesSwitch != 0;
+	int32 ClearWaySwitch = bClearUnitsWay ? 1 : 0;
+	FParse::Value(FCommandLine::Get(), TEXT("PoliceClearWay="), ClearWaySwitch);
+	bClearUnitsWay = ClearWaySwitch != 0;
+	int32 UnhookSwitch = bUnhookUnits ? 1 : 0;
+	FParse::Value(FCommandLine::Get(), TEXT("PoliceUnhook="), UnhookSwitch);
+	bUnhookUnits = UnhookSwitch != 0;
+	int32 EasePathSwitch = bEaseUnitsPath ? 1 : 0;
+	FParse::Value(FCommandLine::Get(), TEXT("PoliceEasePath="), EasePathSwitch);
+	bEaseUnitsPath = EasePathSwitch != 0;
 	int32 InterceptSwitch = bInterceptSpawn ? 1 : 0;
 	FParse::Value(FCommandLine::Get(), TEXT("PoliceIntercept="), InterceptSwitch);
 	bInterceptSpawn = InterceptSwitch != 0;
@@ -916,6 +926,9 @@ void AGTPPoliceDirector::BeginPlay()
 	GTP_TRACE(LogGTPWanted, TEXT("police: on, up to %d units, class %s; scenery %s, straight at a known player within %.0f m with nothing between; flight circuit lanes driven on %s"), MaxUnits,
 		LoadedPoliceClass.Get() ? *GetNameSafe(LoadedPoliceClass.Get()) : TEXT("traffic cars"), bAvoidScenery ? TEXT("gone round") : TEXT("not looked at (-PoliceAvoid=0)"),
 		CloseInDistance * WantedCmToM, bUnitsOnCircuitLines ? TEXT("the circuit's line") : TEXT("their own points (-PoliceCircuitLines=0)"));
+	GTP_TRACE(LogGTPWanted, TEXT("police: a unit drives the lanes %s; against a colleague it %s; the traffic on its way, out of his sight, %s"),
+		bEaseUnitsPath ? TEXT("without the jogs between them") : TEXT("point by point (-PoliceEasePath=0)"),
+		bUnhookUnits ? TEXT("lets go of its pedals") : TEXT("brakes (-PoliceUnhook=0)"), bClearUnitsWay ? TEXT("is taken off the road") : TEXT("stays (-PoliceClearWay=0)"));
 	GTP_TRACE(LogGTPWanted, TEXT("police: cars sent after a player who drives are made %s"), bUpstreamSpawn
 		? *FString::Printf(TEXT("upstream of him on his road, rolling at his speed, %.0f km/h at most"), UpstreamStartKmh) : TEXT("on any lane of the ring (-PoliceUpstream=0)"));
 	GTP_TRACE(LogGTPWanted, TEXT("police: from %d stars %s; a unit behind something that drives its way %s; a unit left behind %s"), LeftBehind.FromStars,
@@ -1255,17 +1268,20 @@ float AGTPPoliceDirector::RollSpeedFor(const FUnit& Unit, int32 Lane, int32 Poin
 	}
 	// The bends of its lane and of every lane it leads to: which one it takes is not known yet.
 	std::vector<FGTPDrivePoint> Own;
-	for (int32 Index = FMath::Max(Point - 3, 0); Index < Lanes[Lane].Points.Num(); ++Index)
+	// Without its jogs the way needs the whole lane behind the car (GTPPathEase.h).
+	const int32 First = bEaseUnitsPath ? 0 : FMath::Max(Point - 3, 0);
+	const auto Driven = [this](const std::vector<FGTPDrivePoint>& Way) { return bEaseUnitsPath ? GTPPathEase::Ease(Way, GTPPathEase::FSettings()) : Way; };
+	for (int32 Index = First; Index < Lanes[Lane].Points.Num(); ++Index)
 	{
 		Own.push_back({static_cast<float>(Lanes[Lane].Points[Index].X) * WantedCmToM, static_cast<float>(Lanes[Lane].Points[Index].Y) * WantedCmToM});
 	}
 	const FVector Location = Car->GetActorLocation();
 	const float X = static_cast<float>(Location.X) * WantedCmToM;
 	const float Y = static_cast<float>(Location.Y) * WantedCmToM;
-	const int32 From = FMath::Min(Point, 3);
+	const int32 From = Point - First;
 	const float HisMps = HisKmh / 3.6f;
 	const float Horizon = GTPDrive::BendHorizon(HisMps, Unit.Settings);
-	float BendMps = GTPDrive::BendSpeedAt(Own, From, X, Y, Horizon, Unit.Settings, HisMps);
+	float BendMps = GTPDrive::BendSpeedAt(Driven(Own), From, X, Y, Horizon, Unit.Settings, HisMps);
 	for (const int32 Exit : Lanes[Lane].Next)
 	{
 		if (Lanes.IsValidIndex(Exit))
@@ -1275,7 +1291,7 @@ float AGTPPoliceDirector::RollSpeedFor(const FUnit& Unit, int32 Lane, int32 Poin
 			{
 				Way.push_back({static_cast<float>(Next.X) * WantedCmToM, static_cast<float>(Next.Y) * WantedCmToM});
 			}
-			BendMps = FMath::Min(BendMps, GTPDrive::BendSpeedAt(Way, From, X, Y, Horizon, Unit.Settings, HisMps));
+			BendMps = FMath::Min(BendMps, GTPDrive::BendSpeedAt(Driven(Way), From, X, Y, Horizon, Unit.Settings, HisMps));
 		}
 	}
 	// The nearest car ahead of it on its line.
@@ -2065,6 +2081,53 @@ void AGTPPoliceDirector::TellSirens(int32 Stars)
 	Network->SetSirens(MoveTemp(Sirens));
 }
 
+void AGTPPoliceDirector::ClearWays(const APawn& Player)
+{
+	const float Now = static_cast<float>(GetWorld()->GetTimeSeconds());
+	if (!bClearUnitsWay || Now < NextClearWayTime)
+	{
+		return;
+	}
+	NextClearWayTime = Now + 0.25f;
+	const GTPPoliceRush::FClearWay Rules;
+	for (const FUnit& Unit : Units)
+	{
+		const AGTPVehicle* Car = Unit.Car.Get();
+		if (!Car || Unit.Rush <= 0.f || !Unit.bOnLanes)
+		{
+			continue;
+		}
+		const float AheadM = GTPPoliceRush::ClearedAheadM(Car->GetSpeedKmh() / 3.6f, Rules);
+		// A copy: the network's own list loses the cars taken away.
+		const TArray<TObjectPtr<AGTPVehicle>> OnTheRoad = Network->Cars;
+		for (AGTPVehicle* Other : OnTheRoad)
+		{
+			if (!IsValid(Other) || Other == Car || !Other->HasAIDriver() || Other->IsWrecked() || Other->ActorHasTag(GTPPolice::PoliceTag))
+			{
+				continue;
+			}
+			const FVector Place = Other->GetActorLocation();
+			if (FVector::Dist2D(Place, Car->GetActorLocation()) * WantedCmToM > AheadM)
+			{
+				continue;
+			}
+			const float WayM = Unit.Follower.MetresAhead(Place, AheadM, Rules.AsideM);
+			const float ToHimM = static_cast<float>(FVector::Dist2D(Place, Player.GetActorLocation())) * WantedCmToM;
+			// The look for him last: it is a trace.
+			if (WayM < 0.f || !GTPPoliceRush::TakesOffWay(Unit.Rush, Unit.bSeenByHim, false, ToHimM, Rules) || Network->IsSeenByPlayer(Place))
+			{
+				continue;
+			}
+			if (Network->Recycle(Other))
+			{
+				++CarsOffWay;
+				GTP_TRACE(LogGTPWanted, TEXT("police: %s taken off the way of %s, %.0f m ahead of it, %.0f m from the player, out of his sight (%d so far)"),
+					*Other->GetName(), *Car->GetName(), WayM, ToHimM, CarsOffWay);
+			}
+		}
+	}
+}
+
 bool AGTPPoliceDirector::HasLineOfSight(const AGTPVehicle* Car, const AActor& Player, const FVector& Target) const
 {
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPPoliceLOS), false, Car);
@@ -2263,15 +2326,26 @@ float AGTPPoliceDirector::ObstacleAhead(FUnit& Unit, const AGTPVehicle& Car, flo
 void AGTPPoliceDirector::ApplyDrive(FUnit& Unit, const FGTPDriveCommand& Command, bool bHandbrake)
 {
 	AGTPVehicle* Car = Unit.Car.Get();
-	// What the driving asked for is kept: the recovery and the logs judge the car on it.
-	Unit.LastThrottle = Command.Throttle;
-	Unit.LastBrake = Command.Brake;
-	Unit.LastSteer = Command.Steering;
-	// What the car gets follows the steering: full lock with the throttle held down put the units on two
-	// wheels, then on none (gate of candidate 48).
 	float Throttle = Command.Throttle;
 	float Brake = Command.Brake;
 	float Steering = Command.Steering;
+	if (bUnhookUnits && GTPPoliceTactics::LetsGoOfColleague(Unit.LastMet, Unit.LastObstacle, Car->GetSpeedKmh() / 3.6f, Unit.LastLeaderMps))
+	{
+		Throttle = 0.f;
+		Brake = 0.f;
+		bHandbrake = false;
+		if (const float Now = static_cast<float>(GetWorld()->GetTimeSeconds()); Now >= Unit.NextUnhookTraceTime)
+		{
+			Unit.NextUnhookTraceTime = Now + 5.f;
+			GTP_TRACE(LogGTPWanted, TEXT("police unit: %s against %s, both at %.0f km/h: lets go of its pedals"), *Car->GetName(), *GetNameSafe(Unit.MetColleague.Get()), Car->GetSpeedKmh());
+		}
+	}
+	// What the driving asked for is kept: the recovery and the logs judge the car on it.
+	Unit.LastThrottle = Throttle;
+	Unit.LastBrake = Brake;
+	Unit.LastSteer = Steering;
+	// What the car gets follows the steering: full lock with the throttle held down put the units on two
+	// wheels, then on none (gate of candidate 48).
 	if (bAvoidScenery)
 	{
 		// Scenery on the car's way (GTPUnitAvoid.h): looked for along its heading leaned into the turn, then to
@@ -2372,6 +2446,7 @@ void AGTPPoliceDirector::DriveOnLanes(FUnit& Unit, const FVector& Goal, bool bHa
 		Unit.Follower.bIgnoreLaneLimit = true;
 		Unit.Follower.bRouteToGoal = true;
 		Unit.Follower.bDriveCircuitLines = bUnitsOnCircuitLines;
+		Unit.Follower.bEasePath = bEaseUnitsPath;
 		Unit.Follower.AvoidLane = NowSeconds < Unit.AvoidUntil ? Unit.AvoidLane : INDEX_NONE;
 		// The unit's chase settings on the lanes too: the follower's own are the calm city ones
 		// (bends at 2.2 m/s2, soft throttle), which held a chase at 105 km/h near 70.
@@ -3139,6 +3214,7 @@ void AGTPPoliceDirector::Tick(float DeltaSeconds)
 	}
 
 	TellSirens(Stars);
+	ClearWays(*Player);
 	if (Stars == 0)
 	{
 		CornerWatch = FGTPCornerWatch();

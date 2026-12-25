@@ -5,6 +5,7 @@
 #include "GTPFlightCircuit.h"
 #include "GTPLaneRoute.h"
 #include "GTPLooseThings.h"
+#include "GTPPathEase.h"
 #include "GTPRoadWidth.h"
 #include "GTPShutInLogic.h"
 #include "GTPStreetHeight.h"
@@ -233,6 +234,11 @@ float FGTPLaneFollower::OffPathMetres(const FVector& Location) const
 		Best = FMath::Min(Best, static_cast<float>(FVector2D::Distance(P, FMath::ClosestPointOnSegment2D(P, A, B))));
 	}
 	return Best;
+}
+
+float FGTPLaneFollower::MetresAhead(const FVector& Location, float AheadM, float AsideM) const
+{
+	return IsActive() ? GTPPathEase::MetresAhead(Path, Closest, static_cast<float>(Location.X) * CmToM, static_cast<float>(Location.Y) * CmToM, AheadM, AsideM) : -1.f;
 }
 
 bool FGTPLaneFollower::IsOnCircuit() const
@@ -469,6 +475,11 @@ void FGTPLaneFollower::Plan()
 			CurrentLaneLength = static_cast<int32>(Path.size());
 		}
 	}
+	if (bEasePath)
+	{
+		LanePath = Path;
+		Path = GTPPathEase::Ease(LanePath, GTPPathEase::FSettings());
+	}
 }
 
 bool FGTPLaneFollower::Step(const FVector& Location, float YawDegrees, float SpeedKmh, float MaxSpeedKmh, float ObstacleMetres, FGTPDriveCommand& Out,
@@ -535,7 +546,11 @@ bool FGTPLaneFollower::Step(const FVector& Location, float YawDegrees, float Spe
 			FParse::Value(FCommandLine::Get(), TEXT("LaneKeptBehind="), KeepSwitch);
 			return KeepSwitch != 0;
 		}();
-		std::vector<FGTPDrivePoint> Kept = bKeepLaneEnd ? GTPDrive::KeptBehind(Path, CurrentLaneLength) : std::vector<FGTPDrivePoint>();
+		std::vector<FGTPDrivePoint> Kept;
+		if (bKeepLaneEnd)
+		{
+			Kept = bEasePath ? GTPDrive::KeptBehind(LanePath, CurrentLaneLength, GTPPathEase::FSettings().BehindM) : GTPDrive::KeptBehind(Path, CurrentLaneLength);
+		}
 		Closest += static_cast<int>(Kept.size()) - CurrentLaneLength;
 		LaneBehind = MoveTemp(Kept);
 		// The lanes left lately count for half in a flight's way on (Plan): it does not circle one block.
