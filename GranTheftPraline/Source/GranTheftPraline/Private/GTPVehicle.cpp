@@ -29,6 +29,8 @@
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "ChaosVehicleWheel.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/LightComponentBase.h"
+#include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAsset.h"
@@ -1120,6 +1122,67 @@ bool AGTPVehicle::IsBodyAwake() const
 	const USkeletalMeshComponent* Body = GetMesh();
 	const FBodyInstance* Chassis = Body ? Body->GetBodyInstance() : nullptr;
 	return !Chassis || !Body->IsSimulatingPhysics() || Chassis->IsInstanceAwake();
+}
+
+bool AGTPVehicle::AreLampsKept()
+{
+	static const bool bKept = []
+	{
+		int32 LampsSwitch = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("CarLampsKept="), LampsSwitch);
+		GTP_TRACE(LogGTPVehicle, TEXT("car lamps: %s"), LampsSwitch != 0 ? TEXT("a car that comes back into the picture keeps its lamps as they should be")
+			: TEXT("all shown with the car when it comes back into the picture (-CarLampsKept=0)"));
+		return LampsSwitch != 0;
+	}();
+	return bKept;
+}
+
+void AGTPVehicle::ShowInPicture(bool bDrawn)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	if (!Body || Body->IsVisible() == bDrawn)
+	{
+		return;
+	}
+	if (!AreLampsKept())
+	{
+		Body->SetVisibility(bDrawn, true);
+		return;
+	}
+	Body->SetVisibility(bDrawn, false);
+	if (!bDrawn)
+	{
+		HiddenWithBody.Reset();
+		TArray<USceneComponent*> OnBody;
+		Body->GetChildrenComponents(true, OnBody);
+		for (USceneComponent* Piece : OnBody)
+		{
+			if (Piece && !Piece->IsA<ULightComponentBase>() && Piece->IsVisible())
+			{
+				Piece->SetVisibility(false, false);
+				HiddenWithBody.Add(Piece);
+			}
+		}
+		return;
+	}
+	for (const TWeakObjectPtr<USceneComponent>& Hidden : HiddenWithBody)
+	{
+		USceneComponent* Piece = Hidden.Get();
+		if (!Piece)
+		{
+			continue;
+		}
+		bool bBrokenMeanwhile = false;
+		for (int32 ZoneIndex = 0; ZoneIndex < UE_ARRAY_COUNT(bGlassBroken); ++ZoneIndex)
+		{
+			bBrokenMeanwhile |= bGlassBroken[ZoneIndex] && Piece->ComponentHasTag(TEXT("Glass")) && Piece->ComponentHasTag(ZoneTag(static_cast<EGTPDamageZone>(ZoneIndex)));
+		}
+		if (!bBrokenMeanwhile)
+		{
+			Piece->SetVisibility(true, false);
+		}
+	}
+	HiddenWithBody.Reset();
 }
 
 void AGTPVehicle::HoldPose(bool bHold)

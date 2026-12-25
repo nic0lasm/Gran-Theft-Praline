@@ -378,3 +378,19 @@ Interrupteurs : `-CarLevels=0` comme avant, `-CarFine=M` pour la distance. Journ
 plus fin. Si cela ne suffit pas, la suite se fait dans l'éditeur : un niveau d'environ 25 % entre le 0 et le 1, dans le fichier
 `LODS_` de chaque voiture, ce qui refait son `SKM_` (300 Mo chacun, hors Git : une copie d'abord). Ni compilé ni vu en jeu à
 l'écriture.
+
+## 14. Lampes allumées en plein jour sur les voitures qui reviennent à l'image (25/12/2026)
+
+Dans une rue à 14 h, 16 voitures sur 69 avaient leurs quatre lampes allumées (celles que leur donne
+`GTPEnvironmentSubsystem::FindNewCars` : deux phares, un feu arrière, une pour le clignotant ou le recul). Une voiture plus loin
+que `DrawDistance` sort de l'image, et elle y revenait par `SetVisibility(true, true)`, qui montre tout ce qui est attaché à son
+corps : les lampes avec, alors que le sous-système les croyait déjà éteintes. Le même appel remontrait les vitres cassées et les
+corps cachés exprès.
+
+`AGTPVehicle::ShowInPicture` retire maintenant de l'image ce qui y était, pièce par pièce, et ne ramène que ces pièces-là. Les
+lampes n'en font pas partie, dans les deux sens : elles appartiennent à ceux qui les commandent (le sous-système, la police pour
+son gyrophare). Le sous-système remet aussi dans son état une lampe que quelque chose d'autre a changée. La nuit, les voitures
+éclairées restent de nouveau dans la limite de `LitCars`.
+
+`-CarLampsKept=0` : comme avant. Journal, toutes les 30 s : « car lamps: N cars, N to be lit, N lamps on, N put right since the
+last line » ; le jour, le deuxième et le troisième nombre valent 0. Ni compilé ni vu en jeu à l'écriture.

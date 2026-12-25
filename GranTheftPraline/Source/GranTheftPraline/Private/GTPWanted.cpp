@@ -1822,10 +1822,7 @@ void AGTPPoliceDirector::UpdateUnitDetail(AGTPVehicle* Car, float DistanceToView
 		Body->SetForcedLOD(Forced);
 	}
 	const bool bDrawn = Network->DrawDistance <= 0.f || DistanceToView < Network->DrawDistance;
-	if (Body->IsVisible() != bDrawn)
-	{
-		Body->SetVisibility(bDrawn, true);
-	}
+	Car->ShowInPicture(bDrawn);
 }
 
 void AGTPPoliceDirector::AddWheels(AGTPVehicle& Car)

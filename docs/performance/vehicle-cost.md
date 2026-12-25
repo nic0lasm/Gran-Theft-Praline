@@ -335,3 +335,17 @@ Switches: `-CarLevels=0` as before, `-CarFine=M` for the distance. Log: "car lev
 vertices, pieces), then every 5 s the cars drawn by level, the shadows, and which are at their finest. If that is not enough,
 the next step is in the editor: a level of about 25 % between 0 and 1, in the `LODS_` asset of each car, which rebuilds its
 `SKM_` (300 MB each, not in Git: a copy first). Not compiled nor seen in the game when written.
+
+## 14. Lamps lit by day on cars that come back into the picture (25/12/2026)
+
+In a street at 2 pm, 16 cars of 69 had their four lamps on (`GTPEnvironmentSubsystem::FindNewCars` gives them: two headlights,
+one tail light, one for the indicator or reverse). A car past `DrawDistance` leaves the picture, and it came back by
+`SetVisibility(true, true)`, which shows all that is attached to its body: the lamps with it, while the subsystem took them for
+out already. The same call showed again broken windows and bodies hidden on purpose.
+
+`AGTPVehicle::ShowInPicture` now puts out of the picture what was in it, piece by piece, and brings back those pieces only.
+Lamps are left out of it both ways: they belong to those who switch them (the subsystem, the police for its light bar). The
+subsystem also puts right a lamp that something else has switched. By night the lit cars stay within `LitCars` again.
+
+`-CarLampsKept=0`: as before. Log, every 30 s: "car lamps: N cars, N to be lit, N lamps on, N put right since the last line"; by
+day the second and third are 0. Not compiled nor seen in the game when written.

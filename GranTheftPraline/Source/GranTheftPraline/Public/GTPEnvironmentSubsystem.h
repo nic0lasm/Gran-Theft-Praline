@@ -657,4 +657,10 @@ private:
 	};
 	TArray<FCarLights> CarLights;
 	float CarScanTimer = 0.f;
+
+	/** Switches a lamp that something else switched; counted for the log. */
+	void PutLampRight(ULocalLightComponent& Lamp, bool bWantedOn);
+	void TellCarLamps();
+	int32 LampsPutRight = 0;
+	double NextLampsTold = 0.0;
 };

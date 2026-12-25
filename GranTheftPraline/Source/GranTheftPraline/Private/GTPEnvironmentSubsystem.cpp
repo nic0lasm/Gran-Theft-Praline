@@ -1616,7 +1616,42 @@ void UGTPEnvironmentSubsystem::UpdateCarSignals()
 			Signal->SetVisibility(Shown != 0);
 			Entry.SignalShown = Shown;
 		}
+		PutLampRight(*Signal, Shown != 0);
 	}
+}
+
+void UGTPEnvironmentSubsystem::PutLampRight(ULocalLightComponent& Lamp, bool bWantedOn)
+{
+	// The lever of the traffic's lights (-CarLightDistance=M) puts a lamp out by itself and lights it again.
+	static const FName LeverOffTag(TEXT("GTPLightLeverOff"));
+	if (Lamp.GetVisibleFlag() != bWantedOn && AGTPVehicle::AreLampsKept() && !Lamp.ComponentHasTag(LeverOffTag))
+	{
+		Lamp.SetVisibility(bWantedOn);
+		++LampsPutRight;
+	}
+}
+
+void UGTPEnvironmentSubsystem::TellCarLamps()
+{
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	if (Now < NextLampsTold)
+	{
+		return;
+	}
+	NextLampsTold = Now + 30.0;
+	int32 LitCars = 0;
+	int32 LampsOn = 0;
+	for (const FCarLights& Entry : CarLights)
+	{
+		LitCars += Entry.bOn ? 1 : 0;
+		for (const TWeakObjectPtr<ULocalLightComponent>& Lamp : Entry.Lights)
+		{
+			LampsOn += Lamp.IsValid() && Lamp->GetVisibleFlag() ? 1 : 0;
+		}
+		LampsOn += Entry.Signal.IsValid() && Entry.Signal->GetVisibleFlag() ? 1 : 0;
+	}
+	GTP_TRACE(LogGTPEnvironment, TEXT("car lamps: %d cars, %d to be lit, %d lamps on, %d put right since the last line"), CarLights.Num(), LitCars, LampsOn, LampsPutRight);
+	LampsPutRight = 0;
 }
 
 void UGTPEnvironmentSubsystem::UpdateCarLights(const FVector& CameraLocation)
@@ -1648,6 +1683,13 @@ void UGTPEnvironmentSubsystem::UpdateCarLights(const FVector& CameraLocation)
 		FCarLights& Entry = CarLights[i];
 		if (Entry.bOn == Wanted[i])
 		{
+			for (const TWeakObjectPtr<ULocalLightComponent>& Lamp : Entry.Lights)
+			{
+				if (Lamp.IsValid())
+				{
+					PutLampRight(*Lamp, Entry.bOn);
+				}
+			}
 			continue;
 		}
 		Entry.bOn = Wanted[i];
@@ -1671,6 +1713,7 @@ void UGTPEnvironmentSubsystem::UpdateNightLights()
 		CameraForward = Camera->GetCameraRotation().Vector();
 	}
 	UpdateCarLights(CameraLocation);
+	TellCarLamps();
 	if (NightLights.IsEmpty())
 	{
 		return;

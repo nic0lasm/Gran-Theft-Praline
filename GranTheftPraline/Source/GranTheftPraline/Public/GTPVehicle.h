@@ -276,6 +276,13 @@ public:
 	 */
 	void SetMayRest(bool bInMayRest);
 	bool IsPoseHeld() const { return bPoseHeld; }
+	/**
+	 * Drawn or not, far from the camera: its pieces go and come back with its body, each as it was (a broken window stays
+	 * out, a hidden body stays hidden). Its lamps are left to those who switch them (GTPEnvironmentSubsystem, the police).
+	 * -CarLampsKept=0: everything on it is shown when it comes back, as until 25 December.
+	 */
+	void ShowInPicture(bool bDrawn);
+	static bool AreLampsKept();
 	/** A player is at its wheel: it keeps its finest level of detail (GTPCarLevels.h). */
 	bool IsPlayersCar() const { return bPlayerAssist; }
 	bool IsOnHandbrakeAlone() const { return Standing.Held != GTPCarRest::EHeld::Foot; }
@@ -818,6 +825,8 @@ private:
 	void HoldPose(bool bHold);
 	/** GTPCarLevels.h: the finest level for the player's car, else the engine's choice. */
 	void ShowFinestLevel(bool bFinest);
+	/** What ShowInPicture put out of the picture with the body. */
+	TArray<TWeakObjectPtr<USceneComponent>> HiddenWithBody;
 	bool IsBodyAwake() const;
 	GTPCarRest::FRest Standing;
 	double LastRestStep = -1.0;
