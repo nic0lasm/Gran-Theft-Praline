@@ -206,6 +206,8 @@ void AGTPPedestrian::Dress(USkeletalMesh* BodyMesh, const TArray<USkeletalMesh*>
 		FaceComponent = FacePart;
 	}
 	SetLevels(0, FaceNearLevel);
+	// New clothes cast theirs like any part just made: told again what they should.
+	GiveShadows();
 	const auto Count = [](const USkeletalMesh* Mesh, int32 Level)
 	{
 		int32 Vertices = 0, Triangles = 0, Sections = 0;
@@ -767,6 +769,30 @@ FString AGTPPedestrian::SayLevels(const USkeletalMesh& Mesh)
 	return Said;
 }
 
+void AGTPPedestrian::SetClothesShadow(bool bAll)
+{
+	if (bAll != bClothesShadow)
+	{
+		bClothesShadow = bAll;
+		GiveShadows();
+	}
+}
+
+void AGTPPedestrian::GiveShadows()
+{
+	Body->SetCastShadow(bShadow);
+	for (USkeletalMeshComponent* Part : Parts)
+	{
+		if (!Part)
+		{
+			continue;
+		}
+		const USkeletalMesh* Mesh = Part->GetSkeletalMeshAsset();
+		const bool bWide = Part == FaceComponent || (Mesh && Mesh->GetName().Contains(TEXT("skirt")));
+		Part->SetCastShadow(bShadow && (bClothesShadow || bWide));
+	}
+}
+
 void AGTPPedestrian::SetDetail(bool bVisible, bool bCastShadow, int32 ForcedLOD)
 {
 	if (!bVisible)
@@ -783,14 +809,7 @@ void AGTPPedestrian::SetDetail(bool bVisible, bool bCastShadow, int32 ForcedLOD)
 	if (bCastShadow != bShadow)
 	{
 		bShadow = bCastShadow;
-		Body->SetCastShadow(bCastShadow);
-		for (USkeletalMeshComponent* Part : Parts)
-		{
-			if (Part)
-			{
-				Part->SetCastShadow(bCastShadow);
-			}
-		}
+		GiveShadows();
 	}
 	if (ForcedLOD != LOD)
 	{

@@ -416,6 +416,8 @@ Log: "FleeTest: he runs from ... to ...", a line a flight, then "FleeTest: done:
 
 **Hair in locks within 10 m of the camera (`-CrowdHairWithin=<cm>`, 1000; 0: 20 m from the player as before).** Further, the cap of hair City Sample itself shows from a distance, over the painted scalp. A sight brings the locks back, and nobody changes back and forth at the edge. Besides, the grooms are no longer among what light rays meet (`-CrowdHairRays=1`: as before): the bodies had been taken out of there for the memory, the hair alone had stayed, without a head under it. Films: no flash and no change of colour when somebody goes past 10 m. Not compiled nor seen when written.
 
+**One shadow a person beyond 9 m, not four (`-CrowdShadowsWithin=<cm>`, 900; 0: as before).** Up to 20 m from the player each garment was drawn again in the shadow maps on top of the body under it. Beyond 9 m from the camera only the body, the face and a skirt are: the shadow is a centimetre or two thinner. To be checked first on a film, because it was not seen: that the bodies of City Sample are whole under their clothes (a shadow with a hole at the chest or the legs says they are not, and this one is then to be put at 0). Not compiled nor seen when written.
+
 **The walkways must lead somewhere.** They stopped 60 m from the generated houses, in the middle of most side streets: at the end
 of rue Simon Maupin (the "rue des Archers" of the films) nobody could come round the corner, and all that was left hidden was
 further than the way allowed: 0 people sent in 74 s. `pedestrians.py --join 140` follows such a street to the next one (rue

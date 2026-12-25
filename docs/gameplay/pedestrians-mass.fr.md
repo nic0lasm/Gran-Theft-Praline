@@ -449,6 +449,8 @@ Journal : « FleeTest: he runs from ... to ... », une ligne par fuite, puis « 
 
 **Des mèches à moins de 10 m de la caméra seulement (`-CrowdHairWithin=<cm>`, 1000 ; 0 : 20 m du joueur, comme avant).** Plus loin, la calotte de cheveux que City Sample montre lui-même de loin, sur le crâne peint. Viser ramène les mèches, et personne ne change sans arrêt à la limite. En plus, ces cheveux ne sont plus parmi ce que rencontrent les rayons de lumière (`-CrowdHairRays=1` : comme avant) : les corps en avaient été retirés pour la mémoire, les cheveux seuls y étaient restés, sans tête dessous. À vérifier sur film : ni éclair ni changement de teinte quand quelqu'un passe les 10 m. Ni compilé ni vu à l'écriture.
 
+**Une ombre par personne au-delà de 9 m, et non quatre (`-CrowdShadowsWithin=<cm>`, 900 ; 0 : comme avant).** Jusqu'à 20 m du joueur, chaque vêtement était redessiné dans les ombres en plus du corps qu'il couvre. Au-delà de 9 m de la caméra, seuls le corps, le visage et une jupe le sont : l'ombre est plus fine d'un centimètre ou deux. À vérifier d'abord sur film, car cela n'a pas été vu : que les corps de City Sample sont entiers sous les vêtements (une ombre trouée au torse ou aux jambes dirait que non, et il faudrait alors mettre ce réglage à 0). Ni compilé ni vu à l'écriture.
+
 **Les trottoirs doivent mener quelque part.** Ils s'arrêtaient à 60 m des maisons générées, au milieu de la plupart des rues de
 côté : au bout de la rue Simon Maupin (la « rue des Archers » des films), personne ne pouvait tourner le coin, et tout ce qui
 restait caché était plus loin que le chemin permis : 0 personne envoyée en 74 s. `pedestrians.py --join 140` suit une telle rue

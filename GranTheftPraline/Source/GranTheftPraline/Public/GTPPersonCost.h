@@ -32,6 +32,8 @@ struct FSettings
 	/** Hair in locks within this (cm), a cap of hair further: on a screen of ReferencePixels at one metre. 0: no limit here. */
 	float HairWithin = 1000.f;
 	float ReferencePixels = 11.85f;
+	/** Everything he wears casts its shadow within this (cm); further his body, his face and a skirt do. 0: no limit here. */
+	float ShadowsWithin = 900.f;
 };
 
 /** The size of one centimetre at one metre, in pixels: a screen of that many pixels, seen with that angle (degrees). */

@@ -130,6 +130,12 @@ public:
 	 * face, which has no level of its own. SetDetail may ask for a coarser one.
 	 */
 	void SetLevels(int32 Least, int32 Face);
+	/**
+	 * When he casts a shadow (SetDetail): do his clothes too, or his body, his face and what hangs wider than his legs
+	 * only? The body is whole under the clothes: its shadow is a centimetre or two thinner than theirs.
+	 */
+	void SetClothesShadow(bool bAll);
+	bool HasClothesShadow() const { return bClothesShadow; }
 	int32 GetLeastLevel() const { return LeastLevel; }
 	int32 GetFaceLevel() const { return FaceLevel; }
 	/** The face near the camera: seen from 3 m or more it is the same as the finest one. */
@@ -224,6 +230,9 @@ private:
 
 	bool bHairNear = false;
 
+	bool bClothesShadow = true;
+	/** To each part of him, what bShadow and bClothesShadow give it. */
+	void GiveShadows();
 	int32 LeastLevel = 0;
 	int32 FaceLevel = FaceNearLevel;
 	std::vector<int> WornTriangles;
