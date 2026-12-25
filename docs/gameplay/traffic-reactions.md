@@ -40,6 +40,7 @@ After 8 s it drives normally for 10 s, but still clears a corner. A ghost car sp
 ## Switches and settings
 
 - `-TrafficGoRound=0`: the way round as until 25 December (30 m clear on the left, or nothing). Logged: `traffic round: <car>, <s> behind <what> ...`, and the end of the `traffic cars` line.
+- `-TrafficInTurn=0`: an empty junction goes to the first car that asks, as until 25 December, instead of the lane that has waited longest (three busy streets on paper: 90 s at worst, then 6 s).
 - `-SirenRoom=0`: nobody makes way for a siren. Each change is logged: `traffic siren: <car> <what it does>`.
 - `-LooseThings=0`: a driver stops for street furniture knocked over on the road, as until 23/12 ([wanted.md](wanted.md)).
 

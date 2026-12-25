@@ -40,6 +40,7 @@ Au bout de 8 s, elle roule normalement pendant 10 s, mais dégage toujours un vi
 ## Interrupteurs et réglages
 
 - `-TrafficGoRound=0` : le contournement comme jusqu'au 25 décembre (30 m libres à gauche, ou rien). Journal : `traffic round: <voiture>, <s> behind <quoi> ...`, et la fin de la ligne `traffic cars`.
+- `-TrafficInTurn=0` : un carrefour libre va à la première voiture qui le demande, comme jusqu'au 25 décembre, au lieu de la voie qui attend depuis le plus longtemps (trois rues chargées, par le calcul : 90 s au pire, puis 6 s).
 - `-SirenRoom=0` : personne ne fait place à une sirène. Chaque changement est journalisé : `traffic siren: <voiture> <ce qu'elle fait>`.
 - `-LooseThings=0` : un conducteur s'arrête devant le mobilier renversé sur la route, comme jusqu'au 23/12 ([wanted.fr.md](wanted.fr.md)).
 

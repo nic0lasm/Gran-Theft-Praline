@@ -2761,7 +2761,11 @@ void AGTPTrafficNetwork::BeginPlay()
 		int32 FollowSwitch = JunctionTable.bPlatoons ? 1 : 0;
 		FParse::Value(FCommandLine::Get(), TEXT("TrafficJunctionFollow="), FollowSwitch);
 		JunctionTable.bPlatoons = FollowSwitch != 0;
+		int32 TurnSwitch = JunctionTable.bInTurn ? 1 : 0;
+		FParse::Value(FCommandLine::Get(), TEXT("TrafficInTurn="), TurnSwitch);
+		JunctionTable.bInTurn = TurnSwitch != 0;
 		HeldLanes.Reset(Lanes.Num());
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic: an empty junction goes to %s"), JunctionTable.bInTurn ? TEXT("the lane that has waited longest") : TEXT("the first that asks (-TrafficInTurn=0)"));
 		GTP_TRACE(LogGTPTraffic, TEXT("traffic: %s; %s; %s"),
 			bKeepOffHeldLanes ? *FString::Printf(TEXT("the cars keep off a lane where one has stood %.0f s behind another, or %.0f s behind a thing it cannot go round, for %.0f s after the last one said so"),
 				HeldLanes.ReportAfter, HeldLanes.ReportAfterNoWayRound, HeldLanes.HoldSeconds) : TEXT("the cars drive into a held lane (-TrafficHeldLanes=0)"),

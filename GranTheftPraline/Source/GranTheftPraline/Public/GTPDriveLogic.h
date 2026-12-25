@@ -517,6 +517,15 @@ public:
 	int MaxInARow = 3;
 	/** Times the lane that just held a junction is refused while it is empty, for the car that waited to take it. */
 	int YieldAsks = 12;
+	/**
+	 * An empty junction goes to the lane that has waited longest for it, not to the first that asks. A car near the player
+	 * asks sixty times a second, a far one four times: where three busy streets met, the two near ones shared the junction
+	 * and a car of the third stood 73 s before it (25 December).
+	 */
+	bool bInTurn = true;
+	/** Asks a lane lets go by for one that has waited longer, and asks after which a lane that no longer asks is forgotten. */
+	int InTurnAsks = 60;
+	int ForgottenAsks = 150;
 
 	/** True when Car, coming from Lane, may cross Junction (free, already its own, or held by its lane). Junction < 0 is always free. */
 	bool TryClaim(int Junction, int Car, int Lane = -1)
@@ -526,6 +535,7 @@ public:
 			return true;
 		}
 		FHold& Hold = Holds[Junction];
+		++Hold.Asks;
 		for (const int Holder : Hold.Cars)
 		{
 			if (Holder == Car)
@@ -539,7 +549,22 @@ public:
 			if (bPlatoons && Hold.bWaited && bSameLane && Hold.Yielded < YieldAsks)
 			{
 				++Hold.Yielded;
+				Waits(Hold, Lane);
 				return false;
+			}
+			if (bPlatoons && bInTurn && Hold.Yielded < InTurnAsks && OlderWaits(Hold, Lane))
+			{
+				++Hold.Yielded;
+				Waits(Hold, Lane);
+				return false;
+			}
+			for (size_t Index = 0; Index < Hold.Waiting.size(); ++Index)
+			{
+				if (Hold.Waiting[Index].Lane == Lane)
+				{
+					Hold.Waiting.erase(Hold.Waiting.begin() + static_cast<long>(Index));
+					break;
+				}
 			}
 			Hold.Lane = Lane;
 			Hold.Cars.push_back(Car);
@@ -556,6 +581,7 @@ public:
 			return true;
 		}
 		Hold.bWaited = Hold.bWaited || !bSameLane;
+		Waits(Hold, Lane);
 		return false;
 	}
 
@@ -612,6 +638,14 @@ public:
 	int NumGivenBack() const { return GivenBack; }
 
 private:
+	/** A lane whose first car was refused: since which ask of the junction, and its last one. */
+	struct FWaitingLane
+	{
+		int Lane;
+		int Since;
+		int Last;
+	};
+
 	struct FHold
 	{
 		int Lane = -1;          // the lane the cars crossing now came from (kept once empty: who had the last turn)
@@ -619,7 +653,47 @@ private:
 		bool bWaited = false;   // a car of another lane asked and was refused
 		int InARow = 0;         // cars of the lane let in since then
 		int Yielded = 0;
+		int Asks = 0;
+		std::vector<FWaitingLane> Waiting;
 	};
+
+	void Waits(FHold& Hold, int Lane) const
+	{
+		if (Lane < 0)
+		{
+			return;
+		}
+		for (size_t Index = 0; Index < Hold.Waiting.size(); ++Index)
+		{
+			FWaitingLane& Each = Hold.Waiting[Index];
+			if (Each.Lane == Lane)
+			{
+				// Silent for a while (a red light, a car gone): it waits from now.
+				Each.Since = Hold.Asks - Each.Last > ForgottenAsks ? Hold.Asks : Each.Since;
+				Each.Last = Hold.Asks;
+				return;
+			}
+		}
+		Hold.Waiting.push_back({Lane, Hold.Asks, Hold.Asks});
+	}
+
+	/** Another lane, still asking, has waited longer than Lane. */
+	bool OlderWaits(const FHold& Hold, int Lane) const
+	{
+		int Mine = Hold.Asks;
+		for (const FWaitingLane& Each : Hold.Waiting)
+		{
+			Mine = Each.Lane == Lane && Hold.Asks - Each.Last <= ForgottenAsks ? Each.Since : Mine;
+		}
+		for (const FWaitingLane& Each : Hold.Waiting)
+		{
+			if (Each.Lane != Lane && Hold.Asks - Each.Last <= ForgottenAsks && Each.Since < Mine)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 
 	bool Remove(FHold& Hold, int Car)
 	{
