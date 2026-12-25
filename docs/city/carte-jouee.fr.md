@@ -35,9 +35,10 @@ n'ont donc pas d'entrée. `-NoInteriors` évite de les reconstruire pour rien.
 Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque script refuse l'originale.
 
 1. `place_photo_fronts.py`, avec `GTP_PHOTO_FRONTS_MAP` : les façades en relief, dont les six de l'ouest de la place
-   (`bellecour-ouest`), les deux côtés de la rue Gasparin (`rue-gasparin`) et le nord de la place, sur 200 m à
-   l'ouest de Pizza Pino (`bellecour-nord`, `bellecour-nord-ouest`). Ces trois derniers se posent avec les immeubles réels du même lot
-   (étape 6) : les façades relevées d'avion y sont retirées. Attendu au rapport : 11 entrées dans `blocks` avec les
+   (`bellecour-ouest`), les deux côtés de la rue Gasparin (`rue-gasparin`), ceux de la rue
+   Émile-Zola au départ de la place, 79 m à l'ouest et 51 m à l'est (`rue-emile-zola`), et le nord de la place, sur 200 m à
+   l'ouest de Pizza Pino (`bellecour-nord`, `bellecour-nord-ouest`). Ces quatre derniers se posent avec les immeubles réels du même lot
+   (étape 6) : les façades relevées d'avion y sont retirées. Attendu au rapport : 12 entrées dans `blocks` avec les
    enseignes, `errors` vide ;
 2. `fix_blade_signs.py`, avec `GTP_BLADE_MAP` et `GTP_BLADE_FIX=1` ;
 3. `fix_perched_props.py`, avec `GTP_PERCHED_MAP` et `GTP_PERCHED_FIX=1` : redescend ce qui était posé sur un parasol, et

@@ -199,6 +199,18 @@ class PhotoFronts(unittest.TestCase):
         self.assertTrue(np.abs(out[5, 150].astype(int) - (60, 45, 30)).max() <= 1)      # in its own
 
     @unittest.skipIf(build is None, "opencv or Pillow is not installed")
+    def test_the_foot_of_the_wall_follows_the_street_of_the_map(self):
+        street, px, y1 = build.street, 20, 6.0
+        height = y1 - (np.arange(140) + 0.5) / px                   # 6 m down to 1 m under the ground
+        img = np.repeat(np.repeat((100 + 20 * height)[:, None, None], 80, 1), 3, 2).astype(np.uint8)
+        out = street.levelled(img, px, y1, [[0, 0.0, 0.0], [4, 0.5, -0.5]]).astype(float)
+        self.assertLess(np.abs(out[:, 1] - img[:, 1]).max(), 3)      # level where the picture is
+        at = lambda y: out[int((y1 - y) * px), -1, 0]
+        self.assertLess(abs(at(-0.5) - (100 + 20 * 0.5)), 3)        # the pavement seen at 0.5 m goes down to -0.5 m
+        self.assertLess(abs(at(2.0) - (100 + 20 * 2.5)), 3)         # halfway to the storeys, halfway of the move
+        self.assertLess(np.abs(out[:28, -1] - img[:28, -1]).max(), 2)       # nothing moves above
+
+    @unittest.skipIf(build is None, "opencv or Pillow is not installed")
     def test_what_hangs_before_the_wall_is_found_on_another_picture(self):
         street, asked = build.street, []
         wall = dict(L=8.0, org=np.array([0.0, 0.0]), t=np.array([1.0, 0.0]))

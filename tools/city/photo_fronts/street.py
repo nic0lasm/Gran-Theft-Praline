@@ -357,13 +357,28 @@ def seen_through(w, q, img, other, out, y0, y1, px):
     return cv2.resize(pic, (int(round(w["L"] * px)), int(round((y1 - y0) * px))), interpolation=cv2.INTER_LINEAR)
 
 
+def levelled(img, px, y1, feet, at=STOREYS):
+    """The ground floor of a street that climbs more on the picture than on the map: `feet` gives, along the wall,
+    [[u, pavement seen, pavement wanted], ...]. Each column is stretched between the pavement and `at`, where the
+    storeys start; nothing moves above."""
+    rows, cols = img.shape[:2]
+    u, seen, wanted = np.array(feet, float).T
+    x = (np.arange(cols) + 0.5) / px
+    seen, wanted = np.interp(x, u, seen)[None], np.interp(x, u, wanted)[None]
+    y = y1 - (np.arange(rows)[:, None] + 0.5) / px
+    between = seen + (y - wanted) * (at - seen) / (at - wanted)
+    y = np.where(y > at, y, np.where(y < wanted, y - wanted + seen, between))
+    across = np.repeat(np.arange(cols, dtype=np.float32)[None], rows, 0)
+    return cv2.remap(img, across, ((y1 - y) * px - 0.5).astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+
 def paint_strips(w, images, poses, spec, px=G, y0=Y0, y1=Y1):
     """Along a narrow street, each bay from the picture that stands before it: `spec["strips"]`, [[to, picture],
     ...] from left to right, and `spec["high_strips"]` for the storeys. The joints are where the block file
     puts them, between two windows, because a balcony hides something else on each picture. The pictures must
     have been placed together. `patches` as for `clear`; a sixth value says how far out of the wall what they show
     stands. Each one gets the light of its neighbour at their joint, or the third
-    value of its strip."""
+    value of its strip. `feet`: see `levelled`."""
     strips = spec["strips"] if y0 == Y0 else spec["high_strips"]
     cols = int(round(w["L"] * px))
     out, left, gain = np.zeros((int(round((y1 - y0) * px)), cols, 3), np.float32), 0.0, 1.0
@@ -392,6 +407,8 @@ def paint_strips(w, images, poses, spec, px=G, y0=Y0, y1=Y1):
             else:
                 pic = view(images(i), w, poses[i], 0, w["L"], y0, y1, px)
             out = walk.patched(out, pic, [int(round(v)) for v in (a * px, (y1 - d) * px, c * px, (y1 - b) * px)], px).astype(np.float32)
+        if "feet" in spec:
+            out = levelled(out, px, y1, spec["feet"])
     elif "stone" in spec:
         out = walk.even(np.clip(out, 0, 255).astype(np.uint8), y1, px, spec["stone"])
     return np.clip(out, 0, 255).astype(np.uint8), names
