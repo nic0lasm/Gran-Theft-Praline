@@ -33,6 +33,8 @@ struct FCar
 	float StandAfter = 0.f;
 	float BackStopped = 0.f;
 	float Stood = 0.f;
+	float StoodAside = 0.f;
+	float Wheels = 0.f;
 	bool bGone = false;
 	double PassedAt = -1.0;
 };
@@ -53,6 +55,16 @@ struct FScene
 	double Seconds = 90.0;
 	/** A car this far behind the player is out of his sight. */
 	float UnseenBehind = 1.e9f;
+	/** His speed from this many seconds after the first car sets off round him, km/h, one a second, the last one kept. */
+	std::vector<float> Drives;
+	double DrivesAfter = 0.0;
+	/** Cars that stand in the lane in front of him, this far apart, nose to tail. */
+	int Queue = 0;
+	float QueueGap = 6.f;
+	/** The wheels follow the wheel with this delay (s), and turn this much more or less than it says. */
+	float SteerLag = 0.f;
+	float SteerScale = 1.f;
+	FSettings Rules;
 };
 
 struct FResult
@@ -66,6 +78,10 @@ struct FResult
 	int Left = 0;
 	int Rounds = 0;
 	int Backs = 0;
+	/** Given up in the middle, back in the lane behind him, and the longest a car stood out of its lane. */
+	int GivenUp = 0;
+	int Rejoined = 0;
+	float LongestAside = 0.f;
 };
 
 std::vector<FGTPDrivePoint> Straight(float Length)
@@ -82,8 +98,17 @@ FResult Play(const FScene& Scene)
 {
 	constexpr float Dt = 1.f / 30.f;
 	const FGTPDriveSettings Drive;
-	const FSettings Rules;
+	const FSettings& Rules = Scene.Rules;
 	FResult Out;
+	float PlayerWent = 0.f, PlayerSpeed = 0.f;
+	double FirstRound = -1.0;
+	std::vector<FBody> Queue;
+	for (int I = 0; I < Scene.Queue; ++I)
+	{
+		FBody Car;
+		Car.X = Scene.Player.X + (Scene.QueueGap + 4.2f) * static_cast<float>(I + 1);
+		Queue.push_back(Car);
+	}
 	std::vector<FCar> Cars(static_cast<std::size_t>(Scene.Cars));
 	for (int I = 0; I < Scene.Cars; ++I)
 	{
@@ -107,7 +132,29 @@ FResult Play(const FScene& Scene)
 	for (double Now = 0.0; Now < Scene.Seconds; Now += static_cast<double>(Dt))
 	{
 		FBody Player = Scene.Player;
-		if (Scene.bRocks)
+		if (!Scene.Drives.empty())
+		{
+			float Goal = 0.f;
+			if (FirstRound >= 0.0 && Now >= FirstRound + Scene.DrivesAfter)
+			{
+				const std::size_t Second = static_cast<std::size_t>(Now - FirstRound - Scene.DrivesAfter);
+				Goal = Scene.Drives[std::min(Second, Scene.Drives.size() - 1)] / 3.6f;
+			}
+			// He does not drive into what is in front of him, and the queue moves on when he does.
+			Player.X += PlayerWent;
+			for (const FCar& Car : Cars)
+			{
+				const float Ahead = Car.Body.X - Player.X;
+				if (!Car.bGone && Ahead > 0.f && Ahead < 6.f && std::fabs(Car.Body.Y - Player.Y) < 1.9f)
+				{
+					Goal = 0.f;
+				}
+			}
+			PlayerSpeed = GTPDrive::Clamp(Goal, PlayerSpeed - 6.f * Dt, PlayerSpeed + 3.f * Dt);
+			PlayerWent += PlayerSpeed * Dt;
+			Player.X = Scene.Player.X + PlayerWent;
+		}
+		else if (Scene.bRocks)
 		{
 			// The car of the second drive: forward and back on the spot, up to 0.9 m/s.
 			Player.X += 0.6f * static_cast<float>(std::sin(Now * 1.5));
@@ -159,7 +206,13 @@ FResult Play(const FScene& Scene)
 			}
 			// All it could touch.
 			std::vector<FMover> Others = Oncoming;
-			Others.push_back({Player, 0.f, 0.f});
+			Others.push_back({Player, PlayerSpeed, 0.f});
+			for (const FBody& Each : Queue)
+			{
+				FBody Then = Each;
+				Then.X += PlayerWent;
+				Others.push_back({Then, PlayerSpeed, 0.f});
+			}
 			for (const FBody& Wall : Scene.Walls)
 			{
 				Others.push_back({Wall, 0.f, 0.f});
@@ -189,7 +242,12 @@ FResult Play(const FScene& Scene)
 				{
 					continue;
 				}
-				const float To = Look(Cars[J].Body, 1.f);
+				float To = Look(Cars[J].Body, 1.f);
+				if (Cars[J].Driver.IsLettingGo() && Cars[J].Body.X > Car.Body.X)
+				{
+					// On the same lane, ahead: the queue along the lane leaves it room to come back.
+					To = std::fmin(To, std::fmax(Cars[J].Body.X - Car.Body.X - 4.2f, 0.f));
+				}
 				if (To < Gap)
 				{
 					Gap = To;
@@ -219,6 +277,13 @@ FResult Play(const FScene& Scene)
 			{
 				(void)GTPDrive::PointAhead(Car.Driver.Plan.Path, Car.Body.X, Car.Body.Y, 3.f, Car.Driver.Closest);
 				In.RoundFreeM = FreeAlong(Car.Driver.Plan.Path, Car.Driver.Closest, Car.Body, Others, Near, 10.f, Rules);
+				In.PassedSpeed = std::fabs(PlayerSpeed);
+				In.PassedByM = Car.Body.X - Player.X;
+				if (Car.Driver.IsLettingGo())
+				{
+					In.LaneFreeM = FreeOnLane(Scene.Lane, Car.Closest, Car.Body, Others, Near, Rules);
+					In.LaneOffM = std::fabs(Car.Body.Y);
+				}
 				In.bRoundDone = Car.Driver.IsAtEnd();
 			}
 			auto Chain = [&](float Metres, float Stand) {
@@ -240,17 +305,21 @@ FResult Play(const FScene& Scene)
 					At = Next;
 				}
 			};
+			const bool bWasRound = Car.Driver.bRound;
 			EWant Want = Car.Driver.Step(In, Rules);
+			Out.Rejoined += bWasRound && !Car.Driver.bRound && Car.Driver.bRejoined ? 1 : 0;
 			if (Want == EWant::Back)
 			{
 				++Out.Backs;
+				++Out.GivenUp;
 				Chain(Rules.GiveBackMetres, 1.f);
 			}
 			if (Want == EWant::Look)
 			{
-				Want = Car.Driver.Found(Find(Scene.Lane, Car.Closest, Car.Body, Others, Drive, [](const FPlan&) { return true; }, Car.Driver.Cursor, 4, Rules), Rules);
-				if (Want == EWant::Round)
+				Want = Car.Driver.Found(Find(Scene.Lane, Car.Closest, Car.Body, Others, Drive, [](const FPlan&) { return true; }, Car.Driver.Cursor, 4, Rules, bWasRound), Rules);
+				if (Want == EWant::Round && !bWasRound)
 				{
+					FirstRound = FirstRound < 0.0 ? Now : FirstRound;
 					Car.StandLeft = 0.f;
 					++Out.Rounds;
 					LastRound = Now;
@@ -300,7 +369,8 @@ FResult Play(const FScene& Scene)
 			{
 				const bool bRound = Car.Driver.bRound;
 				const FGTPDriveCommand Command = bRound
-					? GTPDrive::Decide(Car.Driver.Plan.Path, Car.Body.X, Car.Body.Y, Car.Yaw, Car.Speed, Rules.Speed, In.RoundFreeM + Near.SafeGap - 0.4f, Near, Car.Driver.Closest)
+					? GTPDrive::Decide(Car.Driver.bReturns ? Scene.Lane : Car.Driver.Plan.Path, Car.Body.X, Car.Body.Y, Car.Yaw, Car.Speed, Rules.Speed,
+						  std::fmax((Car.Driver.bReturns ? In.LaneFreeM : (Car.Driver.bLets ? 0.f : In.RoundFreeM)) - 0.4f, 0.f) + Near.SafeGap, Near, Car.Driver.bReturns ? Car.Closest : Car.Driver.Closest)
 					: GTPDrive::Decide(Scene.Lane, Car.Body.X, Car.Body.Y, Car.Yaw, Car.Speed, 8.f, Gap < 40.f ? Gap : -1.f, Drive, Car.Closest);
 				(void)GTPDrive::PointAhead(Scene.Lane, Car.Body.X, Car.Body.Y, 3.f, Car.Closest);
 				Steering = Command.Steering;
@@ -309,7 +379,8 @@ FResult Play(const FScene& Scene)
 			}
 			const float Change = (std::fabs(Goal) < std::fabs(Car.Speed) || Goal * Car.Speed < 0.f ? 6.f : 2.f) * Dt;
 			Car.Speed = GTPDrive::Clamp(Goal, Car.Speed - Change, Car.Speed + Change);
-			Car.Yaw = GTPDrive::WrapAngle(Car.Yaw + Car.Speed * Dt / Drive.WheelBase * std::tan(Steering * Drive.MaxSteerAngle));
+			Car.Wheels = Scene.SteerLag > 0.f ? Car.Wheels + (Steering * Scene.SteerScale - Car.Wheels) * std::fmin(Dt / Scene.SteerLag, 1.f) : Steering * Scene.SteerScale;
+			Car.Yaw = GTPDrive::WrapAngle(Car.Yaw + Car.Speed * Dt / Drive.WheelBase * std::tan(Car.Wheels * Drive.MaxSteerAngle));
 			Car.Body.DirX = std::cos(Car.Yaw);
 			Car.Body.DirY = std::sin(Car.Yaw);
 			Car.Body.X += Car.Speed * Dt * Car.Body.DirX;
@@ -319,6 +390,8 @@ FResult Play(const FScene& Scene)
 				Out.Touches += GTPTrafficJam::Touch(Car.Body, Other.Body, -0.02f) ? 1 : 0;
 			}
 			Car.Stood = std::fabs(Car.Speed) < 0.3f ? Car.Stood + Dt : 0.f;
+			Car.StoodAside = std::fabs(Car.Speed) < 0.3f && std::fabs(Car.Body.Y) > 1.3f && Car.Body.X < 105.f + PlayerWent + 60.f ? Car.StoodAside + Dt : 0.f;
+			Out.LongestAside = std::fmax(Out.LongestAside, Car.StoodAside);
 			if (!bItself && Gap < 12.f)
 			{
 				Out.LongestHead = std::fmax(Out.LongestHead, Car.Stood);
@@ -458,6 +531,58 @@ int main()
 		std::printf("      %d scenes: all past %d, a touch in %d, over 45 s at the head in %d; first car past after %.0f s in the middle, %.0f s for nine in ten\n", Runs, Good, Touching, Long,
 			static_cast<double>(First[First.size() / 2]), static_cast<double>(First[First.size() * 9 / 10]));
 		Check(Good >= Runs * 95 / 100 && Long <= Runs / 50, "200 scenes: they get past in 95 of 100");
+	}
+	{
+		// He sets off while they go round him: at walking pace in a queue, for good, or a little further on. Read in the
+		// log of 25 December.
+		const std::vector<std::vector<float>> Ways = {{5.f, 8.f, 0.f, 5.f, 9.f, 1.f, 7.f, 0.f}, {3.f, 6.f, 12.f, 16.f, 16.f, 6.f, 0.f}, {4.f, 9.f, 10.f}, {3.f, 6.f, 12.f, 17.f, 21.f, 30.f}, {0.f}};
+		const char* const Names[] = {"in a queue at walking pace", "20 m further on", "at 10 km/h for good", "for good", "not at all"};
+		FResult Sum[2];
+		for (int Rule = 0; Rule < 2; ++Rule)
+		{
+			for (std::size_t Way = 0; Way < Ways.size(); ++Way)
+			{
+				FResult All;
+				unsigned Seed = 11;
+				auto Dice = [&Seed](float Low, float High) {
+					Seed = Seed * 1103515245u + 12345u;
+					return Low + (High - Low) * static_cast<float>((Seed >> 16) & 0x7fffu) / 32767.f;
+				};
+				constexpr int Runs = 40;
+				int Touching = 0, Aside = 0;
+				for (int Run = 0; Run < Runs; ++Run)
+				{
+					FScene Scene = Base;
+					Scene.Lane = Straight(600.f);
+					Scene.bRocks = false;
+					Scene.Rules.bLetsGo = Rule == 1;
+					Scene.Drives = Ways[Way];
+					Scene.DrivesAfter = static_cast<double>(Dice(0.f, 9.f));
+					Scene.Player.Y = Dice(-0.6f, 0.6f);
+					Scene.Queue = Run % 3;
+					Scene.QueueGap = Dice(2.f, 9.f);
+					Scene.OncomingEvery = Run % 4 == 1 ? static_cast<double>(Dice(8.f, 15.f)) : 0.0;
+					Scene.SteerLag = Dice(0.1f, 0.35f);
+					Scene.SteerScale = Dice(0.9f, 1.1f);
+					Scene.Cars = 1 + Run % 4;
+					Scene.Seconds = 60.0;
+					const FResult R = Play(Scene);
+					All.Rounds += R.Rounds;
+					All.GivenUp += R.GivenUp;
+					All.Rejoined += R.Rejoined;
+					All.LongestAside = std::fmax(All.LongestAside, R.LongestAside);
+					Aside += R.LongestAside > 6.f ? 1 : 0;
+					Touching += R.Touches > 0 ? 1 : 0;
+				}
+				std::printf("      he drives off %s, %s: %d moves in %d scenes, %d given up beside him, %d back in the lane behind him, longest stop out of the lane %.0f s (over 6 s in %d), a touch in %d\n",
+					Names[Way], Rule ? "let go" : "as before", All.Rounds, Runs, All.GivenUp, All.Rejoined, static_cast<double>(All.LongestAside), Aside, Touching);
+				Sum[Rule].Rounds += All.Rounds;
+				Sum[Rule].GivenUp += All.GivenUp;
+				Sum[Rule].Touches += Touching;
+			}
+		}
+		Check(Sum[1].GivenUp * 4 <= Sum[0].GivenUp && Sum[1].GivenUp * 20 <= Sum[1].Rounds, "he drives off: four times fewer moves given up, one in twenty at most");
+		Check(Sum[1].Touches <= Sum[0].Touches, "he drives off: no more touches than before");
 	}
 	std::printf("\n%s (%d failed)\n", Failures ? "FAIL" : "PASS", Failures);
 	return Failures ? 1 : 0;

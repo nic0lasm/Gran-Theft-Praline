@@ -816,6 +816,20 @@ parked cars and no people. Tried there and left out: a driver who takes the empt
 seen in the game when written. The end of the "traffic cars" line counts the three: places left empty on full ways, far cars sent
 elsewhere, cars that crossed side by side.
 
+**Going round the player's car (25/12).** Ten minutes at the wheel: seven moves round something that stands, five given up
+half way. In the log, his car had set off meanwhile in four of the five that were given up, at walking pace in a queue or for
+good. The car beside him held to its plan, found him where it meant to come back, stood 4 s in the other lane, then made the
+queue go back. Now (`GTPGoRound.h`):
+
+- When what it goes round drives off, it lets it go and comes back into the lane behind it, as soon as 4 m of it are free.
+- Held up on its way for a second, it plans again from where it stands.
+
+`go_round_test` plays both ways with his speeds as read in the log, 200 scenes: 3 moves given up instead of 41, and fewer
+cars that touch. `-TrafficLetGo=0`: the plan is kept to. The model has no kerbs, no walls and no people in those scenes. Not
+compiled nor seen in the game when written. Log: "traffic round: ... lets ... go", "... goes on another way", and for one given
+up, what held it; the "traffic cars" line counts them. The fifth one, beside his standing car, is not explained: the log did not
+say what was in the way.
+
 ### 8.13 Inside the car (24/12)
 
 Seen in the game: with V, the hero's chest hid the road. Two causes: he stood in the seat, through the floor, with the

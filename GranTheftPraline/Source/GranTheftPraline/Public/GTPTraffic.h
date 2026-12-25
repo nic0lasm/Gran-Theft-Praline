@@ -451,7 +451,7 @@ private:
 	/** GTPGoRound.h: behind something that stands, the horn, the way round, or the lane given up. */
 	void UpdateGoRound(AGTPVehicle* Vehicle, float DeltaTime, float Speed, float ProbeM, const AActor* ProbeHit);
 	/** All that is near the car and its way could touch, and how it moves. */
-	void SeeAround(const AGTPVehicle* Vehicle, float RadiusCm, std::vector<GTPGoRound::FMover>& OutBodies) const;
+	void SeeAround(const AGTPVehicle* Vehicle, float RadiusCm, std::vector<GTPGoRound::FMover>& OutBodies, TArray<const AActor*>* OutWho = nullptr) const;
 	/** The street along a planned way: no wall, post nor tree, and never up a kerb. */
 	bool IsWayOpen(const AGTPVehicle* Vehicle, const std::vector<GTPTrafficJam::FBody>& Way) const;
 	/** The pedals and the wheel of a car that goes back along its own trail; false once that is over. */
@@ -460,6 +460,9 @@ private:
 	GTPGoRound::FTrail Trail;
 	float RoundFreeM = 0.f;
 	float RoundLookLeft = 0.f;
+	/** What it goes round, and its own lane while it lets that go (GTPGoRound::FInput::LaneFreeM). */
+	TWeakObjectPtr<const AActor> RoundOf;
+	float RoundLaneFreeM = 0.f;
 	float BackAlongM = 0.f;
 	float BackAlongStand = 0.f;
 	float BackAlongStopped = 0.f;
@@ -759,6 +762,8 @@ public:
 	/** Somebody sets off round What; another one went round it a moment ago. */
 	void NoteGoesRound(const AActor* What);
 	bool WentRoundLately(const AActor* What) const;
+	/** A move round something came to nothing: it drove off and was let go, or the move was given up beside it. */
+	void NoteRoundOver(bool bLetGo) { ++(bLetGo ? RoundsLetGo : RoundsGivenUp); }
 	/** Head and the cars close behind it go back the way they came, the last one first: the number of cars asked. */
 	int32 BackQueue(UGTPAIDriverComponent* Head, float Metres, float Seconds, bool bLeave);
 
@@ -1222,6 +1227,8 @@ private:
 	/** Ways round begun, cars backed off for one, lanes given up, and what was gone round last. */
 	int32 RoundsBegun = 0;
 	int32 RoundsBacked = 0;
+	int32 RoundsLetGo = 0;
+	int32 RoundsGivenUp = 0;
 	int32 LanesGivenUp = 0;
 	TWeakObjectPtr<const AActor> LastRound;
 	double LastRoundAt = -1000.0;

@@ -12,6 +12,12 @@
 // - No way round for GiveUpSeconds: the cars of the queue go back the way they came, the last one first (FTrail), and
 //   those out of the player's sight are taken away.
 //
+// A drive of 10 minutes on the 25th, read afterwards: of seven moves round the player's car four were given up beside it,
+// because it had set off meanwhile, at walking pace in a queue or for good. The car held to its plan, found him where it
+// meant to come back, stood 4 s in the other lane and made the queue go back. So now (bLetsGo):
+// - what it goes round drives off: it lets it go and comes back into the lane behind it, as soon as there is room;
+// - held up on its way, or standing beside something that has stopped again: it plans again from where it is.
+//
 // Units: metres, seconds, radians, a plane as in GTPDriveLogic.h (a positive yaw turns to the right in the game).
 #pragma once
 
@@ -65,6 +71,16 @@ struct FSettings
 	/** Longest the move may take, and longest it may stand in the middle of it before it is given up. */
 	float LongestSeconds = 25.f;
 	float HeldSeconds = 4.f;
+	/** What it goes round has driven off (m/s, for so long): it is let go. False: the plan is kept to, whatever it does. */
+	bool bLetsGo = true;
+	float GoesOffSpeed = 1.2f;
+	float GoesOffAfter = 0.3f;
+	/** Metres of the lane free before it comes back into it behind what has driven off. */
+	float RejoinMetres = 4.f;
+	/** No further than this from the middle of the lane, it is in it. */
+	float InLaneMetres = 1.3f;
+	/** Held up for this long in the middle of it, it plans again from there. */
+	float ReplanSeconds = 1.f;
 	/** Backing out of the lane: how far, at what speed, and how long it then leaves the lane alone. */
 	float LeaveMetres = 25.f;
 	float LeaveSpeed = 2.5f;
@@ -198,7 +214,7 @@ inline float Ease(float T)
  * then; MaxMetres when nothing is on its way. A body it is already that close to counts only when it comes closer.
  */
 inline float FreeAlong(const std::vector<FGTPDrivePoint>& Path, int Closest, const GTPTrafficJam::FBody& Own, const std::vector<FMover>& Others, const FGTPDriveSettings& Drive,
-	float MaxMetres, const FSettings& S, std::vector<GTPTrafficJam::FBody>* OutWay = nullptr)
+	float MaxMetres, const FSettings& S, std::vector<GTPTrafficJam::FBody>* OutWay = nullptr, int* OutBy = nullptr)
 {
 	constexpr float StepMetres = 0.4f;
 	GTPTrafficJam::FBody Me = Own;
@@ -235,6 +251,10 @@ inline float FreeAlong(const std::vector<FGTPDrivePoint>& Path, int Closest, con
 			const float Away = std::hypot(Then.X - Me.X, Then.Y - Me.Y);
 			if (Was[I] < 0.f || Away < Was[I] - 0.01f)
 			{
+				if (OutBy)
+				{
+					*OutBy = static_cast<int>(I);
+				}
 				return Done;
 			}
 			Was[I] = Away;
@@ -247,14 +267,26 @@ inline float FreeAlong(const std::vector<FGTPDrivePoint>& Path, int Closest, con
 	return MaxMetres;
 }
 
+/** The same along the lane itself, from beside it, for a car that comes back into it: whatever drives may go on or stop. */
+inline float FreeOnLane(const std::vector<FGTPDrivePoint>& Path, int Closest, const GTPTrafficJam::FBody& Own, std::vector<FMover> Others, const FGTPDriveSettings& Drive, const FSettings& S)
+{
+	const float GoesOn = FreeAlong(Path, Closest, Own, Others, Drive, 10.f, S);
+	for (FMover& Other : Others)
+	{
+		Other.VX = Other.VY = 0.f;
+	}
+	return std::fmin(GoesOn, FreeAlong(Path, Closest, Own, Others, Drive, 10.f, S));
+}
+
 /**
  * The first way round what stands ahead on Path that is free of Others, and that Fits(plan) takes (walls and kerbs, the
  * engine's business). Not found when what stands there is a whole row, or no way is free. MostTries ways a call (each
- * is up to 40 m driven on paper, a tenth of a millisecond), from Cursor on: bMore says there are others.
+ * is up to 40 m driven on paper, a tenth of a millisecond), from Cursor on: bMore says there are others. bFromHere: it is
+ * beside what it passes already; what it stands next to is part of the row, and it backs off for nothing.
  */
 template <typename FFits>
 FPlan Find(const std::vector<FGTPDrivePoint>& Path, int Closest, const GTPTrafficJam::FBody& Own, const std::vector<FMover>& Others, const FGTPDriveSettings& Drive, FFits Fits,
-	int& Cursor, int MostTries, const FSettings& S = FSettings())
+	int& Cursor, int MostTries, const FSettings& S = FSettings(), bool bFromHere = false)
 {
 	FPlan Plan;
 	if (Path.size() < 3)
@@ -273,7 +305,7 @@ FPlan Find(const std::vector<FGTPDrivePoint>& Path, int Closest, const GTPTraffi
 		{
 			float OtherAt = 0.f, OtherRight = 0.f;
 			Along(Path, From, Other.Body.X, Other.Body.Y, 60.f, OtherAt, OtherRight);
-			if (std::fabs(OtherRight) > Own.HalfWidth + Other.Body.HalfWidth + S.Margin + 0.6f || std::hypot(Other.VX, Other.VY) > 1.5f || OtherAt < Here + 1.f)
+			if (std::fabs(OtherRight) > Own.HalfWidth + Other.Body.HalfWidth + S.Margin + 0.6f || std::hypot(Other.VX, Other.VY) > 1.5f || OtherAt < Here + (bFromHere ? -Own.HalfLength - Other.Body.HalfLength : 1.f))
 			{
 				continue;
 			}
@@ -303,7 +335,7 @@ FPlan Find(const std::vector<FGTPDrivePoint>& Path, int Closest, const GTPTraffi
 	const FGTPDriveSettings Near = Driving(Drive);
 	const float Clear = RowTo + Own.HalfLength + 0.5f;
 	constexpr int Sides = static_cast<int>(sizeof(S.Aside) / sizeof(S.Aside[0]));
-	constexpr int Backs = static_cast<int>(sizeof(S.Back) / sizeof(S.Back[0]));
+	const int Backs = bFromHere ? 1 : static_cast<int>(sizeof(S.Back) / sizeof(S.Back[0]));
 	const int First = Cursor < 0 || Cursor >= Sides * Backs ? 0 : Cursor;
 	Cursor = 0;
 	for (int Try = First; Try < Sides * Backs; ++Try)
@@ -378,6 +410,13 @@ struct FInput
 	float RoundFreeM = 0.f;
 	/** The move is at its end. */
 	bool bRoundDone = false;
+	/** What it goes round: its speed, and how far this car's middle is in front of its middle, along the lane. */
+	float PassedSpeed = 0.f;
+	float PassedByM = 0.f;
+	/** Its own lane, asked for while it lets what it was going round go (IsLettingGo): metres free from where it
+	 *  is (FreeOnLane), and metres to its middle. */
+	float LaneFreeM = 0.f;
+	float LaneOffM = 0.f;
 };
 
 /** One driver behind something that stands. */
@@ -394,26 +433,81 @@ struct FDriver
 	float RoundFor = 0.f;
 	float RoundHeld = 0.f;
 	bool bRound = false;
+	/** What it goes round has driven off: it stands where it is until the lane behind it is free. */
+	bool bLets = false;
+	/** That lane is free: it drives back into it (Path of the lane, LaneFreeM), no longer Plan.Path. */
+	bool bReturns = false;
+	float GoesFor = 0.f;
+	float StandsFor = 0.f;
+	/** How the last move ended: back in the lane behind what had driven off. */
+	bool bRejoined = false;
 
 	bool IsBehind() const { return Blocked > 0.f; }
+	bool IsLettingGo() const { return bRound && bLets; }
 
 	EWant Step(const FInput& In, const FSettings& S = FSettings())
 	{
 		if (bRound)
 		{
 			RoundFor += In.Dt;
-			RoundHeld = std::fabs(In.Speed) < 0.3f && In.RoundFreeM < 1.f ? RoundHeld + In.Dt : 0.f;
+			if (S.bLetsGo && !In.bRoundDone)
+			{
+				const bool bGoes = In.PassedSpeed > S.GoesOffSpeed;
+				GoesFor = bGoes ? GoesFor + In.Dt : 0.f;
+				StandsFor = bGoes ? 0.f : StandsFor + In.Dt;
+				// In front of it already, with its way free: it goes on.
+				const bool bAhead = !bReturns && In.PassedByM > 0.f && In.RoundFreeM > 3.f;
+				bLets = (bLets || GoesFor > S.GoesOffAfter) && !bAhead;
+				if (bLets)
+				{
+					bReturns = bReturns || In.LaneFreeM >= S.RejoinMetres;
+					if (bReturns && In.LaneOffM < 0.5f)
+					{
+						EndRound();
+						bRejoined = true;
+						return EWant::Nothing;
+					}
+					if (bReturns && In.LaneFreeM > 1.f)
+					{
+						RoundHeld = 0.f;
+						return EWant::Round;
+					}
+					if (StandsFor < S.ReplanSeconds)
+					{
+						// Beside something that drives: neither its fault nor time lost.
+						RoundFor -= In.Dt;
+						return EWant::Round;
+					}
+				}
+			}
+			RoundHeld = std::fabs(In.Speed) < 0.3f && (bLets || In.RoundFreeM < 1.f) ? RoundHeld + In.Dt : 0.f;
+			if (S.bLetsGo && !In.bRoundDone && RoundHeld > S.ReplanSeconds && RoundHeld < S.HeldSeconds)
+			{
+				LookLeft -= In.Dt;
+				if (LookLeft <= 0.f)
+				{
+					LookLeft = 0.3f;
+					return EWant::Look;
+				}
+			}
 			if (!In.bRoundDone && RoundFor < S.LongestSeconds && RoundHeld < S.HeldSeconds)
 			{
 				return EWant::Round;
 			}
-			bRound = false;
-			// Given up in the middle: back behind what stands there, it looks again at once.
-			Blocked = In.bRoundDone ? 0.f : S.LookSeconds;
 			if (In.bRoundDone)
 			{
-				Stands = FStands();
+				EndRound();
 			}
+			else if (bLets && In.PassedByM < 0.f && In.LaneOffM < S.InLaneMetres)
+			{
+				// Still behind it and hardly out of the lane: it waits there like anybody, nobody has to back off.
+				EndRound();
+				bRejoined = true;
+				return EWant::Nothing;
+			}
+			// Given up in the middle: back behind what stands there, it looks again at once.
+			bRound = false;
+			Blocked = In.bRoundDone ? 0.f : S.LookSeconds;
 			return In.bRoundDone ? EWant::Nothing : EWant::Back;
 		}
 		const bool bStands = Stands.Step(In.Dt, In.Who, In.X, In.Y, S);
@@ -439,6 +533,20 @@ struct FDriver
 	/** What Find gave: Round, it goes now; Look, it backs off by Plan.Back first; Leave, it is time to give the lane up; Nothing, it waits. */
 	EWant Found(FPlan&& Way, const FSettings& S = FSettings())
 	{
+		if (bRound)
+		{
+			// Planned again from the middle of it: the new way, or what was left of the time.
+			if (Way.bFound)
+			{
+				Plan = static_cast<FPlan&&>(Way);
+				StartRound();
+			}
+			else if (Way.bMore)
+			{
+				LookLeft = 0.f;
+			}
+			return EWant::Round;
+		}
 		Plan = static_cast<FPlan&&>(Way);
 		if (Plan.bMore)
 		{
@@ -453,10 +561,8 @@ struct FDriver
 		}
 		if (Plan.bFound)
 		{
-			bRound = true;
 			RoundFor = 0.f;
-			RoundHeld = 0.f;
-			Closest = 0;
+			StartRound();
 			return EWant::Round;
 		}
 		if (Blocked >= S.GiveUpSeconds)
@@ -469,6 +575,30 @@ struct FDriver
 
 	/** The end of the move is reached. */
 	bool IsAtEnd() const { return Closest + 4 >= static_cast<int>(Plan.Path.size()); }
+
+private:
+	void StartRound()
+	{
+		bRound = true;
+		bLets = false;
+		bReturns = false;
+		bRejoined = false;
+		GoesFor = 0.f;
+		StandsFor = 0.f;
+		RoundHeld = 0.f;
+		LookLeft = 0.f;
+		Cursor = 0;
+		Closest = 0;
+	}
+
+	void EndRound()
+	{
+		bRound = false;
+		bLets = false;
+		bReturns = false;
+		Blocked = 0.f;
+		Stands = FStands();
+	}
 };
 
 /** Where a car has been, to go back the same way: a point every StepMetres, the last ones. */

@@ -880,6 +880,20 @@ modèle n'a ni murs, ni voitures garées, ni passants. Essayé et écarté : un 
 carrefour. Ni compilé ni vu en jeu à l'écriture. La fin de la ligne « traffic cars » compte les trois : places laissées vides
 sur les chemins pleins, voitures lointaines envoyées ailleurs, voitures passées côte à côte.
 
+**Doubler la voiture du joueur (25/12).** Dix minutes au volant : sept contournements de ce qui est arrêté, cinq
+abandonnés à mi-chemin. Dans le journal, sa voiture était repartie entre-temps dans quatre des cinq abandons, au pas dans une file ou
+pour de bon. La voiture à côté de lui gardait son plan, le trouvait là où elle comptait se rabattre, restait 4 s dans l'autre
+voie, puis faisait reculer la file. Maintenant (`GTPGoRound.h`) :
+
+- Quand ce qu'elle double repart, elle le laisse aller et se range derrière lui, dès que 4 m de la voie sont libres.
+- Retenue une seconde en chemin, elle prévoit de nouveau à partir de là où elle est.
+
+`go_round_test` joue les deux façons avec ses vitesses lues dans le journal, 200 scènes : 3 contournements abandonnés au lieu
+de 41, et moins de voitures qui se touchent. `-TrafficLetGo=0` : le plan est gardé. Le modèle n'a ni trottoirs, ni
+murs, ni passants dans ces scènes. Ni compilé ni vu en jeu à l'écriture. Journal : « traffic round: ... lets ... go », « ... goes on
+another way », et pour un abandon, ce qui la retenait ; la ligne « traffic cars » les compte. Le cinquième, à côté de sa voiture
+arrêtée, n'est pas expliqué : le journal ne disait pas ce qui était devant.
+
 ### 8.13 L'intérieur de la voiture (24/12)
 
 Vu en jeu : avec V, le buste du héros cachait la route. Deux causes : il se tenait debout dans le siège, à travers le
