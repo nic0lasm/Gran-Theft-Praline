@@ -880,6 +880,29 @@ modèle n'a ni murs, ni voitures garées, ni passants. Essayé et écarté : un 
 carrefour. Ni compilé ni vu en jeu à l'écriture. La fin de la ligne « traffic cars » compte les trois : places laissées vides
 sur les chemins pleins, voitures lointaines envoyées ailleurs, voitures passées côte à côte.
 
+**Doubler la voiture du joueur (25/12).** Dix minutes au volant : sept contournements de ce qui est arrêté, cinq
+abandonnés à mi-chemin. Dans le journal, sa voiture était repartie entre-temps dans quatre des cinq abandons, au pas dans une file ou
+pour de bon. La voiture à côté de lui gardait son plan, le trouvait là où elle comptait se rabattre, restait 4 s dans l'autre
+voie, puis faisait reculer la file. Maintenant (`GTPGoRound.h`) :
+
+- Quand ce qu'elle double repart, elle le laisse aller et se range derrière lui, dès que 4 m de la voie sont libres.
+- Retenue une seconde en chemin, elle prévoit de nouveau à partir de là où elle est.
+
+`go_round_test` joue les deux façons avec ses vitesses lues dans le journal, 200 scènes : 3 contournements abandonnés au lieu
+de 41, et moins de voitures qui se touchent. `-TrafficLetGo=0` : le plan est gardé. Le modèle n'a ni trottoirs, ni
+murs, ni passants dans ces scènes. Ni compilé ni vu en jeu à l'écriture. Journal : « traffic round: ... lets ... go », « ... goes on
+another way », et pour un abandon, ce qui la retenait ; la ligne « traffic cars » les compte. Le cinquième, à côté de sa voiture
+arrêtée, n'est pas expliqué : le journal ne disait pas ce qui était devant.
+
+**Les voitures arrêtées dorment (25/12).** Là où tout le monde fuit, le trafic fait la file autour du joueur : les voitures
+glissent sans physique au-delà de 90 m de lui et la retrouvent à moins de 70, si bien que celles qui ont leur physique passaient
+de 4 à 26 alors que 20 d'entre elles étaient arrêtées. Chaos endort tout seul une voiture arrêtée, mais pas avec une pédale
+enfoncée, et le conducteur d'une voiture arrêtée gardait le pied sur le frein. Une voiture du trafic arrêtée depuis 0,6 s ne
+garde plus que le frein à main (`GTPCarRest.h`, vérifié par `car_rest_test`) : son corps dort, sa pose reste telle quelle, ses
+feux stop restent allumés. Tout ce qui la touche la réveille et elle est poussée comme avant. Là où le frein à main ne la tient
+pas, le pied revient sur le frein pour 10 s. Les voitures de police restent comme elles étaient. `-TrafficRest=0` : comme avant.
+Journal : la ligne « traffic budget » compte celles qui dorment. Ni compilé ni vu en jeu à l'écriture.
+
 ### 8.13 L'intérieur de la voiture (24/12)
 
 Vu en jeu : avec V, le buste du héros cachait la route. Deux causes : il se tenait debout dans le siège, à travers le
@@ -916,6 +939,22 @@ coque, les vitres et les roues de la voiture ne sont pas dessinées pendant ce t
 l'habitacle a un toit. Rien ne change au dehors. `-CabinShell=0` : la coque de la voiture, comme avant. Journal :
 « cabin: round it, SM_Frame_vehCar_vehicle02 and its doors, top 23 cm over the eyes, ... » ou « NOT LOADED ». Ni compilé ni
 vu en jeu à l'écriture.
+
+**Revu le 25/12** (cinq voitures) : les montants et les portières sont justes. Restaient trois défauts :
+
+- Le tableau de bord de la Clio et du Kangoo était presque noir. Sur le film, l'habitacle est bien éclairé pendant 0,9 s,
+  jusqu'à ce que la carrosserie empruntée apparaisse : c'est son ombre, et les taches claires au bas de la portière sont le soleil
+  sur la moquette, pas des trous. Cette carrosserie et ses portières laissent maintenant entrer la lumière, comme la coque de la
+  voiture le faisait déjà quand la vue est à l'intérieur. `-CabinLight=0` : comme avant.
+- Les montants manquaient un instant au premier regard, avec une baisse d'images par seconde : le moteur dessine une pièce une fois
+  compilé ce que ses matières demandent, et ne s'y met qu'à la création de la pièce. L'habitacle est maintenant lu et monté,
+  caché, quand le jeu propose de prendre la voiture ou quand le héros ouvre la portière. `-CabinAhead=0` : au premier regard.
+  Journal : « cabin: ..., before anybody drives it ».
+- Sorti de la voiture, le héros restait en première personne. La vue du siège reste maintenant avec les voitures : à pied il
+  retrouve la vue qu'il y avait, et la voiture suivante s'ouvre sur la dernière vue choisie en voiture. `-ExitView=0` : comme
+  avant. Journal : « camera: out of the car, ... ».
+
+Ni compilé ni vu en jeu à l'écriture.
 
 ## 9. Préparer une voiture conduisible
 

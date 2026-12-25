@@ -816,6 +816,28 @@ parked cars and no people. Tried there and left out: a driver who takes the empt
 seen in the game when written. The end of the "traffic cars" line counts the three: places left empty on full ways, far cars sent
 elsewhere, cars that crossed side by side.
 
+**Going round the player's car (25/12).** Ten minutes at the wheel: seven moves round something that stands, five given up
+half way. In the log, his car had set off meanwhile in four of the five that were given up, at walking pace in a queue or for
+good. The car beside him held to its plan, found him where it meant to come back, stood 4 s in the other lane, then made the
+queue go back. Now (`GTPGoRound.h`):
+
+- When what it goes round drives off, it lets it go and comes back into the lane behind it, as soon as 4 m of it are free.
+- Held up on its way for a second, it plans again from where it stands.
+
+`go_round_test` plays both ways with his speeds as read in the log, 200 scenes: 3 moves given up instead of 41, and fewer
+cars that touch. `-TrafficLetGo=0`: the plan is kept to. The model has no kerbs, no walls and no people in those scenes. Not
+compiled nor seen in the game when written. Log: "traffic round: ... lets ... go", "... goes on another way", and for one given
+up, what held it; the "traffic cars" line counts them. The fifth one, beside his standing car, is not explained: the log did not
+say what was in the way.
+
+**Standing cars sleep (25/12).** Where everybody runs away, the traffic queues round the player: cars slide without physics
+beyond 90 m of him and get it back within 70, so those with physics went from 4 to 26 while 20 of them stood still. Chaos
+puts a standing car to sleep by itself, but not with a pedal down, and the driver of a stopped car kept his foot on the brake. A
+car of the traffic that has stood for 0.6 s now keeps the handbrake alone (`GTPCarRest.h`, checked by `car_rest_test`): its body
+sleeps, its pose is kept as it is, brake lights stay lit. Anything that touches it wakes it and it is pushed as before. Where
+the handbrake does not hold it, the foot goes back on the brake for 10 s. Police cars are left as they were.
+`-TrafficRest=0`: as before. Log: the "traffic budget" line counts those asleep. Not compiled nor seen in the game when written.
+
 ### 8.13 Inside the car (24/12)
 
 Seen in the game: with V, the hero's chest hid the road. Two causes: he stood in the seat, through the floor, with the
@@ -849,6 +871,19 @@ reflecting material. The car's own shell, glass and wheels are not drawn meanwhi
 shadow, so the cabin has a roof over it. Outside nothing changes. `-CabinShell=0`: the car's own shell, as before. Log:
 "cabin: round it, SM_Frame_vehCar_vehicle02 and its doors, top 23 cm over the eyes, ..." or "NOT LOADED". Not compiled nor
 seen in the game when written.
+
+**Seen again on 25/12** (five cars): pillars and doors are right. Three faults left:
+
+- The dashboard of the Clio and of the Kangoo was nearly black. On the film the cabin is well lit for 0.9 s, until the borrowed
+  body appears: its shadow did it, and the bright patches by the sill are the sun on the carpet, not holes. That body and its
+  doors now let the light in, as the car's own shell already did while the view is inside. `-CabinLight=0`: as before.
+- The pillars were missing for a moment at the first look, with a drop in frame rate: the engine draws a part once what its
+  materials need is compiled, and only begins when the part is made. The cabin is now read and built, hidden, when the game
+  offers to take the car or when he opens the door. `-CabinAhead=0`: at the first look. Log: "cabin: ..., before anybody drives it".
+- Out of the car the hero stayed in first person. The view from the seat now stays with the cars: on foot he finds the view he
+  had there, and the next car opens on the view last chosen in a car. `-ExitView=0`: as before. Log: "camera: out of the car, ...".
+
+Not compiled nor seen in the game when written.
 
 ## 9. Making a drivable car
 

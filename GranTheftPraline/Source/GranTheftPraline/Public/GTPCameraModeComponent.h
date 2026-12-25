@@ -38,7 +38,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Camera")
 	bool IsFirstPerson() const { return bFirstPerson; }
 
-	/** Called by the controller after it possesses a pawn: re-applies the current mode. */
+	/**
+	 * Called by the controller after it possesses a pawn: re-applies the current mode. Out of a car it is the one he had on
+	 * foot: the view from the driver's seat stays with the cars (-ExitView=0: it followed him on foot, as until 25 December).
+	 */
 	void HandlePawnChanged(APawn* NewPawn);
 
 	/**
@@ -89,4 +92,8 @@ private:
 	bool bFirstPerson = false;
 	bool bPreviousWantsToStrafe = false;
 	bool bLastPawnWasVehicle = false;
+	/** The view he had on foot when he took the car, and the one he last chose in a car: each comes back where it was chosen. */
+	bool bInCar = false;
+	bool bFirstPersonOnFoot = false;
+	bool bInteriorInCars = false;
 };

@@ -1,6 +1,7 @@
 #include "GTPCameraModeComponent.h"
 
 #include "GTPFollowCameraComponent.h"
+#include "GTPLog.h"
 #include "GTPPlayerController.h"
 #include "GTPVehicle.h"
 #include "Camera/CameraActor.h"
@@ -10,6 +11,8 @@
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "UObject/UnrealType.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGTPCameraMode, Log, All);
@@ -23,6 +26,18 @@ namespace
 			return Character->GetMesh();
 		}
 		return Pawn ? Pawn->FindComponentByClass<USkeletalMeshComponent>() : nullptr;
+	}
+
+	/** The view from the driver's seat is not kept on foot (-ExitView=0: it is). */
+	bool ViewStaysWithCars()
+	{
+		static const bool bStays = []()
+		{
+			int32 Switch = 1;
+			FParse::Value(FCommandLine::Get(), TEXT("ExitView="), Switch);
+			return Switch != 0;
+		}();
+		return bStays;
 	}
 
 	/** Blueprint struct members carry a generated suffix: match on the readable prefix. */
@@ -88,6 +103,12 @@ void UGTPCameraModeComponent::HandlePawnChanged(APawn* NewPawn)
 		{
 			Follow->SetDriving(false);
 		}
+		if (!bInCar)
+		{
+			bInCar = true;
+			bFirstPersonOnFoot = bFirstPerson;
+			bFirstPerson = bFirstPerson || (ViewStaysWithCars() && bInteriorInCars);
+		}
 		Vehicle->SetInteriorView(bFirstPerson);
 		bLastPawnWasVehicle = true;
 		return;
@@ -98,6 +119,18 @@ void UGTPCameraModeComponent::HandlePawnChanged(APawn* NewPawn)
 	{
 		return;
 	}
+	bool bCut = false;
+	if (bInCar)
+	{
+		bInCar = false;
+		if (ViewStaysWithCars())
+		{
+			// From the driver's seat to behind him: a cut, a glide would go through the roof and his head.
+			bCut = bFirstPerson && !bFirstPersonOnFoot;
+			bFirstPerson = bFirstPersonOnFoot;
+			GTP_TRACE(LogGTPCameraMode, TEXT("camera: out of the car, %s"), bFirstPerson ? TEXT("in first person as before it") : (bCut ? TEXT("from the seat to behind him") : TEXT("behind him")));
+		}
+	}
 	if (bFirstPerson)
 	{
 		SetFirstPerson(true, true);
@@ -105,7 +138,7 @@ void UGTPCameraModeComponent::HandlePawnChanged(APawn* NewPawn)
 	else if (APlayerController* PC = GetPlayerController())
 	{
 		// Out of a car the view glides from the chase camera; a spawn cuts.
-		UseThirdPersonView(PC, NewPawn, bFromVehicle ? ExitVehicleBlendTime : 0.f);
+		UseThirdPersonView(PC, NewPawn, bFromVehicle && !bCut ? ExitVehicleBlendTime : 0.f);
 	}
 }
 
@@ -122,6 +155,7 @@ void UGTPCameraModeComponent::SetFirstPerson(bool bEnable, bool bInstant)
 
 	if (AGTPVehicle* Vehicle = Cast<AGTPVehicle>(Pawn))
 	{
+		bInteriorInCars = bEnable;
 		Vehicle->SetInteriorView(bEnable);
 		UE_LOG(LogGTPCameraMode, Log, TEXT("Vehicle view: %s"), bEnable ? TEXT("interior") : TEXT("chase"));
 		return;
