@@ -146,6 +146,8 @@ private:
 	void ChooseAid();
 	/** Turns and brings the player to him until the blow lands. */
 	void StepAid(float DeltaTime);
+	/** Keeps the player an arm's length from the walls while he hits (GTPMelee::FWallRoom). -FistsWallRoom=0: not. */
+	void StepOffWalls();
 	/** For the log: the passer-by nearest to a blow that met nobody. */
 	void TellMissed() const;
 	bool TryTakedown();
@@ -175,6 +177,8 @@ private:
 	TWeakObjectPtr<AActor> Aided;
 	TWeakObjectPtr<AActor> LastAided;
 	float SpeedAtClick = 0.f;
+	/** The most this punch lacked before a wall, for the log (cm). */
+	float ShortOfWall = 0.f;
 
 	/** The guard as it plays now; null when it is not held. */
 	TWeakObjectPtr<UAnimMontage> HeldGuard;

@@ -542,6 +542,46 @@ void UGTPCombatMeleeComponent::TakeDown(AActor& Target)
 	GTP_TRACE(LogGTPCombat, TEXT("combat: takedown of %s"), *Target.GetName());
 }
 
+void UGTPCombatMeleeComponent::StepOffWalls()
+{
+	static const bool bRoom = [] {
+		int32 Value = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("FistsWallRoom="), Value);
+		return Value != 0;
+	}();
+	const ACharacter* Body = Cast<ACharacter>(GetOwner());
+	UCharacterMovementComponent* Moves = Body ? Body->GetCharacterMovement() : nullptr;
+	const GTPMelee::EPhase Phase = Fighter.GetPhase();
+	const bool bHits = Phase == GTPMelee::EPhase::Windup || Phase == GTPMelee::EPhase::Strike || Phase == GTPMelee::EPhase::Recovery;
+	if (!bRoom || !bHits || !Moves || !Moves->IsMovingOnGround() || !Body->IsPlayerControlled())
+	{
+		if (ShortOfWall > 1.f)
+		{
+			GTP_TRACE(LogGTPCombat, TEXT("melee: a wall was %.0f cm too near for the blow, he was taken off it"), ShortOfWall);
+		}
+		ShortOfWall = 0.f;
+		return;
+	}
+	const GTPMelee::FWallRoom Room;
+	const FVector Chest = GTPMeleeLocal::FeetOf(*Body) + FVector(0.0, 0.0, 130.0);
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPMeleeWallRoom), false, Body);
+	for (const float Side : Room.LookDeg)
+	{
+		const FVector Way = FRotator(0.0, Body->GetActorRotation().Yaw + Side, 0.0).Vector();
+		FHitResult Wall;
+		if (!GetWorld()->LineTraceSingleByObjectType(Wall, Chest, Chest + Way * GTPMelee::WallRoomAt(Room, Side), FCollisionObjectQueryParams(ECC_WorldStatic), Params) || Wall.bStartPenetrating)
+		{
+			continue;
+		}
+		const FVector Out = Wall.ImpactNormal.GetSafeNormal2D();
+		const float Short = GTPMelee::WallShort(Room, Side, Wall.Distance, static_cast<float>(-FVector::DotProduct(Way, Out)));
+		const float SpeedOut = static_cast<float>(FVector::DotProduct(Moves->Velocity, Out));
+		ShortOfWall = FMath::Max(ShortOfWall, Short);
+		// The movement component walks it, as the step of the aid.
+		Moves->Velocity += Out * (GTPMelee::SpeedOffWall(Room, Short, SpeedOut, Fighter.GetWindupLeft()) - SpeedOut);
+	}
+}
+
 void UGTPCombatMeleeComponent::LandBlow(const GTPMelee::FStep& Step)
 {
 	AActor* Owner = GetOwner();
@@ -615,6 +655,7 @@ void UGTPCombatMeleeComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 		ShowPunch();
 	}
 	StepAid(DeltaTime);
+	StepOffWalls();
 	WatchFist(Step.bBlowLands);
 	if (Step.bBlowLands)
 	{

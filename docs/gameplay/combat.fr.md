@@ -411,6 +411,13 @@ Lu dans les journaux de quatre films, presque tout en course : 219 coups dans le
 - **Journal** : « melee: blow aided to X, 182 cm away, 40 degrees off, at 500 cm/s », puis la ligne du coup.
 - `-FistsAid=0` : comme avant. Ni compilé ni joué à l'écriture.
 
+## Un coup garde ses distances avec les murs (25/12/2026)
+
+Filmé : le long d'une devanture, le bras du joueur la traversait à chaque coup. La main va 76 cm devant lui, et sa capsule le laisse à 35 cm d'un mur. Du clic jusqu'au retour du bras, il cherche maintenant un mur dans cinq directions, devant et des deux côtés (`GTPMelee::FWallRoom`, `StepOffWalls`), et il en est écarté, par le composant de déplacement, de la longueur de son bras : 90 cm devant, 58 sur les côtés, à 420 cm/s au plus. Rien ne change le long du mur : il continue sa course. Seulement le joueur, à pied, au sol. Dans le modèle (toutes les orientations, de 35 à 120 cm du mur, arrêté, en marchant, en courant le long du mur ou droit dessus, de 30 à 144 images par seconde), le bras entre de 2 cm au plus, au lieu de 52.
+
+- **Journal** : « melee: a wall was 40 cm too near for the blow, he was taken off it ».
+- `-FistsWallRoom=0` : comme avant. Ni compilé ni joué à l'écriture.
+
 ## Les poings essayés tout seuls (25/12/2026)
 
 `-Pedestrians=mass -PunchTest` essaie les poings du héros sur les passants sans personne au clavier (`GTPPunchTest.h`), 12 s après le début (`-PunchTestAfter=<secondes>`), vus de profil. Chaque cas fabrique sa scène : l'endroit de trottoir le plus proche, à 55 m au plus, avec de la place pour deux et pour la caméra sur un sol plat ; quelqu'un de proche y est amené, quoi qu'il fasse, le héros est mis à 90 cm, et les autres à moins de 3,5 m sont mis ailleurs hors de vue. Cette personne reste debout, tournée d'un côté, jusqu'à ce que les coups soient donnés (la première version attendait quelqu'un de seul sur un trottoir et n'a trouvé personne en 90 s : la rue de la République est piétonne, et elle les écartait) :

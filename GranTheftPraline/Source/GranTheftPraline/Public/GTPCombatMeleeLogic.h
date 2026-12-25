@@ -160,6 +160,47 @@ inline float AidSpeed(const FAid& A, float Away, float SpeedAtClick, float Windu
 	return std::clamp((Away - A.StopShortCm) / std::max(WindupLeft, 0.03f), 0.f, AidMostSpeed(A, SpeedAtClick));
 }
 
+/**
+ * The room a blow needs: against a front the fist and the elbow went through the wall. From the click until his arm is
+ * back he is kept, or taken, as far from it as his arm is long: as far as his fist goes ahead, less to the sides.
+ */
+struct FWallRoom
+{
+	/** From the middle of him to a wall straight ahead, and to one at his side (cm). */
+	float AheadCm = 90.f;
+	float SideCm = 58.f;
+	/** The wall is looked for in these directions, off the way he faces (degrees). */
+	static constexpr int Looks = 5;
+	float LookDeg[Looks] = {0.f, -45.f, 45.f, -90.f, 90.f};
+	/** How fast he is taken off it, and over how long once the blow has landed (cm/s, s). */
+	float MostSpeed = 420.f;
+	float Settle = 0.08f;
+};
+
+/** How far the wall should be that way (degrees off the way he faces). */
+inline float WallRoomAt(const FWallRoom& R, float Side)
+{
+	const float A = Side * 0.01745329f;
+	const float Ahead = std::cos(A) / R.AheadCm;
+	const float Beside = std::sin(A) / R.SideCm;
+	return 1.f / std::sqrt(Ahead * Ahead + Beside * Beside);
+}
+
+/**
+ * How far off the wall he must be taken, along the way out of it: Free, how far it is that way; Out: how squarely he
+ * looks at it that way (1: straight at it, 0: along it).
+ */
+inline float WallShort(const FWallRoom& R, float Side, float Free, float Out)
+{
+	return std::max(0.f, WallRoomAt(R, Side) - Free) * std::clamp(Out, 0.f, 1.f);
+}
+
+/** His speed out of the wall: at least what brings him to his room by the time the blow lands, never into it (cm/s). */
+inline float SpeedOffWall(const FWallRoom& R, float Short, float SpeedOut, float WindupLeft)
+{
+	return Short > 0.f ? std::max(SpeedOut, std::min(R.MostSpeed, Short / std::max(WindupLeft, R.Settle))) : SpeedOut;
+}
+
 /** What a step produced. */
 struct FStep
 {
