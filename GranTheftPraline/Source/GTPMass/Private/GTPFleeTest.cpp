@@ -19,6 +19,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "RenderCore.h"
 #include "RHI.h"
 
@@ -31,6 +32,9 @@ constexpr double ArrivesFor = 8.0;
 /** Everybody back at his place: long enough for what that costs to be over before anything is counted. */
 constexpr double StandsFor = 2.0;
 constexpr double FleesFor = 8.0;
+/** The engine finishes its CSV profile on a thread of its own once the capture is over (s), and never more than so long. */
+constexpr double CsvTakes = 10.0;
+constexpr double LeavesWithin = 40.0;
 /** A shorter clear way than this says nothing (cm). */
 constexpr float ShortestRun = 2500.f;
 /** The count is worth something from so many people around him, and when he ran as far each time. */
@@ -347,7 +351,31 @@ void UGTPFleeTestSubsystem::Finish(APlayerController* PC, UGTPCrowdSubsystem* Cr
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("FleeTestQuit")))
 	{
-		UKismetSystemLibrary::QuitGame(GetWorld(), PC, EQuitPreference::Quit, false);
+		Stage = EStage::Leaves;
+		LeaveStart = CaptureEnd = FPlatformTime::Seconds();
+#if CSV_PROFILER
+		if (FCsvProfiler::Get()->IsCapturing())
+		{
+			GTP_TRACE(LogGTPFleeTest, TEXT("FleeTest: the engine writes its CSV profile before the game closes"));
+			FCsvProfiler::Get()->EndCapture();
+		}
+#endif
+	}
+}
+
+void UGTPFleeTestSubsystem::Leave()
+{
+	const double Clock = FPlatformTime::Seconds();
+#if CSV_PROFILER
+	if (FCsvProfiler::Get()->IsCapturing())
+	{
+		CaptureEnd = Clock; // it ends at the next image, not at once
+	}
+#endif
+	if (Clock - CaptureEnd >= GTPFleeTestLocal::CsvTakes || Clock - LeaveStart >= GTPFleeTestLocal::LeavesWithin)
+	{
+		Stage = EStage::Done;
+		UKismetSystemLibrary::QuitGame(GetWorld(), GetWorld()->GetFirstPlayerController(), EQuitPreference::Quit, false);
 	}
 }
 
@@ -357,6 +385,11 @@ void UGTPFleeTestSubsystem::Tick(float DeltaTime)
 	UWorld* World = GetWorld();
 	if (Stage == EStage::Done || !World || !World->HasBegunPlay())
 	{
+		return;
+	}
+	if (Stage == EStage::Leaves)
+	{
+		Leave();
 		return;
 	}
 	// By the clock: the engine's own step may be cut short after a long image.
