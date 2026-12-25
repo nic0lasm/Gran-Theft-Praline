@@ -532,6 +532,9 @@ The proof is the gate: the editor `-GTARun` and the packaged one running past `G
   component of that class (from the pawn or the visual, else made on the visual); `-PlayerVisualNoControllers` leaves
   them empty. Line: `body anim ...: <variable> (<class>) given ...` or `left empty ...`. Not proven: if the blueprint
   looks them up again each frame, the warnings stay, and the line gives their class for the next step.
+  Read in nine logs of 2026-12-25: they still come, 4 entries an image. "In not an UClass" says, as we read it, that the two names are
+  local variables of the function `UpdateRetargetProfile`, which nothing outside can fill. `DefaultEngine.ini` now keeps
+  the script log to errors (`[Core.Log]`, `LogScript=Error`); `-LogCmds="LogScript Warning"` brings the warnings back.
 - **`combat: player respawned at None`** was not a failure: it meant no hospital point in the map, so the player start.
   The line now says `respawned at the player start (no hospital point in the map)`. One per pass is expected (one
   `wasted` step).
