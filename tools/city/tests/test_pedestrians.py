@@ -45,6 +45,22 @@ class PedestrianTests(unittest.TestCase):
         self.assertTrue(all(e["kind"] == pedestrians.KIND_PEDESTRIAN for e in w))
         self.assertAlmostEqual(sorted(e["points"][0][0] for e in w)[1], 0.0, places=3)
 
+    def test_streets_cut_at_the_edge_are_followed_to_the_next_one(self):
+        # A long street and two side streets joined at their far end; a third one ends on nothing.
+        town = [road("M1", [[0, 0], [0, 50]]), road("M2", [[0, 50], [0, 100]]),
+                road("S1", [[0, 0], [80, 0]]), road("S2", [[0, 50], [80, 50]]),
+                road("G", [[80, 0], [80, 50]]), road("D", [[0, 100], [80, 100]])]
+        area, wider = pedestrians.box(-50, -50, 30, 150), pedestrians.box(-50, -50, 90, 150)
+        cut = pedestrians.join_streets(town, area, wider)
+        length = {f["properties"]["cleabs"]: pedestrians.LineString(f["geometry"]["coordinates"][0]).length for f in cut}
+        self.assertEqual(sorted(length), ["D", "G", "M1", "M2", "S1", "S2"])
+        self.assertAlmostEqual(length["S1"], 80.0)
+        self.assertAlmostEqual(length["G"], 50.0)
+        self.assertAlmostEqual(length["D"], 30.0)
+        # Without another street to join, as before.
+        alone = pedestrians.join_streets(town[:3], area, wider)
+        self.assertEqual(max(max(x for x, _ in f["geometry"]["coordinates"][0]) for f in alone), 30.0)
+
     def test_steps_tunnels_and_ferries_are_left_out(self):
         edges = pedestrians.build_walkways([
             road("S", [[0, 0], [0, 50]], nature="Escalier"),
