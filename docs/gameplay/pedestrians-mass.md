@@ -381,7 +381,20 @@ before they are there. Up to 4.5 m/s, in proportion: 1.5 more people wanted for 
 way of 50 m at most instead of 70 (`GTPPassBy::AtSpeed`). In the model, on the run measured in the game along rue de la République
 (5.2 m/s, where it gives 10.2 people seen as the game's log did): 14.0, and 15.4 instead of 11.6 the other way; walking, 15.2 instead
 of 13.4; four or fewer 6 % of the time instead of 9. The dip just after he sets off (about 7 people) stays. The busiest moments have more
-bodies near him: the frame rate is to be read again. Neither compiled nor seen in the game when written.
+bodies near him: 55 to 58 frames a second for 11 s in the game, the player standing before 25 to 29 of them. Hence what follows.
+
+**Not more whole bodies close by than the picture can draw (`-CrowdCloseMost=0` for no limit).** From 14 people seen within 30 m on,
+or 22 within 50 m, nobody more is sent; and at the same pace, the nearest person between 25 and 60 m whom nobody has seen for 4 s, who
+is at nothing, neither runs nor waits at a kerb, goes 70 m away or more, out of sight. Nobody in view is touched, so the number comes
+down as people leave by themselves (`GTPPassBy::FWatch::IsFull`, `UGTPCrowdSubsystem::MakeRoom`). In the model, on the measured way of
+the player's test (a player who runs then stands at the crossing): 41 people within 30 m after 45 s of standing without it, as the game's log
+(42), 16 with it; more than 22 seen 0.4 % of the time instead of 4.7; still 16 seen within 50 m. The model has nobody standing at a
+window or in talk. Log: the end of "crowd: street", `within 30 m N at most, N put elsewhere to leave room`.
+
+**With more than 14 people around, hair in strands and full poses go less far (`-CrowdCare=0`: the usual distances).** Down to about the
+fourteenth person, never under three quarters: hair in strands from 20 m to 15, a pose every frame from 15 m to 11, 20 a second from
+25 m to 19. It moves by a tenth a second at most (`GTPPassBy::CareShare`). Shadows and levels of detail stay as they are. Log: the end
+of "crowd: bodies". Neither compiled nor seen in the game when written.
 
 **The walkways must lead somewhere.** They stopped 60 m from the generated houses, in the middle of most side streets: at the end
 of rue Simon Maupin (the "rue des Archers" of the films) nobody could come round the corner, and all that was left hidden was

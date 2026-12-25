@@ -411,7 +411,22 @@ avant qu'ils y soient. Jusqu'à 4,5 m/s, en proportion : 1,5 personne de plus vo
 sur un chemin de 50 m au plus au lieu de 70 (`GTPPassBy::AtSpeed`). Dans le modèle, sur la course mesurée en jeu rue de la République
 (5,2 m/s, où il donne 10,2 personnes vues comme le journal du jeu) : 14,0, et 15,4 au lieu de 11,6 dans l'autre sens ; en marchant, 15,2
 au lieu de 13,4 ; quatre ou moins 6 % du temps au lieu de 9. Le creux juste après le départ (environ 7 personnes) reste. Les moments les
-plus chargés ont plus de corps près de lui : les images par seconde sont à relire. Ni compilé ni vu en jeu à l'écriture.
+plus chargés ont plus de corps près de lui : 55 à 58 images par seconde pendant 11 s en jeu, le joueur arrêté devant 25 à 29 d'entre
+eux. D'où la suite.
+
+**Pas plus de corps complets tout près que l'image ne peut en dessiner (`-CrowdCloseMost=0` : pas de limite).** À partir de 14
+personnes vues à moins de 30 m, ou de 22 à moins de 50 m, personne n'est plus envoyé ; et au même rythme, la personne la plus proche
+entre 25 et 60 m que personne n'a vue depuis 4 s, sans occupation, qui ne court pas et n'attend pas au bord d'un trottoir, part à 70 m ou
+plus, hors de vue. Personne à l'image n'est touché : le nombre baisse à mesure que les gens s'en vont d'eux-mêmes
+(`GTPPassBy::FWatch::IsFull`, `UGTPCrowdSubsystem::MakeRoom`). Dans le modèle, sur le trajet mesuré de l'essai du joueur (il court puis
+s'arrête au croisement) : 41 personnes à moins de 30 m après 45 s d'arrêt sans ce réglage, comme le journal du jeu (42), 16 avec ; plus de
+22 vues 0,4 % du temps au lieu de 4,7 ; toujours 16 vues à moins de 50 m. Le modèle n'a personne arrêté devant une vitrine ou en
+conversation. Journal : la fin de « crowd: street », `within 30 m N at most, N put elsewhere to leave room`.
+
+**Avec plus de 14 personnes autour, cheveux en mèches et poses complètes vont moins loin (`-CrowdCare=0` : les distances
+habituelles).** Jusqu'à la quatorzième personne environ, jamais moins des trois quarts : cheveux en mèches de 20 m à 15, une pose à
+chaque image de 15 m à 11, 20 par seconde de 25 m à 19. Cela bouge d'un dixième par seconde au plus (`GTPPassBy::CareShare`). Ombres et
+niveaux de détail restent tels quels. Journal : la fin de « crowd: bodies ». Ni compilé ni vu en jeu à l'écriture.
 
 **Les trottoirs doivent mener quelque part.** Ils s'arrêtaient à 60 m des maisons générées, au milieu de la plupart des rues de
 côté : au bout de la rue Simon Maupin (la « rue des Archers » des films), personne ne pouvait tourner le coin, et tout ce qui

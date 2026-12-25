@@ -152,8 +152,12 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 RunAhead = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdRunAhead="), RunAhead);
 	PassBy.bRunAhead = RunAhead != 0;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdCloseMost="), PassBy.Full);
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdCare="), NearWholeCare);
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: the street the player looks at: %s"), bPassBy ? TEXT("people are sent through it when it is empty") : TEXT("left as it is (-CrowdPassBy=0 or -CrowdUnseen=0)"));
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: before a player who runs: %s"), PassBy.bRunAhead ? TEXT("more people, sent sooner") : TEXT("as before one who stands (-CrowdRunAhead=0)"));
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: close to the player: nobody more is sent from %d people seen within %.0f m on, or %d within %.0f m, and some of those unseen go elsewhere (-CrowdCloseMost=0: no limit); with more than %d around, hair in strands and full poses go less far (-CrowdCare=0: they do not)"),
+		PassBy.Full, PassBy.Close / 100.f, PassBy.FullNear, PassBy.Within / 100.f, NearWholeCare);
 	int32 LeaveCar = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdLeaveCar="), LeaveCar);
 	Settings.bLeaveCar = LeaveCar != 0;
@@ -430,7 +434,7 @@ bool UGTPCrowdSubsystem::IsSeen(const GTPWalk::FPoint& Where) const
 	return !World->LineTraceSingleByObjectType(Hit, Eye, Head + Aside, Town, Params) || !World->LineTraceSingleByObjectType(Hit, Eye, Head - Aside, Town, Params);
 }
 
-bool UGTPCrowdSubsystem::PlaceAroundPlayer(GTPWalk::FWalker& Walker, GTPWalk::FRng& Rng)
+bool UGTPCrowdSubsystem::PlaceAroundPlayer(GTPWalk::FWalker& Walker, GTPWalk::FRng& Rng, float Least)
 {
 	if (bRing)
 	{
@@ -443,7 +447,7 @@ bool UGTPCrowdSubsystem::PlaceAroundPlayer(GTPWalk::FWalker& Walker, GTPWalk::FR
 		std::function<bool(const GTPWalk::FPoint&)> bMayStand;
 		if (bUnseen && bRunning && GetWorld() && GetWorld()->GetTimeSeconds() > PutAnywhereUntil)
 		{
-			bMayStand = [this](const GTPWalk::FPoint& Where) { return !IsSeen(Where); };
+			bMayStand = [this, Player, Least](const GTPWalk::FPoint& Where) { return GTPWalk::Distance(Where, Player) >= Least && !IsSeen(Where); };
 		}
 		const bool bPut = Ring.Put(Graph, Player, PeopleThere, PlaceSpacing, 12, Rng, Settings, Walker, Tries, bMayStand);
 		TriesNow += Tries;
@@ -459,7 +463,7 @@ bool UGTPCrowdSubsystem::PlaceAroundPlayer(GTPWalk::FWalker& Walker, GTPWalk::FR
 		GTPWalk::FPoint P, D;
 		GTPWalk::Locate(Graph, Walker, P, D);
 		const float Distance = FVector::Dist2D(FVector(P.X, P.Y, 0.f), FVector(PlayerLocation.X, PlayerLocation.Y, 0.f));
-		if (Distance >= MinSpawnDistance && Distance <= MaxSpawnDistance)
+		if (Distance >= FMath::Max(MinSpawnDistance, Least) && Distance <= MaxSpawnDistance)
 		{
 			return true;
 		}
@@ -486,7 +490,7 @@ GTPWalk::FPoint UGTPCrowdSubsystem::Settle(FGTPCrowdWalkerFragment& Person)
 	return Where;
 }
 
-bool UGTPCrowdSubsystem::PutBack(FGTPCrowdWalkerFragment& Person, GTPWalk::FRng& Rng)
+bool UGTPCrowdSubsystem::PutBack(FGTPCrowdWalkerFragment& Person, GTPWalk::FRng& Rng, float Least)
 {
 	// While the crowd is being made (bRunning still false) everybody is put at once, behind the loading screen.
 	const double WorldNow = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
@@ -496,7 +500,7 @@ bool UGTPCrowdSubsystem::PutBack(FGTPCrowdWalkerFragment& Person, GTPWalk::FRng&
 		return false;
 	}
 	const double Started = FPlatformTime::Seconds();
-	const bool bPut = PlaceAroundPlayer(Person.Walker, Rng);
+	const bool bPut = PlaceAroundPlayer(Person.Walker, Rng, Least);
 	if (bPut)
 	{
 		const GTPWalk::FPoint Where = Settle(Person);
@@ -817,13 +821,14 @@ void UGTPCrowdSubsystem::SendThrough(float DeltaTime)
 			const float Away = GTPWalk::Distance(At, Player);
 			const float Before = (At.X - Sight.Eye.X) * Sight.Look.X + (At.Y - Sight.Eye.Y) * Sight.Look.Y;
 			const bool bInPicture = Before > PictureCosHalf * GTPWalk::Distance(At, Sight.Eye);
-			Watch.Saw(Who, IsSeen(At), Away < PassBy.Within && bInPicture, Now);
+			Watch.Saw(Who, IsSeen(At), Away < PassBy.Within && bInPicture, Away < PassBy.Close, Now);
 		}
 	}
 	const int32 SeenNow = Watch.CountNear();
 	SeenLeast = SeenFrames > 0 ? FMath::Min(SeenLeast, SeenNow) : SeenNow;
 	SeenSum += SeenNow;
 	++SeenFrames;
+	CloseMost = FMath::Max(CloseMost, static_cast<int32>(Watch.CountClose()));
 	const APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
 	const float PlayerSpeed = Pawn ? static_cast<float>(Pawn->GetVelocity().Size2D()) : 0.f;
 	const GTPPassBy::FSettings Rules = GTPPassBy::AtSpeed(PassBy, bJustCome ? 0.f : PlayerSpeed);
@@ -865,6 +870,10 @@ void UGTPCrowdSubsystem::SendThrough(float DeltaTime)
 				Furthest = Away;
 				Taken = Index;
 			}
+		}
+		if (!bJustCome && Watch.IsFull(Rules))
+		{
+			MakeRoom(Now, Rules);
 		}
 		if (!WaysThere.IsEmpty() && Watch.IsShort(Now, Rules))
 		{
@@ -914,17 +923,49 @@ void UGTPCrowdSubsystem::SendThrough(float DeltaTime)
 		return;
 	}
 	LastSendingLog = Now;
-	GTP_TRACE(LogGTPCrowd, TEXT("crowd: street: %.1f people seen in the picture within %.0f m (least %d, %d wanted), %d on their way; %d put there as he came, %d sent through it, %d times nobody to send, %d times no place out of sight; %.3f ms a frame (most %.2f)"),
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: street: %.1f people seen in the picture within %.0f m (least %d, %d wanted), %d on their way; within %.0f m %d at most, %d put elsewhere to leave room; %d put there as he came, %d sent through it, %d times nobody to send, %d times no place out of sight; %.3f ms a frame (most %.2f)"),
 		static_cast<double>(SeenSum) / FMath::Max(1, SeenFrames), PassBy.Within / 100.f, SeenLeast, Rules.Wanted, Watch.CountOnTheirWay(Now, Rules),
-		PutAtOnce, SentThrough, NobodyToSend, NoPlaceToSend, SendingSeconds / FMath::Max(1, SeenFrames) * 1000.0, SlowestSending * 1000.0);
+		PassBy.Close / 100.f, CloseMost, SentElsewhere, PutAtOnce, SentThrough, NobodyToSend, NoPlaceToSend, SendingSeconds / FMath::Max(1, SeenFrames) * 1000.0, SlowestSending * 1000.0);
 	SeenSum = 0;
 	SeenFrames = 0;
 	SentThrough = 0;
+	CloseMost = 0;
+	SentElsewhere = 0;
 	PutAtOnce = 0;
 	NobodyToSend = 0;
 	NoPlaceToSend = 0;
 	SendingSeconds = 0.0;
 	SlowestSending = 0.0;
+}
+
+void UGTPCrowdSubsystem::MakeRoom(double Now, const GTPPassBy::FSettings& Rules)
+{
+	// The nearest of those nobody has seen for a while: he is the next to come round the corner. Nobody who is at something,
+	// runs, lies or waits at a kerb, and nobody nearer than people are put back.
+	int32 Next = INDEX_NONE;
+	float Nearest = Rules.ComingFrom;
+	for (int32 Index = 0; Index < Entities.Num(); ++Index)
+	{
+		const FGTPCrowdWalkerFragment* W = WalkerOf(Index);
+		if (!W || W->Walker.Edge < 0 || !Watch.MayGoElsewhere(static_cast<std::size_t>(Index), Now, Rules) || W->Errand.IsOn() || W->Walker.FleeTimeLeft > 0.f
+			|| W->Walker.Pause > 0.f || W->Walker.Down > 0.f || W->Walker.WaitSlot >= 0)
+		{
+			continue;
+		}
+		const float Away = static_cast<float>(FVector::Dist2D(W->Location, PlayerLocation));
+		if (Away >= MinSpawnDistance && Away < Nearest)
+		{
+			Nearest = Away;
+			Next = Index;
+		}
+	}
+	FGTPCrowdWalkerFragment* W = Next != INDEX_NONE ? WalkerOf(Next) : nullptr;
+	// The watch looks at each of them twice a second only: once more before he goes.
+	if (W && !IsSeen(GTPWalk::FPoint{static_cast<float>(W->Location.X), static_cast<float>(W->Location.Y)}) && PutBack(*W, PassByRng, Rules.FurtherOff))
+	{
+		Watch.Forget(static_cast<std::size_t>(Next));
+		++SentElsewhere;
+	}
 }
 
 void UGTPCrowdSubsystem::LetPass(float Seconds)
@@ -1450,8 +1491,9 @@ void UGTPCrowdSubsystem::LookAtCars()
 	{
 		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: ground: %d people standing more than 1.5 m above the player's ground within 60 m of him now (highest %.1f m); since the start: most at once %d, highest %.1f m, a surface above the ground left aside %d times"),
 			HighNow, HighestNow / 100.f, MostHigh, HighestEver / 100.f, UnderSomething);
-		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: bodies: %d full characters; people within %.0f m of the player without one %d now (most %d), of whom not drawn because nearer than %.0f m %d now (most %d)"),
-			NearActors.Num(), NearRadius / 100.f, WithoutBodyNow, MostWithoutBody, GetStandInMinDistance() / 100.f, NotDrawnNow, MostNotDrawn);
+		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: bodies: %d full characters; people within %.0f m of the player without one %d now (most %d), of whom not drawn because nearer than %.0f m %d now (most %d); hair in strands to %.0f m and full poses to %.0f m now (shortest %.0f and %.0f)"),
+			NearActors.Num(), NearRadius / 100.f, WithoutBodyNow, MostWithoutBody, GetStandInMinDistance() / 100.f, NotDrawnNow, MostNotDrawn,
+			CrowdGroomDistance * Care / 100.f, 15.f * Care, CrowdGroomDistance * LeastCare / 100.f, 15.f * LeastCare);
 	}
 	if (bLogNow && bFarPeople)
 	{
@@ -3034,6 +3076,16 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 		}
 	}
 	Candidates.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
+	// More people around than the whole care is for: it goes as far as that one of them, no further.
+	float Reach = 1.f;
+	if (NearWholeCare > 0 && Candidates.Num() > NearWholeCare)
+	{
+		const TPair<float, int32>& Last = Candidates[NearWholeCare];
+		const float Away = Last.Key + (bUnseen && NearEntity.Contains(Last.Value) ? NearKeepDistance : 0.f);
+		Reach = Away / FMath::Max(1.f, CrowdGroomDistance);
+	}
+	Care = GTPPassBy::CareShare(Care, Reach, DeltaTime);
+	LeastCare = FMath::Min(LeastCare, Care);
 	TSet<int32> Wanted;
 	const int32 WithBody = FMath::Min(NearActors.Num(), NearCount);
 	for (int32 I = 0; I < FMath::Min(Candidates.Num(), WithBody); ++I)
@@ -3343,10 +3395,10 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 		const bool bAtCamera = NearAtCamera[static_cast<std::size_t>(Slot)];
 		Actor->SetDetail(!bAtCamera, bDetail, bDetail ? -1 : FarLevel);
 		// A groom only near the player (its tick is its cost); further away the far hair mesh and the painted scalp.
-		ShownGrooms += Actor->SetHairNear(!bAtCamera && bGrooms && PlayerDistance <= CrowdGroomDistance) ? 1 : 0;
+		ShownGrooms += Actor->SetHairNear(!bAtCamera && bGrooms && PlayerDistance <= CrowdGroomDistance * Care) ? 1 : 0;
 		if (bNearReduceAnimRate)
 		{
-			Actor->SetAnimInterval(PlayerDistance < 1500.f ? 0.f : (PlayerDistance < 2500.f ? 0.05f : 0.083f));
+			Actor->SetAnimInterval(PlayerDistance < 1500.f * Care ? 0.f : (PlayerDistance < 2500.f * Care ? 0.05f : 0.083f));
 		}
 		if (AGTPPedestrian::BlendsLoops())
 		{

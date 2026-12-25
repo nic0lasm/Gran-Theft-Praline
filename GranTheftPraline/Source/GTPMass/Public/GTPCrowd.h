@@ -164,9 +164,9 @@ public:
 	/**
 	 * Puts somebody on a walkway between the spawn distances from the player, on the ground; false when there is no
 	 * room for him there, and he is left as he was. Drawn from the walkways around the player only (GTPWalkRing.h), a
-	 * few people a frame at most, and after a failure nobody is looked at for PlacePauseSeconds.
+	 * few people a frame at most, and after a failure nobody is looked at for PlacePauseSeconds. Least: no nearer than this.
 	 */
-	bool PutBack(FGTPCrowdWalkerFragment& Person, GTPWalk::FRng& Rng);
+	bool PutBack(FGTPCrowdWalkerFragment& Person, GTPWalk::FRng& Rng, float Least = 0.f);
 	/** Would the player see somebody who stood there: before him, nearer than AppearDistance, and no wall between? */
 	bool IsSeen(const GTPWalk::FPoint& Where) const;
 	/** From the move processor: before the first person of a frame, for each of them, and after the last (seconds it took). */
@@ -452,6 +452,13 @@ protected:
 	UPROPERTY(Config)
 	bool bNearReduceAnimRate = true;
 
+	/**
+	 * With more people than this around the player, a groom and a pose every frame go only to about so many of them: their
+	 * distances shrink to three quarters at the least (GTPPassBy::CareShare). -CrowdCare=0: the same distances however many.
+	 */
+	UPROPERTY(Config)
+	int32 NearWholeCare = 14;
+
 	UPROPERTY(Config)
 	FSoftObjectPath WalkAnimation = FSoftObjectPath(TEXT("/Game/Characters/UEFN_Mannequin/Animations/Walk/M_Neutral_Walk_Loop_F_L_20.M_Neutral_Walk_Loop_F_L_20"));
 
@@ -504,7 +511,7 @@ private:
 	friend class UGTPPunchTestSubsystem;
 
 	void Spawn(UWorld& InWorld);
-	bool PlaceAroundPlayer(GTPWalk::FWalker& Walker, GTPWalk::FRng& Rng);
+	bool PlaceAroundPlayer(GTPWalk::FWalker& Walker, GTPWalk::FRng& Rng, float Least = 0.f);
 	/** -CrowdRing=0: a place is drawn in the whole city, sixty times a person and a frame, as before. */
 	bool bRing = true;
 	GTPWalk::FWalkRing Ring;
@@ -641,6 +648,10 @@ private:
 	int32 PutAtOnce = 0;
 	int32 NobodyToSend = 0;
 	int32 NoPlaceToSend = 0;
+	/** Too many whole bodies before him: people nobody sees go elsewhere (-CrowdCloseMost=0: no limit). */
+	void MakeRoom(double Now, const GTPPassBy::FSettings& Rules);
+	int32 SentElsewhere = 0;
+	int32 CloseMost = 0;
 	int32 SeenSum = 0;
 	int32 SeenLeast = 0;
 	int32 SeenFrames = 0;
@@ -922,6 +933,9 @@ private:
 	int32 HairGrooms = 0;
 	int32 GroomsShown = 0;
 	int32 MostGroomsShown = 0;
+	/** The share of their usual distances grooms and full poses have now (NearWholeCare), and the least of it. */
+	float Care = 1.f;
+	float LeastCare = 1.f;
 	int32 GroomsNotMade = 0;
 	int32 BrowsPainted = 0;
 	int32 WithoutShoesWomen = 0;
