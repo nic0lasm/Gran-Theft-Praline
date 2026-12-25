@@ -3,12 +3,14 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "GTPCombatMeleeLogic.h"
+#include "GTPPunchPose.h"
 #include "GTPCombatMelee.generated.h"
 
 class ACharacter;
 class UAnimMontage;
 class UAnimSequence;
 class UGTPHealthComponent;
+class USkeletalMesh;
 
 /** One punch as it is seen (DefaultGame.ini, section GTPCombatMeleeComponent, +Punches=). */
 USTRUCT()
@@ -45,6 +47,7 @@ public:
 	UGTPCombatMeleeComponent();
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	/** Punch (or a takedown when a target qualifies). */
@@ -123,6 +126,10 @@ protected:
 	UPROPERTY(Config)
 	FName PunchSlot = TEXT("UpperBody");
 
+	/** On the run, how far from upright the player's back may lean while he punches (degrees). -PunchUpright=0: as the clip. */
+	UPROPERTY(Config)
+	float PunchLeanMostDeg = 15.f;
+
 	/** Half-angle of the arc a blow sweeps in front (degrees). */
 	UPROPERTY(Config)
 	float StrikeHalfAngleDeg = 55.f;
@@ -150,6 +157,13 @@ private:
 	/** Fists up while he guards: taken again after a blow, let go when the button is. */
 	void ShowGuard();
 	void WatchFist(bool bBlowLands);
+	/** Asks the player's mesh to call StandUpright after each pose; once. */
+	void WatchTrunk();
+	/**
+	 * On the pose his mesh has just taken, before the visible body copies it: the back kept upright while he punches on
+	 * the run (GTPPunchPose.h). The clips are made for a man who stands, and only their upper half is played.
+	 */
+	void StandUpright();
 	void Wake() { SetComponentTickEnabled(true); }
 
 	/** Kept in memory for every body that punches. */
@@ -174,4 +188,20 @@ private:
 	float FistFurthestAt = 0.f;
 	float BlowAt = -1.f;
 	FName FurthestHand;
+
+	FDelegateHandle TrunkHandle;
+	/** The skeleton the trunk below was read from. */
+	TWeakObjectPtr<const USkeletalMesh> TrunkOf;
+	GTPPunchPose::FTrunk Trunk;
+	std::vector<GTPSeatPose::FBone> TrunkPose;
+	/** The last two poses written, and the same before: the engine keeps two in turn, and gives some bones back as they were. */
+	TArray<FTransform> UprightPose[2];
+	TArray<FTransform> ClipPose[2];
+	int32 UprightTurn = 0;
+	/** Poses still looked at after the last one written. */
+	int32 UprightLeft = 0;
+	/** For the log, from the first to the last pose of a blow on the run: speed, lean of the clip, lean shown. */
+	float RunSpeed = 0.f;
+	float RunClipLean = 0.f;
+	float RunShownLean = 0.f;
 };

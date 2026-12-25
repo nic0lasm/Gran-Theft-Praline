@@ -12,6 +12,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/OverlapResult.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
@@ -19,6 +20,7 @@
 #include "GTPLog.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "ReferenceSkeleton.h"
 
 #include <cstring>
 
@@ -37,6 +39,23 @@ static float SideOf(const AActor& Body, const FVector& At)
 {
 	const FVector To = At - Body.GetActorLocation();
 	return static_cast<float>(FMath::FindDeltaAngleDegrees(static_cast<double>(Body.GetActorRotation().Yaw), FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X))));
+}
+
+static GTPSeatPose::FBone ToBone(const FTransform& T)
+{
+	const FQuat Q = T.GetRotation();
+	const FVector P = T.GetLocation();
+	return {{P.X, P.Y, P.Z}, {Q.X, Q.Y, Q.Z, Q.W}};
+}
+
+static GTPPunchPose::EPart PartOf(const FString& Bone)
+{
+	if (Bone.StartsWith(TEXT("upperarm_")) && Bone.Len() == 10)
+	{
+		return GTPPunchPose::EPart::Arm;
+	}
+	const bool bTrunk = Bone == TEXT("head") || (Bone.StartsWith(TEXT("spine_0")) && Bone.Len() == 8) || (Bone.StartsWith(TEXT("neck_0")) && Bone.Len() == 7);
+	return bTrunk ? GTPPunchPose::EPart::Trunk : GTPPunchPose::EPart::Follows;
 }
 } // namespace GTPMeleeLocal
 
@@ -72,6 +91,18 @@ void UGTPCombatMeleeComponent::BeginPlay()
 		Fighter = GTPMelee::FFighter(Seen);
 	}
 	GTP_TRACE(LogGTPCombat, TEXT("melee: %d of %d punches loaded, guard %s%s%s"), LoadedPunches.Num(), Punches.Num(), LoadedGuard ? *LoadedGuard->GetName() : TEXT("none"), Missing.IsEmpty() ? TEXT("") : TEXT(", missing:"), *Missing);
+}
+
+void UGTPCombatMeleeComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	const ACharacter* Body = Cast<ACharacter>(GetOwner());
+	USkeletalMeshComponent* Skin = Body ? Body->GetMesh() : nullptr;
+	if (Skin && TrunkHandle.IsValid())
+	{
+		Skin->UnregisterOnBoneTransformsFinalizedDelegate(TrunkHandle);
+	}
+	TrunkHandle.Reset();
+	Super::EndPlay(EndPlayReason);
 }
 
 int32 UGTPCombatMeleeComponent::CountPunches()
@@ -167,6 +198,7 @@ void UGTPCombatMeleeComponent::ShowPunch()
 	const GTPMelee::FSettings& Rules = Fighter.GetSettings();
 	if (Body && PlayPunch(*Body, Index, Index == Rules.ComboLength - 1 ? Rules.HeavyWindupSeconds : Rules.WindupSeconds))
 	{
+		WatchTrunk();
 		WatchedPunch = Index;
 		PunchStart = GetWorld()->GetTimeSeconds();
 		FistFurthest = 0.f;
@@ -205,6 +237,138 @@ void UGTPCombatMeleeComponent::WatchFist(bool bBlowLands)
 			*FurthestHand.ToString(), FistFurthestAt, FistFurthest, BlowAt);
 		WatchedPunch = INDEX_NONE;
 	}
+}
+
+void UGTPCombatMeleeComponent::WatchTrunk()
+{
+	const ACharacter* Body = Cast<ACharacter>(GetOwner());
+	USkeletalMeshComponent* Skin = Body ? Body->GetMesh() : nullptr;
+	if (Skin && Body->IsPlayerControlled() && !TrunkHandle.IsValid())
+	{
+		TrunkHandle = Skin->RegisterOnBoneTransformsFinalizedDelegate(FSimpleDelegate::CreateUObject(this, &UGTPCombatMeleeComponent::StandUpright));
+	}
+}
+
+void UGTPCombatMeleeComponent::StandUpright()
+{
+	static const bool bOn = []
+	{
+		int32 Switch = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("PunchUpright="), Switch);
+		return Switch != 0;
+	}();
+	const ACharacter* Body = Cast<ACharacter>(GetOwner());
+	USkeletalMeshComponent* Skin = Body ? Body->GetMesh() : nullptr;
+	const USkeletalMesh* Asset = Skin ? Skin->GetSkeletalMeshAsset() : nullptr;
+	const UAnimInstance* Anim = Skin ? Skin->GetAnimInstance() : nullptr;
+	if (!Asset || !Anim)
+	{
+		return;
+	}
+	GTPPunchPose::FSettings Rules;
+	Rules.MostDeg = FMath::Clamp(static_cast<double>(PunchLeanMostDeg), 1.0, 90.0);
+	Rules.FreeDeg = FMath::Min(Rules.FreeDeg, Rules.MostDeg * 0.5);
+	const float Speed = static_cast<float>(Body->GetVelocity().Size2D());
+	// The guard plays in the same layer: held on the run, it is kept upright too.
+	const float Seen = Skin->IsSimulatingPhysics() ? 0.f : FMath::Clamp(Anim->GetSlotMontageGlobalWeight(PunchSlot), 0.f, 1.f);
+	const double Share = static_cast<double>(Seen) * GTPPunchPose::SpeedShare(static_cast<double>(Speed), Rules);
+	if (Share < 0.01 && RunSpeed > 0.f)
+	{
+		GTP_TRACE(LogGTPCombat, TEXT("melee: arms of a punch on the run, %.0f cm/s: back %.0f degrees off upright at most in the clip, %.0f shown%s"), RunSpeed, RunClipLean, RunShownLean,
+			bOn ? TEXT("") : TEXT(" (-PunchUpright=0)"));
+		RunSpeed = RunClipLean = RunShownLean = 0.f;
+	}
+	if (Share < 0.01 && UprightLeft <= 0)
+	{
+		return;
+	}
+	const FReferenceSkeleton& Skeleton = Asset->GetRefSkeleton();
+	if (TrunkOf.Get() != Asset)
+	{
+		TrunkOf = Asset;
+		const TArray<FTransform>& Local = Skeleton.GetRefBonePose();
+		TArray<FTransform> Whole;
+		std::vector<GTPSeatPose::FBone> Rest;
+		std::vector<int> Parents;
+		std::vector<GTPPunchPose::EPart> Parts;
+		for (int32 Bone = 0; Bone < Local.Num(); ++Bone)
+		{
+			const int32 Parent = Skeleton.GetParentIndex(Bone);
+			const FTransform InBody = Parent == INDEX_NONE ? Local[Bone] : Local[Bone] * Whole[Parent];
+			Whole.Add(InBody);
+			Rest.push_back(GTPMeleeLocal::ToBone(InBody));
+			Parents.push_back(Parent);
+			Parts.push_back(GTPMeleeLocal::PartOf(Skeleton.GetBoneName(Bone).ToString()));
+		}
+		Trunk.Set(Rest, Parents, Parts);
+	}
+	// The pose just taken: read next by the visible body and by whatever hangs from a bone.
+	TArray<FTransform>& Pose = const_cast<TArray<FTransform>&>(Skin->GetComponentSpaceTransforms());
+	const int32 Bones = Pose.Num();
+	const int32 Chest = Skin->GetBoneIndex(TEXT("spine_03"));
+	if (Bones != static_cast<int32>(Trunk.Num()) || Chest == INDEX_NONE || Chest >= Bones)
+	{
+		return;
+	}
+	// A bone the mesh did not pose this time (not needed at its level of detail, or the same pose given twice) still holds
+	// what was written here: it gets its own back first, or it would be turned again at every frame.
+	int32 Turn = 1 - UprightTurn;
+	for (int32 Before = 0; Before < 2; ++Before)
+	{
+		if (UprightPose[Before].Num() != Bones)
+		{
+			continue;
+		}
+		Turn = Pose[Chest].Equals(UprightPose[Before][Chest], 0.0) ? Before : Turn;
+		for (int32 Bone = 0; Bone < Bones; ++Bone)
+		{
+			if (Pose[Bone].Equals(UprightPose[Before][Bone], 0.0))
+			{
+				Pose[Bone] = ClipPose[Before][Bone];
+			}
+		}
+	}
+	if (Share < 0.01)
+	{
+		--UprightLeft;
+		if (UprightLeft <= 0)
+		{
+			UprightPose[0].Reset();
+			UprightPose[1].Reset();
+		}
+		return;
+	}
+	TrunkPose.resize(static_cast<size_t>(Bones));
+	for (int32 Bone = 0; Bone < Bones; ++Bone)
+	{
+		TrunkPose[static_cast<size_t>(Bone)] = GTPMeleeLocal::ToBone(Pose[Bone]);
+	}
+	const float ClipLean = static_cast<float>(Trunk.LeanOf(static_cast<size_t>(Chest), TrunkPose[static_cast<size_t>(Chest)].Q));
+	Trunk.Straighten(TrunkPose, bOn ? Share : 0.0, Rules);
+	const float ShownLean = static_cast<float>(Trunk.LeanOf(static_cast<size_t>(Chest), TrunkPose[static_cast<size_t>(Chest)].Q));
+	if (Share > 0.9)
+	{
+		RunSpeed = FMath::Max(RunSpeed, Speed);
+		RunClipLean = FMath::Max(RunClipLean, ClipLean);
+		RunShownLean = FMath::Max(RunShownLean, ShownLean);
+	}
+	if (!bOn)
+	{
+		return;
+	}
+	UprightTurn = Turn;
+	UprightLeft = 4;
+	ClipPose[Turn] = Pose;
+	for (int32 Bone = 0; Bone < Bones; ++Bone)
+	{
+		if (Trunk.Moved(static_cast<size_t>(Bone)))
+		{
+			const GTPSeatPose::FBone& To = TrunkPose[static_cast<size_t>(Bone)];
+			Pose[Bone].SetRotation(FQuat(To.Q.X, To.Q.Y, To.Q.Z, To.Q.W).GetNormalized());
+			Pose[Bone].SetLocation(FVector(To.P.X, To.P.Y, To.P.Z));
+		}
+	}
+	UprightPose[Turn] = Pose;
 }
 
 UGTPHealthComponent* UGTPCombatMeleeComponent::GetHealth() const

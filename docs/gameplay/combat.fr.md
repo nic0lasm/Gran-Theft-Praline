@@ -399,3 +399,12 @@ Aucun coup de poing n'avait jamais touché un passant : 292 coups dans les journ
 - La poussée d'un coup est horizontale ; elle visait le sol pour un passant.
 - **Journal**, une ligne par coup : « melee: X hits Y from 96 cm, 12 degrees off: light blow, 8 damage, health left 92 », ou « melee: blow of X meets nobody; nearest passer-by 210 cm away, 80 degrees off ».
 - `-FistsHitPeople=0` : les personnages seulement, comme avant. Ni compilé ni joué à l'écriture.
+
+## Frapper en courant (25/12/2026)
+
+Films du 25 décembre : en course, le héros plongeait sur sa gauche, tête vers le sol, entre deux coups. C'est l'élan du deuxième coup, fait pour un homme à l'arrêt qui descend sur ses jambes. D'un coup, seuls le dos et les bras sont joués, sur des jambes qui continuent de courir.
+
+- En course, chaque vertèbre, le cou et la tête restent à 15 degrés au plus de la verticale (`PunchLeanMostDeg`) et gardent la rotation que le coup leur donne. Les bras suivent la poitrine, sauf les 20 premiers degrés : au contrôle, le poing arrive à moins de 5 cm de l'endroit d'avant (`GTPPunchPose.h`, `tools/combat/punch_pose_test.cpp`). Les jambes ne sont pas touchées, la vitesse non plus.
+- Rien ne change sous 120 cm/s, tout compte à partir de 280. La garde tenue en courant reste droite aussi. Le joueur seulement.
+- **Journal**, après chaque coup ou enchaînement en course : « melee: arms of a punch on the run, 500 cm/s: back 70 degrees off upright at most in the clip, 15 shown ».
+- `-PunchUpright=0` : les clips tels quels, comme avant ; la ligne ci-dessus est quand même écrite. Ni compilé ni joué à l'écriture.

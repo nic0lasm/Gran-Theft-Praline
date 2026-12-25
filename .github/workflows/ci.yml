@@ -378,6 +378,12 @@ jobs:
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/combat/combat_logic_test.cpp -o /tmp/combat_logic_test
           /tmp/combat_logic_test
+      - name: Punching on the run, the back stays upright and the fist lands where it did
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/combat/punch_pose_test.cpp -o /tmp/punch_pose_test
+          /tmp/punch_pose_test
+          printf '#include "GTPPunchPose.h"\nint main() { return 0; }\n' > /tmp/hdr_punch.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_punch.cpp
       - name: Bullets and standing people, how long the player lasts under fire
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/combat/bullet_body_test.cpp -o /tmp/bullet_body_test
