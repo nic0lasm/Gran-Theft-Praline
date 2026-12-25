@@ -21,10 +21,12 @@
 #include "GTPWalkRing.h"
 #include "GTPMassTrafficCars.h"
 #include "GTPWantedLogic.h"
+#include "GTPWinterClothes.h"
 #include "MassEntityHandle.h"
 #include "GTPCrowd.generated.h"
 
 class UInstancedStaticMeshComponent;
+class UMaterialInterface;
 class UStaticMesh;
 class AGTPPedestrian;
 class UGTPCombatSubsystem;
@@ -79,6 +81,8 @@ struct GTPMASS_API FGTPCrowdLookFragment : public FMassFragment
 	uint8 FarBody = 0;
 	/** And in which clothes (GTPPersonColours::EWardrobe): each wardrobe is a far mesh of its own. */
 	uint8 Wardrobe = 0;
+	/** Or, with the winter clothes, his coat and his trousers (GTPWinterClothes.h), told to his far mesh and his near body. */
+	GTPWinterClothes::FOutfit Outfit;
 	/** The number his far mesh takes its colours from (GTPPersonColours.h). */
 	float Colours = 0.5f;
 	/** What his far mesh is shown doing (GTPFarPeople), and whether it was ever told. */
@@ -166,6 +170,8 @@ public:
 	GTPFarPeople::FClip GetFarIdle() const { return {static_cast<float>(FarIdleFirstFrame), static_cast<float>(FarIdleFrames)}; }
 	GTPFarPeople::FClip GetFarWalk() const { return {static_cast<float>(FarWalkFirstFrame), static_cast<float>(FarWalkFrames)}; }
 	float GetFarFrameRate() const { return FarFrameRate; }
+	/** The far material is told the colours of the clothes, after what the person does. */
+	bool TellsClothes() const { return bWinter; }
 	float GetFarWalkSpeed() const { return FarWalkSpeed; }
 
 	/** From the representation processor, once a frame: distant people drawn walking and standing, and those whose loop was changed. */
@@ -288,6 +294,13 @@ protected:
 
 	UPROPERTY(Config)
 	FSoftObjectPath FarWomanMesh = FSoftObjectPath(TEXT("/Game/Crowd/VAT/Meshes/SM_f_tal_nrw_combined.SM_f_tal_nrw_combined"));
+
+	/** Our copies of their materials, told the colours of the clothes (tools/pedestrians/make_far_clothes.py, out of Git). */
+	UPROPERTY(Config)
+	FSoftObjectPath FarManClothes = FSoftObjectPath(TEXT("/Game/MetaHumans/GTP/FarClothes/MI_GTP_far_man.MI_GTP_far_man"));
+
+	UPROPERTY(Config)
+	FSoftObjectPath FarWomanClothes = FSoftObjectPath(TEXT("/Game/MetaHumans/GTP/FarClothes/MI_GTP_far_woman.MI_GTP_far_woman"));
 
 	/** The loops in the textures of both: standing, then walking (three strides), and the images a second they are made for. */
 	UPROPERTY(Config)
@@ -548,6 +561,8 @@ private:
 	double MovingSince = 0.0;
 	double MostMovingInFrame = 0.0;
 	double LastPuttingLog = 0.0;
+	/** Our copies of the far material, which take the colours they are told; false: one is missing, all is dressed as before. */
+	bool FindWinterClothes(const UStaticMesh* ManMesh, const UStaticMesh* WomanMesh);
 	UInstancedStaticMeshComponent* MakeInstances(const FString& Name, UStaticMesh* Mesh, bool bWoman, int32 Wardrobe);
 	/** Log only: the numbers the far material takes. */
 	void SayClothesParameters(const UStaticMesh* Mesh) const;
@@ -559,7 +574,7 @@ private:
 	void FindHair();
 	void GiveHair(AGTPPedestrian* Actor, bool bFemale);
 	/** Skin, hair and clothes in the colours his far mesh has (GTPPersonColours.h, -CrowdColours=0: those of the body). */
-	void GiveColours(AGTPPedestrian* Actor, float Look, bool bWoman, int32 Wardrobe);
+	void GiveColours(AGTPPedestrian* Actor, float Look, bool bWoman, int32 Wardrobe, const GTPWinterClothes::FOutfit& Outfit);
 	bool bColours = true;
 	/** Lighter clothes, near and far (GTPPersonColours::RangeOf, -CrowdLightClothes=0: as dark as before). */
 	bool bLightClothes = true;
@@ -567,6 +582,12 @@ private:
 	bool bFewPinks = true;
 	/** Four ways to dress instead of one, near and far (GTPPersonColours::EWardrobe, -CrowdWardrobes=0: the usual one). */
 	bool bWardrobes = true;
+	/** Coats and trousers of a list instead (GTPWinterClothes.h, -CrowdWinter=0), where our copies of the material are there. */
+	bool bWinter = true;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> WinterMan;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> WinterWoman;
 	int32 LooksPassedOver = 0;
 	/** Who runs away and came up to the player on his way there, this time (one a person), and how many since the start. */
 	TArray<uint8> RanUpToPlayer;

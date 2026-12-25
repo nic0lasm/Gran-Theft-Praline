@@ -225,6 +225,13 @@ jobs:
           /tmp/flee_scene_test
           printf '#include "GTPFleeScene.h"\nint main() { return 0; }\n' > /tmp/hdr_flee_scene.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_flee_scene.cpp
+      - name: People are dressed for December, dark and neutral with a few colours
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/winter_clothes_test.cpp -o /tmp/winter_clothes_test
+          /tmp/winter_clothes_test
+          python3 tools/pedestrians/make_far_clothes.py
+          printf '#include "GTPWinterClothes.h"\nint main() { return 0; }\n' > /tmp/hdr_winter_clothes.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_winter_clothes.cpp
       - name: A passer-by further off is lighter, by less than a pixel
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/person_cost_test.cpp -o /tmp/person_cost_test
