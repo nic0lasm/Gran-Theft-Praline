@@ -149,7 +149,7 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 Through = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdPassBy="), Through);
 	bPassBy = bUnseen && Through != 0;
-	// Off until two runs along one way have been compared twice in the game: the first two films disagreed.
+	// Off: on the same run there and back, filmed, no more people seen with it and more images under 60 a second.
 	int32 RunAhead = 0;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdRunAhead="), RunAhead);
 	PassBy.bRunAhead = RunAhead != 0;
