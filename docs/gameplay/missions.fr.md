@@ -100,6 +100,14 @@ l'écran demande, à pied ou au volant. Il en abandonne ensuite une avec les tou
 ligne par partie, puis `mission test: <id> 3/3 done` et `mission test: over, 9/9 plays done, give up ok, death ok`.
 Critère : trois sur trois, sinon l'activité va dans `HeldBack`.
 
+**La voiture d'une mission n'est plus laissée dans une impasse** (25/12). Le troisième contre-la-montre a été perdu contre
+des murs : sa voiture était garée dans la rue qui finit au bord de la carte à l'ouest de la place Bellecour, le nez vers le bout,
+et le pilote de l'essai est revenu à ce bout pendant les 150 s. La voiture d'une mission est maintenant au bord d'une voie
+d'où un chemin continue, tant qu'une telle place est libre à moins de 120 m (`-MissionCarDeadEnd=1` : comme avant ; les voitures
+garées de la rue ne changent pas). Le pilote de l'essai ne suit plus une voie qui finit là : il va vers la plus proche qui
+continue, et recule en tournant du même côté. Journal : `traffic: parked ... N in a street that ends`. Ni compilé ni joué à
+l'écriture.
+
 ## Scénarios scriptés
 
 `-MissionStart=<id> [-MissionStartDelay=<s>]` lance une mission toute seule après ce délai de jeu : un

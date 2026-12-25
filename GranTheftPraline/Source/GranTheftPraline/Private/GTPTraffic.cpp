@@ -185,7 +185,7 @@ bool FGTPLaneFollower::StartNear(AGTPTrafficNetwork* InNetwork, const FVector& L
 	// A flight on the circuit of the map: a lane of the circuit when one is near, before the nearest lane of all. The
 	// theft of -GTARun is on the right-hand lane of the quay, 3 m from the lane the approach starts on.
 	const bool bOnCircuitLane = bFollowCircuit && InNetwork->FindNearestLane(Location, YawDegrees, MaxDistanceCm, Lane, Point, true);
-	if (!bOnCircuitLane && !InNetwork->FindNearestLane(Location, YawDegrees, MaxDistanceCm, Lane, Point))
+	if (!bOnCircuitLane && !InNetwork->FindNearestLane(Location, YawDegrees, MaxDistanceCm, Lane, Point, false, bGoesOnOnly))
 	{
 		return false;
 	}
@@ -2291,14 +2291,15 @@ void AGTPTrafficNetwork::LanesInRing(const FVector& Center, float MinCm, float M
 	}
 }
 
-bool AGTPTrafficNetwork::FindNearestLane(const FVector& Location, float YawDegrees, float MaxDistanceCm, int32& OutLane, int32& OutPoint, bool bFlightCircuitOnly) const
+bool AGTPTrafficNetwork::FindNearestLane(const FVector& Location, float YawDegrees, float MaxDistanceCm, int32& OutLane, int32& OutPoint, bool bFlightCircuitOnly,
+	bool bGoesOnOnly) const
 {
 	const FVector Heading = FRotator(0.f, YawDegrees, 0.f).Vector();
 	double Best = static_cast<double>(MaxDistanceCm) * MaxDistanceCm;
 	OutLane = INDEX_NONE;
 	for (int32 LaneIndex = 0; LaneIndex < Lanes.Num(); ++LaneIndex)
 	{
-		if (bFlightCircuitOnly && !FlightCircuit.IsKnown(LaneIndex))
+		if ((bFlightCircuitOnly && !FlightCircuit.IsKnown(LaneIndex)) || (bGoesOnOnly && !Lanes[LaneIndex].bNeverEnds))
 		{
 			continue;
 		}
@@ -2323,12 +2324,16 @@ bool AGTPTrafficNetwork::FindNearestLane(const FVector& Location, float YawDegre
 	return OutLane != INDEX_NONE;
 }
 
-bool AGTPTrafficNetwork::FindJoinPoint(const FVector& Location, float MaxDistanceCm, float AheadCm, FVector& OutPoint) const
+bool AGTPTrafficNetwork::FindJoinPoint(const FVector& Location, float MaxDistanceCm, float AheadCm, FVector& OutPoint, bool bGoesOnOnly) const
 {
 	double Best = static_cast<double>(MaxDistanceCm) * MaxDistanceCm;
 	int32 BestLane = INDEX_NONE, BestPoint = 0;
 	for (int32 LaneIndex = 0; LaneIndex < Lanes.Num(); ++LaneIndex)
 	{
+		if (bGoesOnOnly && !Lanes[LaneIndex].bNeverEnds)
+		{
+			continue;
+		}
 		const TArray<FVector>& Points = Lanes[LaneIndex].Points;
 		for (int32 PointIndex = 0; PointIndex < Points.Num(); ++PointIndex)
 		{
@@ -3039,6 +3044,16 @@ AGTPVehicle* AGTPTrafficNetwork::SpawnParkedVehicle(FName Tag, const FVector& Ne
 	// Out of sight first; if every spot is seen, a seen one rather than nothing. Passes 2 and 3, only for a request that
 	// must be met (bQuietMiss false): the same with the spots near a lane's end, on a bend or with the body over a lane.
 	const int32 Passes = bQuietMiss ? 2 : 4;
+	// The car of the time trial once stood in the street west of place Bellecour that ends at the edge of the map, nose to
+	// the end (25 December): 150 s against the walls there before the clock was up. -MissionCarDeadEnd=1: as before.
+	static const bool bDeadEndsToo = []
+	{
+		int32 Switch = 0;
+		FParse::Value(FCommandLine::Get(), TEXT("MissionCarDeadEnd="), Switch);
+		return Switch != 0;
+	}();
+	const bool bToDriveOff = !bDeadEndsToo && Tag != FName(TEXT("GTPStreetParked"));
+	int32 OnDeadEnd = 0;
 	for (int32 Pass = 0; Pass < Passes; ++Pass)
 	{
 		const bool bUnseenOnly = Pass % 2 == 0;
@@ -3046,6 +3061,11 @@ AGTPVehicle* AGTPTrafficNetwork::SpawnParkedVehicle(FName Tag, const FVector& Ne
 		int32 Tried = 0;
 		for (const GTPKerb::FSegmentRef& Ref : Segments)
 		{
+			if (bClearSpotsOnly && bToDriveOff && !Lanes[Ref.Lane].bNeverEnds)
+			{
+				OnDeadEnd += Pass == 0 ? 1 : 0;
+				continue;
+			}
 			if (++Tried > 64)
 			{
 				break;
@@ -3140,16 +3160,16 @@ AGTPVehicle* AGTPTrafficNetwork::SpawnParkedVehicle(FName Tag, const FVector& Ne
 			{
 				Car->Tags.AddUnique(Tag);
 			}
-			GTP_TRACE(LogGTPTraffic, TEXT("traffic: parked %s (%s) on lane %d at %s, %.0f m from the request, pivot %.0f cm above the ground (the mesh's lowest point at 40 cm), %d spot(s) on another lane left out, %d on street furniture, %d near a lane end or bend, %d with the body over a lane, %d beside the flight's line, %d where a car stands%s"),
+			GTP_TRACE(LogGTPTraffic, TEXT("traffic: parked %s (%s) on lane %d at %s, %.0f m from the request, pivot %.0f cm above the ground (the mesh's lowest point at 40 cm), %d spot(s) on another lane left out, %d on street furniture, %d near a lane end or bend, %d with the body over a lane, %d beside the flight's line, %d where a car stands, %d in a street that ends%s"),
 				*Car->GetName(), *Tag.ToString(), Ref.Lane, *Location.ToCompactString(), Ref.Distance / 100.f, Clearance, OnLane, OnFurniture,
-				NearEnd, BodyOnLane, OnFlightLine, OnCar, bClearSpotsOnly ? TEXT("") : TEXT(" (no clear spot: one in the way of traffic)"));
+				NearEnd, BodyOnLane, OnFlightLine, OnCar, OnDeadEnd, bClearSpotsOnly ? TEXT("") : TEXT(" (no clear spot: one in the way of traffic)"));
 			return Car;
 		}
 	}
 	if (!bQuietMiss)
 	{
-		GTP_TRACE(LogGTPTraffic, TEXT("traffic: no free spot for a parked car (%s) within %.0f m of %s (%d spot(s) on another lane left out, %d on street furniture, %d near a lane end or bend, %d with the body over a lane, %d beside the flight's line, %d where a car stands)"),
-			*Tag.ToString(), RadiusCm / 100.f, *Near.ToCompactString(), OnLane, OnFurniture, NearEnd, BodyOnLane, OnFlightLine, OnCar);
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic: no free spot for a parked car (%s) within %.0f m of %s (%d spot(s) on another lane left out, %d on street furniture, %d near a lane end or bend, %d with the body over a lane, %d beside the flight's line, %d where a car stands, %d in a street that ends)"),
+			*Tag.ToString(), RadiusCm / 100.f, *Near.ToCompactString(), OnLane, OnFurniture, NearEnd, BodyOnLane, OnFlightLine, OnCar, OnDeadEnd);
 	}
 	return nullptr;
 }

@@ -100,6 +100,13 @@ on foot or at the wheel. It then gives one up with the keys, and dies in the mid
 `mission test: <id> 3/3 done` and `mission test: over, 9/9 plays done, give up ok, death ok`.
 Criterion: three out of three, or the activity goes into `HeldBack`.
 
+**The car of a mission is not left in a dead end** (25/12). The third time trial was lost against walls: its car had been
+parked in the street that ends at the edge of the map west of place Bellecour, nose to the end, and the test's driver
+went back to that end for the whole 150 s. A mission's car now stands beside a lane from which some way goes on, as
+long as such a place is free within 120 m (`-MissionCarDeadEnd=1`: as before; the street's own parked cars are unchanged). The
+test's driver no longer follows a lane that ends there: he heads for the nearest one that goes on, and backs off turning
+round the same way. Log: `traffic: parked ... N in a street that ends`. Not compiled nor played when written.
+
 ## Scripted scenarios
 
 `-MissionStart=<id> [-MissionStartDelay=<s>]` starts a mission by itself once the game has run that long,

@@ -334,6 +334,8 @@ void UGTPMissionTest::DriveTo(AGTPVehicle& Car, const FVector& Goal)
 		Follower = FGTPLaneFollower();
 		Follower.bRouteToGoal = true;
 		Follower.bIgnoreLaneLimit = true;
+		// On the street that ends at the edge of the map west of place Bellecour he went to its end again and again.
+		Follower.bGoesOnOnly = true;
 	}
 	TActorIterator<AGTPTrafficNetwork> Network(GetWorld());
 	if (LastTime < BackUntil)
@@ -350,7 +352,7 @@ void UGTPMissionTest::DriveTo(AGTPVehicle& Car, const FVector& Goal)
 		{
 			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: on lane %d"), Follower.GetLane());
 		}
-		else if (Network->FindJoinPoint(At, 60000.f, 1500.f, Join))
+		else if (Network->FindJoinPoint(At, 60000.f, 1500.f, Join, true))
 		{
 			JoinYaw = static_cast<float>((Join - At).Rotation().Yaw);
 		}
@@ -373,6 +375,12 @@ void UGTPMissionTest::DriveTo(AGTPVehicle& Car, const FVector& Goal)
 			{
 				BackUntil = LastTime + 1.8;
 				BackSteer = HeldUps % 2 == 0 ? 1.f : -1.f;
+				const float ToTurn = static_cast<float>(FRotator::NormalizeAxis(JoinYaw - Yaw));
+				if (!Follower.IsActive() && FMath::Abs(ToTurn) > 45.f)
+				{
+					// On his way to a lane, turning round: backwards the nose goes on turning the same way.
+					BackSteer = ToTurn > 0.f ? 1.f : -1.f;
+				}
 			}
 			return;
 		}
