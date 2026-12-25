@@ -263,6 +263,8 @@ struct FImage
 	float Ms = 0.f;
 	/** Work of the game thread, waits left out (ms). */
 	float GameMs = 0.f;
+	/** Work of the graphics card (ms), a few images late; 0 when it did not tell. */
+	float CardMs = 0.f;
 	/** Bodies posed anew. */
 	float Poses = 0.f;
 	/** People who run, within 30 m of him. */
@@ -282,11 +284,13 @@ struct FCount
 	float SlowShare = 0.f;
 	float GameMedian = 0.f;
 	float Game99 = 0.f;
+	float CardMedian = 0.f;
+	float Card99 = 0.f;
 	float Runners = 0.f;
 };
 
-/** The value that this share (0 to 1) of them do not go over; 0 without any. */
-inline float Centile(std::vector<float> Values, double Share)
+/** The value that this share (0 to 1) of them do not go over; 0 without any. From the smallest to the largest. */
+inline float Centile(const std::vector<float>& Values, double Share)
 {
 	if (Values.empty())
 	{
@@ -294,7 +298,6 @@ inline float Centile(std::vector<float> Values, double Share)
 	}
 	const double Rank = std::ceil(Share * static_cast<double>(Values.size()) - 1e-9);
 	const std::size_t At = std::min(Values.size() - 1, static_cast<std::size_t>(std::max(1.0, Rank)) - 1);
-	std::nth_element(Values.begin(), Values.begin() + static_cast<std::ptrdiff_t>(At), Values.end());
 	return Values[At];
 }
 
@@ -302,13 +305,18 @@ inline float Centile(std::vector<float> Values, double Share)
 inline FCount Count(const std::vector<FImage>& Images, std::size_t First = 0, std::size_t Many = static_cast<std::size_t>(-1))
 {
 	FCount Out;
-	std::vector<float> Took, Game;
+	std::vector<float> Took, Game, Card;
 	double Sum = 0.0, Poses = 0.0, Runners = 0.0;
 	for (std::size_t Index = First; Index < Images.size() && Index - First < Many; ++Index)
 	{
 		const FImage& I = Images[Index];
 		Took.push_back(I.Ms);
 		Game.push_back(I.GameMs);
+		// Its clock tells nothing now and then, or something absurd.
+		if (I.CardMs > 0.f && I.CardMs < 1000.f)
+		{
+			Card.push_back(I.CardMs);
+		}
 		Sum += static_cast<double>(I.Ms);
 		Poses += static_cast<double>(I.Poses);
 		Runners += static_cast<double>(I.Runners);
@@ -325,10 +333,15 @@ inline FCount Count(const std::vector<FImage>& Images, std::size_t First = 0, st
 	Out.Poses = static_cast<float>(Poses / Of);
 	Out.Runners = static_cast<float>(Runners / Of);
 	Out.SlowShare = static_cast<float>(100.0 * static_cast<double>(Out.Slow) / Of);
+	std::sort(Took.begin(), Took.end());
+	std::sort(Game.begin(), Game.end());
+	std::sort(Card.begin(), Card.end());
 	Out.Median = Centile(Took, 0.5);
 	Out.Worst99 = Centile(Took, 0.99);
 	Out.GameMedian = Centile(Game, 0.5);
 	Out.Game99 = Centile(Game, 0.99);
+	Out.CardMedian = Centile(Card, 0.5);
+	Out.Card99 = Centile(Card, 0.99);
 	return Out;
 }
 } // namespace GTPFleeScene

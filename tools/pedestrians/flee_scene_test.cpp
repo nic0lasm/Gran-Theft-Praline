@@ -159,6 +159,7 @@ static void TestCount()
 		GTPFleeScene::FImage I;
 		I.Ms = Each % 100 == 99 ? 40.f : Each % 10 == 0 ? 20.f : 16.f;
 		I.GameMs = 0.5f * I.Ms;
+		I.CardMs = Each == 3 ? 89000.f : Each == 4 ? 0.f : 0.75f * I.Ms;
 		I.Poses = Each < 100 ? 10.f : 14.f;
 		I.Runners = 25;
 		Images.push_back(I);
@@ -166,6 +167,7 @@ static void TestCount()
 	const GTPFleeScene::FCount All = GTPFleeScene::Count(Images);
 	Check(All.Images == 200 && std::fabs(All.Seconds - 3.328f) < 1e-3f, "images counted, and how long they took (s)", static_cast<double>(All.Seconds));
 	Check(All.Median == 16.f && All.GameMedian == 8.f, "the median (ms)", static_cast<double>(All.Median));
+	Check(All.CardMedian == 12.f && All.Card99 == 30.f, "the graphics card, without what its clock gets wrong (ms)", static_cast<double>(All.Card99));
 	Check(All.Worst99 == 20.f, "the 99th centile: two images of two hundred are over it (ms)", static_cast<double>(All.Worst99));
 	Check(All.Slow == 22 && std::fabs(All.SlowShare - 11.f) < 1e-3f, "the share under 58 a second (%)", static_cast<double>(All.SlowShare));
 	Check(All.Poses == 12.f && All.MostPoses == 14.f && All.Runners == 25.f, "bodies posed an image", static_cast<double>(All.Poses));

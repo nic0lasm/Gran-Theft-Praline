@@ -27,8 +27,9 @@ public class GTPMass : ModuleRules
 		{
 			"Json",
 			"AssetRegistry",
-			// GGameThreadTime, for -FleeTest.
-			"RenderCore"
+			// GGameThreadTime and the time of the graphics card, for -FleeTest.
+			"RenderCore",
+			"RHI"
 		});
 		if (Target.bBuildEditor)
 		{

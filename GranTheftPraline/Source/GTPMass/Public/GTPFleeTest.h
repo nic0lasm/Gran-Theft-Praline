@@ -74,6 +74,14 @@ private:
 	int32 Actors = 0;
 
 	std::vector<GTPFleeScene::FImage> Images;
+	/** What the people had the card do, read now and then in the images counted. */
+	double CardVertices = 0.0;
+	double CardDraws = 0.0;
+	double CardShadowTriangles = 0.0;
+	double CardShadowDraws = 0.0;
+	double CardGrooms = 0.0;
+	double CardLevels[4] = {0.0, 0.0, 0.0, 0.0};
+	int32 CardReadings = 0;
 	TArray<int32> FlightStarts;
 	/** How far he ran in each flight (cm). */
 	TArray<float> Ran;

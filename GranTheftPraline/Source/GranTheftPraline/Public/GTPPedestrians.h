@@ -6,6 +6,9 @@
 #include "GTPFlinch.h"
 #include "GTPWalkLogic.h"
 #include "Subsystems/WorldSubsystem.h"
+
+#include <vector>
+
 #include "GTPPedestrians.generated.h"
 
 class AGTPVehicle;
@@ -120,6 +123,44 @@ public:
 	 * the groom shows.
 	 */
 	bool SetHairNear(bool bNear);
+	bool IsHairNear() const { return bHairNear; }
+
+	/**
+	 * The levels he is drawn at, no finer than these (GTPPersonCost.h): Least for the body and what he wears, Face for his
+	 * face, which has no level of its own. SetDetail may ask for a coarser one.
+	 */
+	void SetLevels(int32 Least, int32 Face);
+	/**
+	 * When he casts a shadow (SetDetail): do his clothes too, or his body, his face and what hangs wider than his legs
+	 * only? The body is whole under the clothes: its shadow is a centimetre or two thinner than theirs.
+	 */
+	void SetClothesShadow(bool bAll);
+	bool HasClothesShadow() const { return bClothesShadow; }
+	int32 GetLeastLevel() const { return LeastLevel; }
+	int32 GetFaceLevel() const { return FaceLevel; }
+	/** The face near the camera: seen from 3 m or more it is the same as the finest one. */
+	static constexpr int32 FaceNearLevel = 3;
+	/** Triangles of what he wears (of his body when he wears nothing) and of his face, level after level; empty before Dress. */
+	const std::vector<int>& GetWornTriangles() const { return WornTriangles; }
+	const std::vector<int>& GetFaceTriangles() const { return FaceTriangles; }
+
+	/** What this person has the graphics card do at the levels drawn now: vertices posed, triangles, sections (a draw each). */
+	struct FDrawnCost
+	{
+		int32 Vertices = 0;
+		int32 Triangles = 0;
+		int32 Draws = 0;
+		/** Drawn again in the shadow maps. */
+		int32 ShadowTriangles = 0;
+		int32 ShadowDraws = 0;
+		int32 BodyLevel = 0;
+		int32 FaceLevel = 0;
+		bool bGroom = false;
+	};
+	/** False when nothing of the person has been drawn for a moment. */
+	bool GetDrawnCost(FDrawnCost& Out) const;
+	/** The levels of a mesh for the log: vertices, triangles, sections and the size on screen each one starts from. */
+	static FString SayLevels(const USkeletalMesh& Mesh);
 
 	bool IsRagdoll() const { return bRagdoll; }
 
@@ -188,6 +229,14 @@ private:
 	TObjectPtr<UMeshComponent> GroomComponent;
 
 	bool bHairNear = false;
+
+	bool bClothesShadow = true;
+	/** To each part of him, what bShadow and bClothesShadow give it. */
+	void GiveShadows();
+	int32 LeastLevel = 0;
+	int32 FaceLevel = FaceNearLevel;
+	std::vector<int> WornTriangles;
+	std::vector<int> FaceTriangles;
 
 	/** The phone, then the bag and its two handles; made the first time they are needed. */
 	UPROPERTY(Transient)

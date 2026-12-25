@@ -19,6 +19,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "ReferenceSkeleton.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
@@ -103,6 +105,25 @@ void AGTPPedestrian::ApplyLook(float HeightScale, const FLinearColor& Clothes, c
 	}
 }
 
+namespace
+{
+	/** What one level of a mesh is made of, told by its sections: they are there even when the level is not loaded. */
+	void GTPAddLevel(const USkeletalMesh* Mesh, int32 Level, int32& Vertices, int32& Triangles, int32& Sections)
+	{
+		const FSkeletalMeshRenderData* Drawn = Mesh ? Mesh->GetResourceForRendering() : nullptr;
+		if (!Drawn || Drawn->LODRenderData.Num() == 0)
+		{
+			return;
+		}
+		for (const FSkelMeshRenderSection& Section : Drawn->LODRenderData[FMath::Clamp(Level, 0, Drawn->LODRenderData.Num() - 1)].RenderSections)
+		{
+			Vertices += static_cast<int32>(Section.NumVertices);
+			Triangles += static_cast<int32>(Section.NumTriangles);
+			++Sections;
+		}
+	}
+}
+
 void AGTPPedestrian::Dress(USkeletalMesh* BodyMesh, const TArray<USkeletalMesh*>& Clothes, USkeletalMesh* Face, TSubclassOf<UAnimInstance> FaceAnim)
 {
 	if (BodyMesh)
@@ -169,7 +190,7 @@ void AGTPPedestrian::Dress(USkeletalMesh* BodyMesh, const TArray<USkeletalMesh*>
 	if (USkeletalMeshComponent* FacePart = AddPart(Face, TEXT("Face"), !FaceAnim))
 	{
 		// The face has 15 material slots on its finest level: seen from 3 m or more, a coarse level is the same face.
-		FacePart->SetForcedLOD(4);
+		FacePart->SetForcedLOD(FaceNearLevel + 1);
 		if (FaceAnim)
 		{
 			FacePart->SetAnimationMode(EAnimationMode::AnimationBlueprint);
@@ -183,6 +204,50 @@ void AGTPPedestrian::Dress(USkeletalMesh* BodyMesh, const TArray<USkeletalMesh*>
 			FacePart->SetComponentTickEnabled(false);
 		}
 		FaceComponent = FacePart;
+	}
+	SetLevels(0, FaceNearLevel);
+	// New clothes cast theirs like any part just made: told again what they should.
+	GiveShadows();
+	const auto Count = [](const USkeletalMesh* Mesh, int32 Level)
+	{
+		int32 Vertices = 0, Triangles = 0, Sections = 0;
+		GTPAddLevel(Mesh, Level, Vertices, Triangles, Sections);
+		return Triangles;
+	};
+	const USkeletalMesh* Under = Body->GetSkeletalMeshAsset();
+	WornTriangles.assign(static_cast<std::size_t>(Under ? Under->GetLODNum() : 0), 0);
+	for (std::size_t Level = 0; Level < WornTriangles.size(); ++Level)
+	{
+		for (const USkeletalMesh* Garment : Clothes)
+		{
+			WornTriangles[Level] += Garment ? Count(Garment, static_cast<int32>(Level)) : 0;
+		}
+		// The clothes are what is seen; without any, the body.
+		WornTriangles[Level] = WornTriangles[Level] > 0 ? WornTriangles[Level] : Count(Under, static_cast<int32>(Level));
+	}
+	FaceTriangles.assign(static_cast<std::size_t>(Face ? Face->GetLODNum() : 0), 0);
+	for (std::size_t Level = 0; Level < FaceTriangles.size(); ++Level)
+	{
+		FaceTriangles[Level] = Count(Face, static_cast<int32>(Level));
+	}
+}
+
+void AGTPPedestrian::SetLevels(int32 Least, int32 Face)
+{
+	if (Least != LeastLevel)
+	{
+		LeastLevel = Least;
+		// The engine still picks by the size on screen, from this one on; the garments follow the body.
+		Body->OverrideMinLOD(Least);
+	}
+	if (Face != FaceLevel)
+	{
+		FaceLevel = Face;
+		if (FaceComponent)
+		{
+			// 1-based, 0 = automatic. The body, whose pose it follows, passes the change on at its next one.
+			FaceComponent->SetForcedLOD(Face + 1);
+		}
 	}
 }
 
@@ -341,6 +406,15 @@ UMeshComponent* AGTPPedestrian::SetGroom(UObject* Groom, UObject* Binding, bool 
 	Part->SetCanEverAffectNavigation(false);
 	Part->bReceivesDecals = false;
 	Part->SetCastShadow(false);
+	// Bodies are not among what rays meet (r.RayTracing.Geometry.SkeletalMeshes=0): their hair alone floated there, and
+	// was built anew at every image. -CrowdHairRays=1: as before.
+	static const bool bRays = []()
+	{
+		int32 Asked = 0;
+		FParse::Value(FCommandLine::Get(), TEXT("CrowdHairRays="), Asked);
+		return Asked != 0;
+	}();
+	Part->bVisibleInRayTracing = bRays;
 	// City Sample's grooms follow the skin of the face on their four finest levels only ("Skinning"); on the others
 	// ("Rigid", from about ten metres) the engine draws the hair where the component is. Hung from the face itself, as
 	// it was, the hair stayed where the head is in the reference pose, behind the head of somebody who leans forward.
@@ -650,6 +724,75 @@ void AGTPPedestrian::PlayLoop(UAnimSequenceBase* Animation, float PlayRate, UAni
 	}
 }
 
+bool AGTPPedestrian::GetDrawnCost(FDrawnCost& Out) const
+{
+	Out = FDrawnCost();
+	if (!bShown || !Body->WasRecentlyRendered(0.2f))
+	{
+		return false;
+	}
+	const auto Add = [&Out](const USkeletalMeshComponent* Part)
+	{
+		int32 Vertices = 0, Triangles = 0, Sections = 0;
+		GTPAddLevel(Part->GetSkeletalMeshAsset(), Part->GetPredictedLODLevel(), Vertices, Triangles, Sections);
+		Out.Vertices += Vertices;
+		Out.Triangles += Triangles;
+		Out.Draws += Sections;
+		Out.ShadowTriangles += Part->CastShadow ? Triangles : 0;
+		Out.ShadowDraws += Part->CastShadow ? Sections : 0;
+	};
+	Add(Body);
+	for (const USkeletalMeshComponent* Part : Parts)
+	{
+		if (Part && Part->IsVisible())
+		{
+			Add(Part);
+		}
+	}
+	Out.BodyLevel = Body->GetPredictedLODLevel();
+	Out.FaceLevel = FaceComponent ? FaceComponent->GetPredictedLODLevel() : 0;
+	Out.bGroom = bHairNear;
+	return true;
+}
+
+FString AGTPPedestrian::SayLevels(const USkeletalMesh& Mesh)
+{
+	FString Said;
+	for (int32 Level = 0; Level < Mesh.GetLODNum(); ++Level)
+	{
+		int32 Vertices = 0, Triangles = 0, Sections = 0;
+		GTPAddLevel(&Mesh, Level, Vertices, Triangles, Sections);
+		const FSkeletalMeshLODInfo* Info = Mesh.GetLODInfo(Level);
+		Said += FString::Printf(TEXT("%slevel %d from %.2f of the screen: %d vertices, %d triangles, %d sections"), Level > 0 ? TEXT("; ") : TEXT(""), Level,
+			Info ? Info->ScreenSize.Default : 0.f, Vertices, Triangles, Sections);
+	}
+	return Said;
+}
+
+void AGTPPedestrian::SetClothesShadow(bool bAll)
+{
+	if (bAll != bClothesShadow)
+	{
+		bClothesShadow = bAll;
+		GiveShadows();
+	}
+}
+
+void AGTPPedestrian::GiveShadows()
+{
+	Body->SetCastShadow(bShadow);
+	for (USkeletalMeshComponent* Part : Parts)
+	{
+		if (!Part)
+		{
+			continue;
+		}
+		const USkeletalMesh* Mesh = Part->GetSkeletalMeshAsset();
+		const bool bWide = Part == FaceComponent || (Mesh && Mesh->GetName().Contains(TEXT("skirt")));
+		Part->SetCastShadow(bShadow && (bClothesShadow || bWide));
+	}
+}
+
 void AGTPPedestrian::SetDetail(bool bVisible, bool bCastShadow, int32 ForcedLOD)
 {
 	if (!bVisible)
@@ -666,14 +809,7 @@ void AGTPPedestrian::SetDetail(bool bVisible, bool bCastShadow, int32 ForcedLOD)
 	if (bCastShadow != bShadow)
 	{
 		bShadow = bCastShadow;
-		Body->SetCastShadow(bCastShadow);
-		for (USkeletalMeshComponent* Part : Parts)
-		{
-			if (Part)
-			{
-				Part->SetCastShadow(bCastShadow);
-			}
-		}
+		GiveShadows();
 	}
 	if (ForcedLOD != LOD)
 	{
