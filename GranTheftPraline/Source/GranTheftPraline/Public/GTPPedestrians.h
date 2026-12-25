@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "GTPArms.h"
+#include "GTPFlinch.h"
 #include "GTPWalkLogic.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "GTPPedestrians.generated.h"
@@ -66,6 +67,9 @@ public:
 	 * his feet stay. bHurry: he gets up at once, something happens. No effect without BlendsLoops.
 	 */
 	void SetSeat(bool bSits, float Back, float Height, bool bHurry, float Own = -1.f);
+
+	/** His body gives way to a blow that pushes him Towards (in the world) and comes back (GTPFlinch.h). No effect without BlendsLoops. */
+	void Flinch(const FVector& Towards, const GTPFlinch::FPush& How);
 
 	/** Cost switches (ADR-0005): no contact shadow, decals, occlusion, GI or per-bone blur, fixed bounds. */
 	void MakeCheap();

@@ -493,6 +493,13 @@ dodge count (`UGTPCombatMeleeComponent::Strike`). He stops 8 to 14 s later, when
 after the fifth blow he takes. A heavy blow still puts him on the ground. Hit on a crossing everybody runs. Log lines: "is hit by
 the player", "hits back from".
 
+**A blow is seen on the body** (`GTPFlinch.h`, `-CrowdFlinch=0`: nothing to see, as before): the recorded reactions have no effect on
+these bodies, so somebody hit in the face went on as if nothing had happened until he fell. The back now gives way in the direction of
+the blow, the shoulders turn to the side it came from, the head goes further and a little later, and all of it swings back in half a
+second, on top of whatever he does (sitting, on the phone). A light blow bends him by 11 degrees, a heavy one that leaves him standing
+19, a bullet 13; a bump turns his shoulders, by 9 degrees or, when the hero runs, 17. The feet do not move. Test: `flinch_test.cpp`; log:
+"crowd: bodies that give way". Not seen in the game when written.
+
 **Who runs away runs away** (`GTPWalk::FleeHow`, `-CrowdFleeWise=0` as before): on the film some ran up to the hero and right past him.
 The way was chosen once, by the first step of the walkway, and whoever caught the panic ran from the person who had it, towards the
 hero when he stood beyond. They now look 18 m ahead along the streets, both ways, take the way that keeps them furthest from him, look

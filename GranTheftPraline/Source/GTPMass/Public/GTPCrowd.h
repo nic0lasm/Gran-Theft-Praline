@@ -567,7 +567,10 @@ private:
 	void TellNatures() const;
 	/** Who is hit by the player's fists does something about it, and the bold hits back (-CrowdHitBack=0: he walks on). */
 	bool bHitBack = true;
-	void OnBlow(AActor* Instigator, AActor* Victim, bool bMelee, float HealthAfter);
+	/** Bodies give way to a blow, a bullet or a bump (GTPFlinch.h, -CrowdFlinch=0: nothing to see). */
+	bool bFlinch = true;
+	int32 Flinches = 0;
+	void OnBlow(AActor* Instigator, AActor* Victim, float Damage, bool bMelee, float HealthAfter);
 	/** The fist of this one is out: does it meet the player? */
 	void HitPlayer(int32 Index, const FGTPCrowdWalkerFragment& W);
 	TWeakObjectPtr<UGTPCombatSubsystem> BlowsOf;

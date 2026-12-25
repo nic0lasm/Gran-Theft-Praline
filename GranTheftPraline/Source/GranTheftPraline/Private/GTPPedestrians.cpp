@@ -511,6 +511,16 @@ void AGTPPedestrian::SetSeat(bool bSits, float Back, float Height, bool bHurry, 
 	}
 }
 
+void AGTPPedestrian::Flinch(const FVector& Towards, const GTPFlinch::FPush& How)
+{
+	UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance());
+	const FVector To = Body->GetComponentQuat().UnrotateVector(Towards.GetSafeNormal2D());
+	if (Person && !bRagdoll && !To.IsNearlyZero())
+	{
+		Person->Flinch(To, Body->GetRelativeRotation().UnrotateVector(FVector::ForwardVector), FMath::RandBool() ? 1.f : -1.f, How);
+	}
+}
+
 void AGTPPedestrian::SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpeaks, bool bBag, bool bSits, float Blow)
 {
 	UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance());

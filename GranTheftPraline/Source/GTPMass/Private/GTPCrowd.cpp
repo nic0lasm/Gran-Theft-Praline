@@ -183,6 +183,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 FleeWise = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdFleeWise="), FleeWise);
 	Settings.bFleeWise = FleeWise != 0;
+	int32 Flinching = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdFlinch="), Flinching);
+	bFlinch = Flinching != 0 && AGTPPedestrian::BlendsLoops();
 	int32 HitBack = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdHitBack="), HitBack);
 	bHitBack = bNature && bLife && HitBack != 0;
@@ -2273,14 +2276,14 @@ void UGTPCrowdSubsystem::StepNatures(float DeltaTime)
 			Crimes->OnCrime.AddUObject(this, &UGTPCrowdSubsystem::OnCrime);
 		}
 	}
-	if (bHitBack && !BlowsOf.IsValid())
+	if ((bHitBack || bFlinch) && !BlowsOf.IsValid())
 	{
 		BlowsOf = UGTPCombatSubsystem::Get(this);
 		if (UGTPCombatSubsystem* Combat = BlowsOf.Get())
 		{
-			Combat->OnDamageDealt.AddWeakLambda(this, [this](AActor* Instigator, AActor* Victim, float, GTPDamage::EZone, bool bMelee, float HealthAfter)
+			Combat->OnDamageDealt.AddWeakLambda(this, [this](AActor* Instigator, AActor* Victim, float Damage, GTPDamage::EZone, bool bMelee, float HealthAfter)
 			{
-				OnBlow(Instigator, Victim, bMelee, HealthAfter);
+				OnBlow(Instigator, Victim, Damage, bMelee, HealthAfter);
 			});
 		}
 	}
@@ -2351,12 +2354,17 @@ void UGTPCrowdSubsystem::StepNatures(float DeltaTime)
 	}
 }
 
-void UGTPCrowdSubsystem::OnBlow(AActor* Instigator, AActor* Victim, bool bMelee, float HealthAfter)
+void UGTPCrowdSubsystem::OnBlow(AActor* Instigator, AActor* Victim, float Damage, bool bMelee, float HealthAfter)
 {
 	// Who falls is his body's business (UpdateNear), and a shot is heard by everybody (OnLoud).
 	const int32 Slot = Victim ? NearActors.IndexOfByKey(Victim) : INDEX_NONE;
 	FGTPCrowdWalkerFragment* W = Slot != INDEX_NONE && NearEntity[Slot] != INDEX_NONE ? WalkerOf(NearEntity[Slot]) : nullptr;
-	if (!W || !bMelee || HealthAfter <= 0.f || !Instigator || Instigator != UGameplayStatics::GetPlayerPawn(GetWorld(), 0) || NearActors[Slot]->IsRagdoll())
+	if (W && bFlinch && HealthAfter > 0.f && Instigator && !NearActors[Slot]->IsRagdoll())
+	{
+		NearActors[Slot]->Flinch(Victim->GetActorLocation() - Instigator->GetActorLocation(), !bMelee ? GTPFlinch::Bullet() : (Damage > 14.f ? GTPFlinch::HeavyBlow() : GTPFlinch::LightBlow()));
+		++Flinches;
+	}
+	if (!W || !bHitBack || !bMelee || HealthAfter <= 0.f || !Instigator || Instigator != UGameplayStatics::GetPlayerPawn(GetWorld(), 0) || NearActors[Slot]->IsRagdoll())
 	{
 		return;
 	}
@@ -2454,6 +2462,11 @@ void UGTPCrowdSubsystem::LookForBump(int32 Slot, FGTPCrowdWalkerFragment& W, con
 	}
 	bTouched = true;
 	const GTPNature::EEvent Event = Closing > 330.f ? GTPNature::EEvent::HardBump : GTPNature::EEvent::Bump;
+	if (bFlinch && NearActors[Slot])
+	{
+		NearActors[Slot]->Flinch(To, GTPFlinch::Bump(Event == GTPNature::EEvent::HardBump));
+		++Flinches;
+	}
 	++Happened[static_cast<int32>(Event)];
 	TellOne(W, Event, GTPWalk::FPoint{static_cast<float>(PlayerLocation.X), static_cast<float>(PlayerLocation.Y)}, Away);
 }
@@ -2515,6 +2528,7 @@ void UGTPCrowdSubsystem::TellNatures() const
 		DoneAboutIt[1], DoneAboutIt[2], DoneAboutIt[3], DoneAboutIt[4], DoneAboutIt[5], DoneAboutIt[6], DoneAboutIt[8], DoneAboutIt[9], BlowsBack, BlowsBackHit, WentOn, Now[3], Now[4], Now[5], Now[6], Now[7], Now[8], Now[9]);
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: running away: %s; %d ran up to within 2.5 m of the player since the start"),
 		Settings.bFleeWise ? TEXT("they look where the street leads") : TEXT("as before (-CrowdFleeWise=0)"), RunawaysAtPlayer);
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: bodies that give way to a blow or a bump: %s, %d times since the start"), bFlinch ? TEXT("on") : TEXT("off (-CrowdFlinch=0)"), Flinches);
 }
 
 void UGTPCrowdSubsystem::OnLoud(const FVector& Where, float Radius, AActor* Cause)

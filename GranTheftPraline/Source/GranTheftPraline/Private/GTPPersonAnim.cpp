@@ -31,11 +31,20 @@ protected:
 		Shown.Reset();
 		HeadYaw = 0.f;
 		SeatPart = 0.f;
+		bFlinches = false;
 		bGestures = false;
 		if (UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Instance))
 		{
 			Person->Loops.Advance(DeltaSeconds);
 			HeadYaw = Person->HeadYaw;
+			Person->Blows.Advance(DeltaSeconds);
+			bFlinches = Person->Blows.IsOn();
+			if (bFlinches)
+			{
+				Person->Blows.GetBack(BlowBack[0], BlowBack[1]);
+				Person->Blows.GetHead(BlowHead[0], BlowHead[1]);
+				BlowTurn = Person->Blows.GetTurn();
+			}
 			Person->Sitting.Advance(DeltaSeconds);
 			SeatPart = Person->Sitting.GetPart();
 			SeatBack = Person->Sitting.GetBack();
@@ -109,6 +118,19 @@ protected:
 				Turn(Output, Neck, Level * Up);
 				Turn(Output, Head, Level * Up);
 			}
+			if (bFlinches)
+			{
+				// Before the arms: a hand at the ear or on a bag goes along.
+				static const FName Backs[2] = {FName(TEXT("spine_02")), FName(TEXT("spine_04"))};
+				const FQuat Round(FVector::UpVector, FMath::DegreesToRadians(0.5f * BlowTurn));
+				for (const FName& Bone : Backs)
+				{
+					Turn(Output, Bone, Round * LeanTo(BlowBack, 0.5f));
+				}
+				// He keeps looking where he looked: the head does not turn with the shoulders.
+				Turn(Output, Neck, FQuat(FVector::UpVector, FMath::DegreesToRadians(-0.4f * BlowTurn)) * LeanTo(BlowHead, 0.4f));
+				Turn(Output, Head, FQuat(FVector::UpVector, FMath::DegreesToRadians(-0.4f * BlowTurn)) * LeanTo(BlowHead, 0.6f));
+			}
 			if (FMath::Abs(HeadYaw) > 0.5f)
 			{
 				Turn(Output, Neck, FQuat(FVector::UpVector, FMath::DegreesToRadians(HeadYaw * 0.35f)));
@@ -134,6 +156,14 @@ protected:
 	}
 
 private:
+	/** Leans over towards X and Y by so many degrees, for Part of it. */
+	static FQuat LeanTo(const float (&Degrees)[2], float Part)
+	{
+		const FVector To(Degrees[0], Degrees[1], 0.0);
+		const double Far = To.Size();
+		return Far > 0.01 ? FQuat(FVector::CrossProduct(FVector::UpVector, To / Far), FMath::DegreesToRadians(Far * Part)) : FQuat::Identity;
+	}
+
 	static FCompactPoseBoneIndex Find(const FPoseContext& Output, const FName& Bone)
 	{
 		const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
@@ -452,6 +482,10 @@ private:
 	}
 
 	float HeadYaw = 0.f;
+	bool bFlinches = false;
+	float BlowBack[2] = {0.f, 0.f};
+	float BlowHead[2] = {0.f, 0.f};
+	float BlowTurn = 0.f;
 	float SeatPart = 0.f;
 	float SeatBack = 0.f;
 	float SeatHeight = 0.f;
@@ -497,6 +531,7 @@ void UGTPPersonAnim::Forget()
 	Loops.Clear();
 	Gestures.Forget();
 	Sitting.Forget();
+	Blows.Forget();
 	HeadYaw = 0.f;
 	Asked = nullptr;
 }

@@ -533,6 +533,13 @@ tourne vers le joueur, vient à 1 m de lui sans quitter son trottoir, et frappe 
 quand le joueur est à 6 m, en voiture ou à terre, et fuit au cinquième coup reçu. Un coup lourd le met toujours au sol. Frappé sur
 un passage piéton, tout le monde fuit. Lignes de journal : « is hit by the player », « hits back from ».
 
+**Un coup se voit sur le corps** (`GTPFlinch.h`, `-CrowdFlinch=0` : rien à voir, comme avant) : les réactions enregistrées n'ont pas
+d'effet sur ces corps, donc quelqu'un frappé au visage continuait comme si de rien n'était jusqu'à sa chute. Le dos plie maintenant dans
+le sens du coup, les épaules tournent du côté d'où il vient, la tête part plus loin et un peu plus tard, et le tout revient en une
+demi-seconde, par-dessus ce qu'il fait (assis, au téléphone). Un coup léger le plie de 11 degrés, un coup lourd qui le laisse debout de
+19, une balle de 13 ; une bousculade lui tourne les épaules, de 9 degrés ou, si le héros court, de 17. Les pieds ne bougent pas. Test :
+`flinch_test.cpp` ; journal : « crowd: bodies that give way ». Pas vu en jeu à l'écriture.
+
 **Qui fuit s'éloigne** (`GTPWalk::FleeHow`, `-CrowdFleeWise=0` comme avant) : sur le film, certains couraient vers le héros et passaient
 juste à côté de lui. Le sens était choisi une seule fois, sur le premier pas du trottoir, et qui attrapait la panique fuyait la personne
 qui l'avait, donc vers le héros quand il était derrière elle. Ils regardent maintenant 18 m plus loin le long des rues, des deux côtés,
