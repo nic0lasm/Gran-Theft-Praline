@@ -50,6 +50,9 @@ struct FGTPWantedSettings
 	/** The same kind of crime does not count twice within this time (a car dragging a person). */
 	float CrimeCooldown = 2.0f;
 
+	/** Under one star, what he did is forgotten when nothing more comes for this long (s); 0: never. */
+	float ForgetSeconds = 60.f;
+
 	float SearchBaseSeconds = 14.f;
 	float SearchPerStarSeconds = 4.f;
 
@@ -128,6 +131,11 @@ public:
 			return false;
 		}
 		LastCrimeTime[Index] = Time;
+		if (GetStars() == 0 && Settings.ForgetSeconds > 0.f && Time - LastAnyTime > Settings.ForgetSeconds)
+		{
+			Heat = 0.f;
+		}
+		LastAnyTime = Time;
 		float Add = 0.f;
 		switch (Kind)
 		{
@@ -235,6 +243,7 @@ public:
 
 	const FGTPWantedSettings& GetSettings() const { return Settings; }
 	void SetMustGiveUp(bool bMust) { Settings.bMustGiveUp = bMust; }
+	void SetForgetSeconds(float Seconds) { Settings.ForgetSeconds = Seconds; }
 
 private:
 	void RestartSearch()
@@ -248,6 +257,7 @@ private:
 	float SearchLeft = 0.f;
 	float SearchTotal = 0.f;
 	float ArrestTime = 0.f;
+	float LastAnyTime = -1000.f;
 	float LastCrimeTime[GTPCrimeKindCount] = {-1000.f, -1000.f, -1000.f, -1000.f, -1000.f, -1000.f, -1000.f, -1000.f, -1000.f};
 };
 

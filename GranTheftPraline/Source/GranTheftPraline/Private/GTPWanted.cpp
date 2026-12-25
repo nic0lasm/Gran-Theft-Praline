@@ -364,6 +364,12 @@ void UGTPWantedComponent::BeginPlay()
 	int32 ArrestStill = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("ArrestStill="), ArrestStill);
 	State.SetMustGiveUp(ArrestStill != 0);
+	int32 CrashFault = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrashFault="), CrashFault);
+	if (CrashFault == 0)
+	{
+		State.SetForgetSeconds(0.f); // with the old rule of the touches (GTPCarCrash.h)
+	}
 	GTP_TRACE(LogGTPWanted, TEXT("wanted: on foot the police arrest %s"), ArrestStill != 0 ? TEXT("a player who stands still without a fight, or lies there") : TEXT("a player within 7 m whatever he does"));
 	BindCombat();
 }

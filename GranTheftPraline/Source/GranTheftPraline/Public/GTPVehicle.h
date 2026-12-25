@@ -894,6 +894,13 @@ private:
 	int32 PaintMode = 0;
 	float PaintLookUp = 0.f;
 	float LastImpactTime = -1000.f;
+	/** Its velocity at the start of the frame, before the physics of the frame: what it had before a touch (GTPCarCrash.h). */
+	FVector VelocityBefore = FVector::ZeroVector;
+	float VelocityBeforeTime = -1000.f;
+	/** The last touch said not to be a crime, for the log. */
+	float SmallTouchTime = -1000.f;
+	/** What the player's car touched counts as a crime; tells the wanted level when it does. */
+	void JudgeTouch(const AActor& Other, const FVector& At, const FVector& Normal);
 	float IgnoredLogTime = -1000.f;
 	int32 IgnoredSinceLog = 0;
 	float IgnoredMaxDeltaV = 0.f;

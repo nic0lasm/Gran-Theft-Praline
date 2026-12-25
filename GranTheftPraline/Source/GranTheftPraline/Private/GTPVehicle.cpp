@@ -5,6 +5,7 @@
 
 #include "GTPCabin.h"
 #include "GTPCameraModeComponent.h"
+#include "GTPCarCrash.h"
 #include "GTPCarjackVictim.h"
 #include "GTPDriverLook.h"
 #include "GTPLog.h"
@@ -2037,6 +2038,8 @@ void AGTPVehicle::SetInteriorEyes(const FVector& Eyes)
 void AGTPVehicle::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	VelocityBefore = GetVelocity();
+	VelocityBeforeTime = GetWorld() ? static_cast<float>(GetWorld()->GetTimeSeconds()) : 0.f;
 	if (const UWorld* World = GetWorld(); World && World->GetTimeSeconds() >= NextBodyCheckTime)
 	{
 		NextBodyCheckTime = World->GetTimeSeconds() + 1.f;
@@ -3253,6 +3256,67 @@ void AGTPVehicle::NoteIgnoredImpact(const AActor* OtherActor, float DeltaV, cons
 	IgnoredMaxDeltaV = 0.f;
 }
 
+void AGTPVehicle::JudgeTouch(const AActor& Other, const FVector& At, const FVector& Normal)
+{
+	const bool bPerson = Other.IsA<ACharacter>();
+	const bool bPolice = Other.ActorHasTag(GTPPolice::PoliceTag);
+	const EGTPCrimeKind Kind = bPerson ? EGTPCrimeKind::HitPedestrian : (bPolice ? EGTPCrimeKind::HitPolice : EGTPCrimeKind::HitVehicle);
+	// -CrashFault=0: any touch above 12 km/h, as until 25 December.
+	static const bool bFault = []
+	{
+		int32 Switch = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("CrashFault="), Switch);
+		return Switch != 0;
+	}();
+	if (!bFault)
+	{
+		if (FMath::Abs(GetSpeedKmh()) > 12.f)
+		{
+			ReportPlayerCrime(this, Kind, bPerson);
+		}
+		return;
+	}
+	const float Now = GetWorld() ? static_cast<float>(GetWorld()->GetTimeSeconds()) : 0.f;
+	// After the touch the speeds are those it left: the ones of the start of the frame are asked, unless they are old.
+	const AGTPVehicle* Car = Cast<AGTPVehicle>(&Other);
+	const FVector Mine = Now - VelocityBeforeTime < 0.25f ? VelocityBefore : GetVelocity();
+	const FVector Theirs = Car && Now - Car->VelocityBeforeTime < 0.25f ? Car->VelocityBefore : Other.GetVelocity();
+	// Across the touch, away from this car. A touch from above or below has no side: from middle to middle.
+	const FVector Outwards = At - GetActorLocation();
+	FVector Toward(Normal.X, Normal.Y, 0.0);
+	if (Toward.SizeSquared() < 0.1)
+	{
+		Toward = Other.GetActorLocation() - GetActorLocation();
+	}
+	else if (FVector::DotProduct(Toward, Outwards) < 0.0)
+	{
+		Toward = -Toward;
+	}
+	GTPCarCrash::FTouch Touch;
+	Touch.MineX = static_cast<float>(Mine.X) * 0.01f;
+	Touch.MineY = static_cast<float>(Mine.Y) * 0.01f;
+	Touch.OtherX = static_cast<float>(Theirs.X) * 0.01f;
+	Touch.OtherY = static_cast<float>(Theirs.Y) * 0.01f;
+	Touch.TowardX = static_cast<float>(Toward.X);
+	Touch.TowardY = static_cast<float>(Toward.Y);
+	const GTPCarCrash::FVerdict Verdict = GTPCarCrash::Judge(Touch, bPerson ? GTPCarCrash::EOther::Person : (bPolice ? GTPCarCrash::EOther::Police : GTPCarCrash::EOther::Car));
+	if (Verdict.bCrime)
+	{
+		// Said before the report: who, how hard. The wanted level says what comes of it.
+		if (Now - SmallTouchTime > 0.5f)
+		{
+			SmallTouchTime = Now;
+			GTP_TRACE(LogGTPVehicle, TEXT("crash: a crime, %s run into at %.0f km/h, %.0f of them his"), *Other.GetName(), Verdict.ClosingKmh, Verdict.MineKmh);
+		}
+		ReportPlayerCrime(this, Kind, bPerson);
+	}
+	else if (Verdict.ClosingKmh > 5.f && Now - SmallTouchTime > 0.5f)
+	{
+		SmallTouchTime = Now;
+		GTP_TRACE(LogGTPVehicle, TEXT("crash: no crime, %s touched at %.0f km/h, %.0f of them his"), *Other.GetName(), Verdict.ClosingKmh, Verdict.MineKmh);
+	}
+}
+
 void AGTPVehicle::OnBodyHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
 {
 	// Two bodies of the same car touching each other is no impact.
@@ -3290,16 +3354,10 @@ void AGTPVehicle::OnBodyHit(UPrimitiveComponent* HitComponent, AActor* OtherActo
 			Hit.ImpactNormal.X, Hit.ImpactNormal.Y, Hit.ImpactNormal.Z, NormalImpulse.Size(), GetActorUpVector().Z, GetSpeedKmh());
 	}
 	// Crimes by the player at the wheel: running into people, cars and police.
-	if (OtherActor && State == EGTPVehicleState::Driven && Cast<APlayerController>(GetController()) && FMath::Abs(GetSpeedKmh()) > 12.f)
+	if (OtherActor && State == EGTPVehicleState::Driven && Cast<APlayerController>(GetController())
+		&& (OtherActor->IsA<ACharacter>() || OtherActor->IsA<AGTPVehicle>()))
 	{
-		if (OtherActor->IsA<ACharacter>())
-		{
-			ReportPlayerCrime(this, EGTPCrimeKind::HitPedestrian, true);
-		}
-		else if (OtherActor->IsA<AGTPVehicle>())
-		{
-			ReportPlayerCrime(this, OtherActor->ActorHasTag(GTPPolice::PoliceTag) ? EGTPCrimeKind::HitPolice : EGTPCrimeKind::HitVehicle);
-		}
+		JudgeTouch(*OtherActor, Hit.ImpactPoint, Hit.ImpactNormal);
 	}
 	// Rammed or touched by the player: the traffic driver reacts (GTPTrafficReactLogic.h).
 	if (const AGTPVehicle* Rammer = Cast<AGTPVehicle>(OtherActor))
