@@ -5,7 +5,7 @@
 c'est le jeu Unreal qui continue. La version web est gelée. Les jalons
 deviennent des étapes courtes, chacune terminée par quelqu'un qui joue.
 Remplace la version 6 (24 novembre) ; les versions précédentes restent dans
-l'historique Git.*
+l'historique Git. État des étapes mis à jour le 25 décembre.*
 *Où en est chaque point : [roadmap-status.fr.md](roadmap-status.fr.md).
 Concept : [game-concept.fr.md](../design/gdd/game-concept.fr.md).
 Envie d'aider ? [CONTRIBUTING.fr.md](../CONTRIBUTING.fr.md).*
@@ -36,6 +36,7 @@ jeu de grand studio.
 | 24 au 28 novembre | Le circuit de fuite est choisi et tient à l'image (candidat 103, le dernier à avoir passé la porte). La police ne rejoint toujours pas le joueur de façon fiable. Le travail s'est arrêté au candidat 115, avec une dernière modification le 2 décembre (116, jamais testée en version packagée) |
 | 28 novembre au 22 décembre | Le travail passe à la version web en three.js : d'une rue à une grande partie du centre de Lyon, dix missions, beaucoup d'activités annexes |
 | 22 décembre | La version web est gelée après une dernière mise à jour des commandes. Le candidat 115 est **joué à la main pour la première fois** : une image convaincante et un jeu jouable, mais des saccades et du flou visibles |
+| 23 au 25 décembre | Les saccades venaient de la mémoire vidéo, pleine. Rejoué le 24 décembre : **fluide et net**. La marche, la conduite, la police, la circulation, les passants et les façades autour de Bellecour sont repris ; de tout cela, seuls les passants ont été jugés par un joueur : mieux, pas encore au niveau |
 
 Deux leçons guident cette version :
 
@@ -52,7 +53,7 @@ Deux leçons guident cette version :
 | | Jeu Unreal | Version web (three.js) |
 | ---- | ---- | ---- |
 | Rôle | **Le jeu.** Tout le nouveau travail va ici | Une démo jouable, et le plan de repli |
-| État | Pré-alpha, candidat 115 | En ligne, très large, de qualité inégale |
+| État | Pré-alpha, versions du 23 au 25 décembre | En ligne, très large, de qualité inégale |
 | Ce qu'elle reçoit | Les étapes ci-dessous | Seulement les corrections de plantage et de joueur bloqué |
 
 Pourquoi Unreal : le photoréalisme, la physique et les déplacements sont les
@@ -61,8 +62,9 @@ de zéro.
 
 **Jouer depuis un navigateur reste un but**, à distance : le jeu tourne sur
 un PC et [Pixel Streaming](https://dev.epicgames.com/documentation/en-us/unreal-engine/pixel-streaming-in-unreal-engine)
-l'affiche dans Chrome. C'est prévu, pas encore construit. C'est fait pour
-une partie personnelle, pas pour un serveur public.
+l'affiche dans Chrome. Cela marche sur le PC de référence lui-même, et n'a
+pas encore été essayé depuis un autre ordinateur. C'est fait pour une partie
+personnelle, pas pour un serveur public.
 
 Unreal 5.9 sait aussi exporter un jeu vers le web, mais Epic le dit
 [expérimental](https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-5-9-release-notes) :
@@ -71,18 +73,19 @@ printemps 2027.
 
 ## 4. Les étapes
 
-Dans l'ordre. Une étape commence quand la précédente est acceptée par
-quelqu'un qui y a joué. **Aucune date n'est promise** ; c'est l'ordre qui
-compte.
+Acceptées dans l'ordre, et seulement par quelqu'un qui y a joué. Le travail
+sur les étapes 1b, 1c, 2 et 3 a commencé entre le 23 et le 25 décembre sans
+attendre chaque accord ; les parcours automatiques le préparent, ils ne le
+remplacent pas. **Aucune date n'est promise.**
 
 | Étape | Ce qu'on fait | Acceptée quand | État |
 | ---- | ---- | ---- | ---- |
 | **0. Comparer** | Jouer aux deux versions, en choisir une | Une version est choisie | ✅ 22 décembre 2026 |
-| **1a. Fluide et net** | Trouver et corriger les causes des saccades et du flou ; d'abord sauvegarder les contenus gardés hors de Git | Une vraie partie en 1080p, à pied et en voiture, sans saccade visible ni flou gênant. Les images les plus lentes sont mesurées, pas seulement la moyenne | 🟡 en cours |
-| **1b. Bouger** | La marche, la caméra, une voiture, dix commandes au plus | Le joueur note la marche et la conduite au moins 7 sur 10, à 60 images/s ou plus en 1080p sur le PC de référence | ⬜ |
-| **1c. Dans le navigateur** | La même version affichée dans Chrome sur un autre ordinateur | Le joueur termine un trajet depuis Chrome sans être gêné par le délai, qui est mesuré | ⬜ |
-| **2. Fuir** | Circulation, vol, police, arrestation ou fuite réussie | Les 10 points de la grille ci-dessous tiennent, et le joueur rejoue la fuite trois fois sans aide | ⬜ dernière lecture complète : 3 sur 10 |
-| **3. Embellir** | Façades, lumière, passants et mobilier, sur la boucle seulement | Cinq vues tiennent à côté d'une vraie photo, de jour et de nuit, toujours fluides | ⬜ première lecture : 1 sur 5 |
+| **1a. Fluide et net** | Trouver et corriger les causes des saccades et du flou ; d'abord sauvegarder les contenus gardés hors de Git | Une vraie partie en 1080p, à pied et en voiture, sans saccade visible ni flou gênant. Les images les plus lentes sont mesurées, pas seulement la moyenne | ✅ joué le 24 décembre 2026 |
+| **1b. Bouger** | La marche, la caméra, une voiture, dix commandes au plus | Le joueur note la marche et la conduite au moins 7 sur 10, à 60 images/s ou plus en 1080p sur le PC de référence | 🟡 objectifs mesurés tenus, attend la note du joueur |
+| **1c. Dans le navigateur** | La même version affichée dans Chrome sur un autre ordinateur | Le joueur termine un trajet depuis Chrome sans être gêné par le délai, qui est mesuré | 🟡 sur le PC lui-même : 60 images/s, 102 à 126 ms pour 100 voulus |
+| **2. Fuir** | Circulation, vol, police, arrestation ou fuite réussie | Les 10 points de la grille ci-dessous tiennent, et le joueur rejoue la fuite trois fois sans aide | 🟡 en cours ; dernière lecture complète : 3 sur 10 (24 novembre) |
+| **3. Embellir** | Façades, lumière, passants et mobilier, sur la boucle seulement | Cinq vues tiennent à côté d'une vraie photo, de jour et de nuit, toujours fluides | 🟡 en cours ; seule lecture : 1 sur 5 (12 novembre) |
 | **4. Raconter** | Une mission : le casse des pralines, la fuite, la revente | Le joueur la finit d'une traite, sans rester bloqué | ⬜ |
 
 Une étape manquée a droit à une série de corrections. Si elle est encore

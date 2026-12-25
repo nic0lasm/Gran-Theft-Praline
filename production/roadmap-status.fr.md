@@ -2,24 +2,43 @@
 
 *Version anglaise : [roadmap-status.md](roadmap-status.md). Roadmap : [roadmap.fr.md](roadmap.fr.md). Systèmes : [systems-inventory.fr.md](systems-inventory.fr.md).*
 *Mis à jour à chaque étape et à chaque bilan. Dernière mise à jour :
-2026-12-22 (roadmap version 7 ; `next` = candidat 103, dernière version jouée
-= candidat 115).*
+2026-12-25 (roadmap version 7 ; `next` = candidat 103, dernière version jouée
+à la main : 24 décembre).*
 
 Légende : ✅ prouvé dans le jeu packagé · 🟡 en partie · ⬜ pas fait · ❓ pas mesuré, on ne sait pas · ❄️ gelé
 
-## Cible en cours : l'étape 1a, fluide et net
+## Cibles en cours : les étapes 1b et 2, et les passants
 
 Critères : [roadmap §4](roadmap.fr.md#4-les-étapes).
 
 | Étape | Statut | Dernière preuve |
 | ---- | ---- | ---- |
 | 0. Comparer | ✅ le jeu Unreal continue | partie à la main, 22 déc. |
-| 1a. Fluide et net | 🟡 les causes des saccades et du flou sont recherchées | partie à la main, 22 déc. |
-| 1b. Bouger | ⬜ | |
-| 1c. Dans le navigateur | ⬜ le module Pixel Streaming n'est pas encore dans le projet | |
-| 2. Fuir (la grille de 10 points) | ⬜ 3 sur 10 à la dernière lecture complète | candidat 76, 24 nov. |
-| 3. Embellir (5 vues photo / capture) | ⬜ 1 sur 5 | candidat 17b, 12 nov. |
-| 4. Raconter | ⬜ | |
+| 1a. Fluide et net | ✅ acceptée par le joueur | partie à la main, 24 déc. |
+| 1b. Bouger | 🟡 objectifs mesurés tenus ; pas notée par le joueur ❓ | essai automatique des sensations, 23 déc. |
+| 1c. Dans le navigateur | 🟡 sur le PC de référence lui-même : 60 images/s, clavier 102 à 120 ms, souris 123 à 126 ms, pour 100 voulus | essai local dans Chrome, 24 déc. |
+| 2. Fuir (la grille de 10 points) | 🟡 police et circulation mesurées, pas jugées par le joueur ❓ ; 3 sur 10 à la dernière lecture complète | dix fuites automatiques, 25 déc. ; candidat 76, 24 nov. |
+| 3. Embellir (5 vues photo / capture) | 🟡 façades autour de Bellecour en cours ; 1 sur 5 à la seule lecture | candidat 17b, 12 nov. |
+| 4. Raconter | ⬜ trois petites activités marchent, le casse n'est pas commencé | parcours automatique, 25 déc. |
+
+## Versions des 24 et 25 décembre
+
+Sur le PC de référence, en 1080p. Elles n'ont pas passé la porte : `next` et
+`main` n'ont pas bougé.
+
+| Quoi | Résultat |
+| ---- | ---- |
+| Joué à la main, 24 déc. | Fluide, net. Les passants se comportent bizarrement ; après une première reprise le soir même : mieux, pas encore au niveau |
+| Images par seconde, 76 points autour de Bellecour | 25 déc. : un point sous 60 images/s (57). 24 déc. : médiane 74, au plus bas 62 |
+| 30 minutes à pied | Aucun plantage (25 déc.) |
+| 30 minutes au volant | Aucun plantage sur la version du matin du 25 déc. ; pas refait sur celle du soir ❓ |
+| Dix fuites | Une voiture de police à moins de 80 m pendant 66 % du temps au pire, 89,5 % à la médiane. Caché, le joueur perd ses étoiles en 13 à 27 s |
+| Circulation | 46 % des voitures roulent quand le joueur est à pied, 58 à 61 % quand il conduit |
+| Activités | 9 parties sur 9 finies (trois activités, trois fois chacune) |
+
+**Défauts connus :** le nombre d'images par seconde baisse quand une foule fuit
+près du joueur (la carte graphique est la limite) ; les façades photographiées
+sont floues à moins de 2 m ; plus de 100 ms de délai dans Chrome.
 
 ## Candidat 115, 22 décembre
 

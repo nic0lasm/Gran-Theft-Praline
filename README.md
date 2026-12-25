@@ -60,7 +60,7 @@ new work goes to the Unreal game**; the web version is frozen.
 
 | Version | Code | State |
 | ---- | ---- | ---- |
-| **Unreal Engine 5.8** (the game) | `GranTheftPraline/`, `tools/`, `docs/` | Pre-alpha, [being made smooth and sharp](#roadmap) |
+| **Unreal Engine 5.8** (the game) | `GranTheftPraline/`, `tools/`, `docs/` | Pre-alpha, smooth and sharp since 24 December, [the rest is in progress](#where-it-stands) |
 | three.js, in the browser (frozen demo) | [`web/`](web/README.md) | Online, broad but uneven, [see below](#the-web-version) |
 
 **Which branch to read:**
@@ -68,46 +68,46 @@ new work goes to the Unreal game**; the web version is frozen.
 | You want | Branch |
 | ---- | ---- |
 | The web version as it is online, and this documentation | [`main`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/main) |
-| The Unreal code of the build played on 22 December (candidate 115) | [`feat/next-candidate-115`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/feat/next-candidate-115) |
-| The latest Unreal code that passed the gate (candidate 103) | [`next`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/next) |
+| The latest Unreal code: passers-by, combat, activities | [`feat/assis-vivants`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/feat/assis-vivants) |
+| The latest Unreal code: driving, traffic, police cars | [`fix/habitacle-et-contournements`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/fix/habitacle-et-contournements) |
+| The tools for the streets round place Bellecour | [`feat/carte-facades`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/feat/carte-facades) |
+| The latest Unreal code that passed the full film check, the *gate* (candidate 103) | [`next`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/next) |
 
-The Unreal code on `main` is older (candidate 87, 25 November). It will catch
-up when a candidate passes the full gate.
+The three working branches start from the same code. The build we play puts
+them together on the reference PC; that merge is not published yet, so **no
+single branch is the exact game described below**. The Unreal code on `main`
+is much older (candidate 87, 25 November) and will catch up when a build
+passes the full gate.
 
 ## Where it stands
 
-*Table checked on 28 November 2026, against the gate logs and the video of
-candidate 103 (25 November), the latest one to have passed the gate on the
-reference PC, and for the police and the traffic against the gate logs of
-candidates 104 to 113.*
+*Checked on 25 December 2026, on the builds of that evening, on the reference
+PC at 1080p. "Automatic" means the game played itself and its log was read.*
 
-**First hands-on session, 22 December 2026 (candidate 115): the image is
-convincing and the game is playable, but it stutters and looks blurry in
-motion.** An automatic two-minute run had measured a median of 14.9 ms per
-frame (67 fps) at 1080p the same day, so the average hides the problem. Fixing
-this comes before anything else.
+**Played by hand on 24 December: the game is smooth, and the picture is
+sharp.** Two days earlier it stuttered and blurred. The player's main
+complaint was the passers-by; reworked the same evening, they were found
+better, but not good enough yet. Walking, driving and the police **have not
+been rated by a player yet**: for those, the table only gives measurements.
 
-This is a work in progress, and this section says what is **proven** in the
-packaged game, not what the code is meant to do.
-
-| | What the player does | State at candidate 103 |
+| | What the player does | State |
 | :--: | ---- | ---- |
-| ✅ | Walk, run and look around as **Nicolito**, a fictional character made from City Sample parts | Proven in every automated run |
-| ✅ | Walk up to a parked car and steal it | Proven in every automated run; a moving car is taken in 6 s (candidate 76) |
-| ✅ | Hold up a passer-by with a pistol: they raise their hands | Proven by measurement; the close-up view still renders almost black |
-| ✅ | A passer-by who saw the theft calls the police: a wanted star | Proven in the automated run |
-| 🟡 | Drive away with the police behind | The automated getaway, filmed on the 1.8 km circuit, peaks at 98 km/h on the quay and reaches place Bellecour after about a minute, without once being put back on a lane. Its average speed is not read yet (35 km/h at candidate 76, for 50 wanted) |
-| 🟡 | The police chase the player and arrest him | A recognisable white police car and a warning on screen, but they do not reach the player reliably: a unit is within 80 m of him 9 % of the time (25 % wanted), and nobody comes once he gives up. Candidates 104 to 113 pass that check on some runs and not on others |
-| 🟡 | Drive through living traffic | Cars drive upright (none lying on its side at candidates 103 and 107); between 2 and 11 move within 150 m of the player during the getaway, depending on the run, for 8 wanted. Lights and avoidance not measured yet |
-| 🟡 | Passers-by who react | They run away and step aside as the car comes, and people on foot no longer shove parked cars. Some characters still have shaved heads |
-| ⬜ | Lose the police, die and respawn | Not measured yet |
-| ⬜ | An image that matches the real street | 1 out of 5 on the only photo / capture comparison (12 November). Since then place Bellecour has its red ground, its equestrian statue and its trees, with a hill for Fourvière on the skyline; shop signs are still blank bands and the stone looks pale |
+| ✅ | Play without stutter or blur | Judged by hand on 24 December. Automatic: of 76 points measured round place Bellecour, only one falls below 60 frames per second (57); 30 minutes on foot without a crash |
+| ✅ | Walk up to a car and steal it, hold up a passer-by, be reported by a witness | Automatic |
+| ✅ | Take one of three short jobs: a courier run, a car stolen to order, a time trial | Automatic: each one played to its end three times out of three |
+| 🟡 | Walk and drive | Rebuilt: the car no longer rolls over by itself, turning round on foot is quicker, there is a weapon wheel and an interior view with a real cabin. The measured targets are met; no player has rated them |
+| 🟡 | Flee the police | Automatic, ten getaways: a police car stays within 80 m at least 66 % of the time, 89 % in half of them (it was 9 % in November). Officers also come on foot. To be judged by hand |
+| 🟡 | Lose the police | Automatic: hide, and the stars fall in 13 to 27 seconds. To be judged by hand |
+| 🟡 | Drive through living traffic | Automatic: 46 % of the cars are moving when the player is on foot, about 60 % when he drives. The 30-minute drive has not been repeated on this build |
+| 🟡 | Meet believable passers-by | They look at shop windows, phone, talk, sit on benches and carry bags; faced with a gun or a blow, each reacts in his own way: runs, freezes, films, protests, hits back. Better, not there yet: this is the main work in progress, and a crowd running away still costs frames |
+| 🟡 | Walk through streets that look like the real ones | The fronts round place Bellecour are being replaced by the real ones, from street photographs. Up close (under 2 m) they are blurred, and away from the loop the buildings are still plain volumes. The photo comparison has not been done again since 12 November (1 view out of 5) |
+| 🟡 | Play from a browser | First tries in Chrome on the reference PC itself: 60 frames per second, 102 to 126 ms of delay (100 wanted). Not tried from another computer yet |
+| ⬜ | Play a story | The praline heist is the last step of the roadmap |
 
-The getaway is judged on a 10-point grid read on an unedited video recorded
-on the PC, then by hand. The last full reading (candidate 76, 24 November)
-met 3 of the 10 points ([dashboard](production/roadmap-status.md)). Since
-then the circuit has been chosen and holds on film; the police reaching the
-player is the main gap left in the game itself.
+The getaway is judged on a 10-point grid, on an unedited film and then by
+hand. The last full reading (candidate 76, 24 November) met 3 of the 10
+points; it has not been done again since the police and the traffic were
+reworked ([dashboard](production/roadmap-status.md)).
 
 ## Lyon, for real
 
@@ -132,10 +132,11 @@ street.
   </tr>
 </table>
 
-What the game still lacks next to the photo, honestly: leaves on the plane
-trees, the real shop signs, believable light in the shade, and a city that
-continues beyond the slice. The city is being moved to Epic's City Sample
-procedural tools; the pictures here predate that work.
+The streets round place Bellecour now go one step further: their fronts are
+made from street photographs of the real buildings, published as open data,
+with windows, balconies and cornices in relief. What the game still lacks,
+honestly: sharp shopfronts at arm's length, and the same care beyond this
+small loop. The pictures on this page were all taken before that work.
 
 ## In pictures
 
@@ -174,14 +175,16 @@ made and checked.
 rather than home-made systems: the Game Animation Sample for movement,
 City Sample for crowds, cars and the procedural city, the Mass framework
 for hundreds of pedestrians and cars, Lyra for combat, Chaos Vehicles,
-StateTree, Perception and EQS for the police. Home-made C++ (about 69,000
+StateTree, Perception and EQS for the police. Home-made C++ (about 95,000
 lines in two modules) glues them to the city of Lyon and to the rules of
 the game.
 
 **The city from open data.** Python tools turn IGN, Métropole de Lyon and
 OpenStreetMap data into an Unreal level: building shells at their LiDAR
 height, façades, pavements, trees and street furniture at their real
-coordinates, traffic lanes for the Mass traffic system.
+coordinates, traffic lanes for the Mass traffic system. Street photographs
+shared on [Panoramax](https://panoramax.fr) give the fronts round place
+Bellecour their real shops and windows.
 See [tools/city](tools/city/) and [tools/geo-pipeline](tools/geo-pipeline/).
 
 **Every change is played before it lands.** A change reaches the `next`
@@ -197,7 +200,10 @@ witness, draw the police, get chased, hold someone up, and more. **And a
 person watches the video**: a candidate that meets every number can still
 be turned down on what the frames show. More than a hundred candidates have
 gone through since 9 November 2026 (113 at the time of writing); the
-results are kept in the [dashboard](production/roadmap-status.md).
+results are kept in the [dashboard](production/roadmap-status.md). The builds
+of 23 to 25 December had their own automatic runs, and one was played by hand;
+they have not been through the gate, which is why `next` and `main` have not
+moved.
 
 **One getaway circuit, one grid.** Since 24 November the getaway is no
 longer free over the whole map: it follows one fixed lap of 1.8 km, chosen
@@ -234,16 +240,16 @@ All documentation, in English and French: **[docs/README.md](docs/README.md)**.
 ## Roadmap
 
 Short steps, in order. Each one ends with **someone playing**, not with a
-date: a step starts when the previous one is accepted.
+date: only a player can accept a step, whatever the measurements say.
 
 | Step | What | State |
 | ---- | ---- | ---- |
 | **0. Compare** | Play both versions, choose one | ✅ Unreal, 22 December 2026 |
-| **1a. Smooth and sharp** | A real session at 1080p, on foot and by car, with no visible stutter and no annoying blur | 🟡 In progress |
-| **1b. Move** | Walking and driving that feel good, ten controls at most, 60 fps on the reference PC | ⬜ |
-| **1c. In the browser** | The game runs on a PC and is played from Chrome (Pixel Streaming) | ⬜ |
-| **2. Flee** | Traffic, theft, police, arrest or escape: the 10-point grid, played three times without help | ⬜ |
-| **3. Look right** | Five views that stand next to a real photo, by day and by night | ⬜ |
+| **1a. Smooth and sharp** | A real session at 1080p, on foot and by car, with no visible stutter and no annoying blur | ✅ Played, 24 December 2026 |
+| **1b. Move** | Walking and driving that feel good, ten controls at most, 60 fps on the reference PC | 🟡 Built and measured, waiting for a player's rating |
+| **1c. In the browser** | The game runs on a PC and is played from Chrome (Pixel Streaming) | 🟡 First tries on the PC itself |
+| **2. Flee** | Traffic, theft, police, arrest or escape: the 10-point grid, played three times without help | 🟡 The police and the traffic measure well, the grid is to be read again |
+| **3. Look right** | Five views that stand next to a real photo, by day and by night | 🟡 Passers-by and fronts round place Bellecour in progress |
 | **4. Tell** | One complete mission: the praline heist | ⬜ |
 
 A bigger city, new activities and the Mac port wait until step 4 is accepted.
@@ -281,7 +287,7 @@ Some content is **not stored in Git**, for licence or size reasons:
 git lfs install
 git clone https://github.com/nic0lasm/Gran-Theft-Praline.git
 cd Gran-Theft-Praline
-git switch feat/next-candidate-115   # the latest Unreal code played
+git switch feat/assis-vivants   # or another branch of the table above
 ```
 
 **Be warned:** the dressed map and part of the content of our own builds are
@@ -299,20 +305,32 @@ macOS package and test: `tools/build/package-mac.sh` then
 <details>
 <summary><b>Controls</b> (keyboard and gamepad)</summary>
 
+Those of the current Unreal build. The keyboard is AZERTY by default, and
+QWERTY can be chosen in the options.
+
 | Action | Keyboard (AZERTY) | Keyboard (QWERTY) | Gamepad |
 | ---- | ---- | ---- | ---- |
 | Move | Z Q S D | W A S D | Left stick |
 | Look around | Mouse | Mouse | Right stick |
 | Sprint (hold) | Left Shift | Left Shift | A / Cross |
 | Jump, vault | Space | Space | X / Square |
-| First / third person | V | V | View / Share |
+| Crouch | C | C | B / Circle |
+| Weapon: tap to draw, hold for the wheel | Tab | Tab | LB / L1 |
+| Aim, fire or punch | Right, left button | Right, left button | LT, RT / L2, R2 |
+| Reload | R | R | B / Circle |
+| Interact, start a job | E | E | D-pad right |
 | Get in / out of a car | F | F | Y / Triangle |
 | Accelerate / brake, reverse | Z / S | W / S | Right / left trigger |
 | Steer | Q / D | A / D | Left stick |
 | Handbrake | Space | Space | RB / R1 |
+| Look behind, horn (in a car) | C, H | C, H | Right, left stick click |
+| Change view | V | V | View / Share |
+| Map, pause | M, Esc | M, Esc | D-pad up, Menu |
 
-Full details: [player character](docs/gameplay/player-character.md),
-[vehicles](docs/gameplay/vehicles.md), [combat](docs/gameplay/combat.md).
+The gamepad has not been tried by hand on this build. Full details:
+[player character](https://github.com/nic0lasm/Gran-Theft-Praline/blob/feat/assis-vivants/docs/gameplay/player-character.md),
+[feel of walking and driving](https://github.com/nic0lasm/Gran-Theft-Praline/blob/feat/assis-vivants/docs/gameplay/feel.md),
+[combat](https://github.com/nic0lasm/Gran-Theft-Praline/blob/feat/assis-vivants/docs/gameplay/combat.md).
 
 </details>
 
@@ -361,6 +379,10 @@ them the game draws its own. To fetch them: `sh tools/facades/fetch.sh`.
 - Geographic data: contains data from **IGN** (BD TOPO, LiDAR HD, RGE ALTI)
   and **Métropole de Lyon** (Licence Ouverte / Etalab Open Licence), and
   **© OpenStreetMap contributors** ([ODbL](https://opendatacommons.org/licenses/odbl/)).
+- Street photographs used for the building fronts: published on
+  [Panoramax](https://panoramax.fr) by **Métropole de Lyon**, **IGN** and
+  **ecartip** (Licence Ouverte), and by **olimago**, **nuxper_np** and
+  **benoitdd** ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)).
 - Photos of the real city in this README: **Corentin Eustacchi**, Wikimedia
   Commons, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/),
   cropped and resized; the two image files keep that licence.

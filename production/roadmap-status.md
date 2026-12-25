@@ -1,24 +1,43 @@
 # Dashboard: where the game stands
 
 *French version: [roadmap-status.fr.md](roadmap-status.fr.md). Roadmap: [roadmap.md](roadmap.md). Systems: [systems-inventory.md](systems-inventory.md).*
-*Updated at every step and every review. Last update: 2026-12-22 (roadmap
-version 7; `next` = candidate 103, last played build = candidate 115).*
+*Updated at every step and every review. Last update: 2026-12-25 (roadmap
+version 7; `next` = candidate 103, last build played by hand: 24 December).*
 
 Legend: ✅ proven in the packaged game · 🟡 partly · ⬜ not done · ❓ not measured, unknown · ❄️ frozen
 
-## Current target: step 1a, smooth and sharp
+## Current targets: steps 1b and 2, and the passers-by
 
 Criteria: [roadmap §4](roadmap.md#4-the-steps).
 
 | Step | Status | Latest proof |
 | ---- | ---- | ---- |
 | 0. Compare | ✅ the Unreal game goes on | hands-on session, 22 Dec |
-| 1a. Smooth and sharp | 🟡 the causes of the stutter and the blur are being looked for | hands-on session, 22 Dec |
-| 1b. Move | ⬜ | |
-| 1c. In the browser | ⬜ the Pixel Streaming plugin is not in the project yet | |
-| 2. Flee (the 10-point grid) | ⬜ 3 out of 10 at the last full reading | candidate 76, 24 Nov |
-| 3. Look right (5 photo / capture views) | ⬜ 1 out of 5 | candidate 17b, 12 Nov |
-| 4. Tell | ⬜ | |
+| 1a. Smooth and sharp | ✅ accepted by the player | hands-on session, 24 Dec |
+| 1b. Move | 🟡 measured targets met; not rated by the player ❓ | automatic feel test, 23 Dec |
+| 1c. In the browser | 🟡 on the reference PC itself: 60 fps, keys 102 to 120 ms, mouse 123 to 126 ms, for 100 wanted | local test in Chrome, 24 Dec |
+| 2. Flee (the 10-point grid) | 🟡 police and traffic measured, not judged by the player ❓; 3 out of 10 at the last full reading | ten automatic getaways, 25 Dec; candidate 76, 24 Nov |
+| 3. Look right (5 photo / capture views) | 🟡 fronts round place Bellecour in progress; 1 out of 5 at the only reading | candidate 17b, 12 Nov |
+| 4. Tell | ⬜ three short activities work, the heist is not started | automatic run, 25 Dec |
+
+## Builds of 24 and 25 December
+
+On the reference PC, at 1080p. They have not been through the gate: `next` and
+`main` have not moved.
+
+| What | Result |
+| ---- | ---- |
+| Played by hand, 24 Dec | Smooth, sharp. Passers-by behave oddly; after a first rework the same evening: better, not good enough yet |
+| Frame rate, 76 points round place Bellecour | 25 Dec: one point under 60 fps (57). 24 Dec: median 74, lowest 62 |
+| 30 minutes on foot | No crash (25 Dec) |
+| 30 minutes at the wheel | No crash on the build of the morning of 25 Dec; not repeated on the evening build ❓ |
+| Ten getaways | A police car within 80 m for 66 % of the time at worst, 89.5 % at the median. Hidden, the player loses his stars in 13 to 27 s |
+| Traffic | 46 % of the cars moving when the player is on foot, 58 to 61 % when he drives |
+| Activities | 9 plays out of 9 completed (three activities, three times each) |
+
+**Known faults:** the frame rate drops when a crowd runs away close to the
+player (the graphics card is the limit); photographed fronts are blurred under
+2 m; a delay over 100 ms in Chrome.
 
 ## Candidate 115, 22 December
 

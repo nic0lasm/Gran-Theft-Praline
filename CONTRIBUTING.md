@@ -15,7 +15,7 @@ loop before it grows.** The web version is frozen.
 | A computer and a browser | Run the web version (below) and report a crash or a place where the player stays stuck: [bug](https://github.com/nic0lasm/Gran-Theft-Praline/issues/new?template=bug.yml) |
 | A Mac with Apple Silicon | Try [version 0.3.0](docs/releases/0.3.md) and say how it runs |
 | A C++ compiler, no Unreal | Work on the rules of the police, the traffic or the driving: they are tested outside the engine (below) |
-| Unreal Engine 5.8 on Windows | Step 1a of the roadmap: finding the causes of stutter and blur. Open an issue first |
+| Unreal Engine 5.8 on Windows | Passers-by, traffic and police behaviour, and what they cost the graphics card: see [where it stands](README.md#where-it-stands). Open an issue first |
 | An eye for licences | Check the credits in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [assets/SOURCES.md](assets/SOURCES.md). A missing credit is a defect |
 
 Not now: new activities, a bigger city, more interiors, new web features. They
@@ -58,10 +58,12 @@ pip install -r tools/city/requirements.txt
 python -I -m unittest discover -s tools/city/tests
 ```
 
-The latest Unreal code is on
-[`feat/next-candidate-115`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/feat/next-candidate-115),
-ahead of `main`. The dressed map and Epic's content are not in Git, so a clone
-does not rebuild the exact game of the pictures.
+The latest Unreal code is ahead of `main`, on
+[`feat/assis-vivants`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/feat/assis-vivants) (passers-by, combat,
+activities) and
+[`fix/habitacle-et-contournements`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/fix/habitacle-et-contournements)
+(driving, traffic, police cars). The dressed map and Epic's content are not in
+Git, so a clone does not rebuild the exact game.
 
 ## Proposing a change
 

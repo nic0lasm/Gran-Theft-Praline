@@ -62,7 +62,7 @@ nouveau travail va au jeu Unreal** ; la version web est gelée.
 
 | Version | Code | État |
 | ---- | ---- | ---- |
-| **Unreal Engine 5.8** (le jeu) | `GranTheftPraline/`, `tools/`, `docs/` | Pré-alpha, [à rendre fluide et net](#feuille-de-route) |
+| **Unreal Engine 5.8** (le jeu) | `GranTheftPraline/`, `tools/`, `docs/` | Pré-alpha, fluide et net depuis le 24 décembre, [le reste est en cours](#où-on-en-est) |
 | three.js, dans le navigateur (démo gelée) | [`web/`](web/README.md) | En ligne, large mais inégale, [voir plus bas](#la-version-web) |
 
 **Quelle branche lire :**
@@ -70,47 +70,50 @@ nouveau travail va au jeu Unreal** ; la version web est gelée.
 | Vous cherchez | Branche |
 | ---- | ---- |
 | La version web telle qu'elle est en ligne, et cette documentation | [`main`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/main) |
-| Le code Unreal de la version jouée le 22 décembre (candidat 115) | [`feat/next-candidate-115`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/feat/next-candidate-115) |
-| Le dernier code Unreal à avoir passé la porte (candidat 103) | [`next`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/next) |
+| Le dernier code Unreal : passants, combat, petits boulots | [`feat/assis-vivants`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/feat/assis-vivants) |
+| Le dernier code Unreal : conduite, circulation, voitures de police | [`fix/habitacle-et-contournements`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/fix/habitacle-et-contournements) |
+| Les outils des rues autour de la place Bellecour | [`feat/carte-facades`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/feat/carte-facades) |
+| Le dernier code Unreal à avoir passé le contrôle complet sur film, la *porte* (candidat 103) | [`next`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/next) |
 
-Le code Unreal de `main` est plus ancien (candidat 87, 25 novembre). Il sera
-mis à jour quand un candidat passera la porte complète.
+Les trois branches de travail partent du même code. La
+version que nous jouons les réunit sur le PC de référence ; cette réunion
+n'est pas encore publiée, donc **aucune branche n'est à elle seule le jeu
+décrit ci-dessous**. Le code Unreal de `main` est bien plus ancien (candidat
+87, 25 novembre) et sera mis à jour quand une version passera la porte
+complète.
 
 ## Où on en est
 
-*Tableau vérifié le 28 novembre 2026, d'après les journaux de porte et la
-vidéo du candidat 103 (25 novembre), le dernier à avoir passé la porte sur le
-PC de référence, et, pour la police et la circulation, d'après les journaux
-de porte des candidats 104 à 113.*
+*Vérifié le 25 décembre 2026, sur les versions du soir même, sur le PC de
+référence en 1080p. « Automatique » veut dire que le jeu s'est joué lui-même
+et qu'on a lu son journal.*
 
-**Première partie jouée à la main, le 22 décembre 2026 (candidat 115) :
-l'image est convaincante et le jeu est jouable, mais il saccade et devient
-flou en mouvement.** Un parcours automatique de deux minutes mesurait le même
-jour une médiane de 14,9 ms par image (67 images/s) en 1080p : la moyenne
-cache donc le problème. Le corriger passe avant tout le reste.
+**Joué à la main le 24 décembre : le jeu est fluide et l'image est nette.**
+Deux jours plus tôt, il saccadait et devenait flou. Le principal reproche du
+joueur portait sur les passants ; repris le soir même, ils ont été jugés
+meilleurs, mais pas encore au niveau voulu. La marche, la conduite et la
+police **n'ont pas encore été notées par un joueur** : pour elles, le tableau
+ne donne que des mesures.
 
-C'est un travail en cours, et cette partie dit ce qui est **prouvé** dans le
-jeu packagé, pas ce que le code est censé faire.
-
-| | Ce que fait le joueur | État au candidat 103 |
+| | Ce que fait le joueur | État |
 | :--: | ---- | ---- |
-| ✅ | Marcher, courir et regarder autour de soi en **Nicolito**, un personnage fictif fait de pièces de City Sample | Prouvé à chaque test automatique |
-| ✅ | S'approcher d'une voiture garée et la voler | Prouvé à chaque test automatique ; une voiture en mouvement est prise en 6 s (candidat 76) |
-| ✅ | Braquer un passant au pistolet : il lève les mains | Prouvé par la mesure ; la vue de près reste presque noire |
-| ✅ | Un passant témoin du vol appelle la police : une étoile de recherche | Prouvé par le test automatique |
-| 🟡 | Fuir avec la police derrière | La fuite automatique, filmée sur le circuit de 1,8 km, atteint 98 km/h sur le quai et arrive place Bellecour en une minute environ, sans être une seule fois remise sur une voie. Sa vitesse moyenne n'est pas encore lue (35 km/h au candidat 76, pour 50 voulus) |
-| 🟡 | La police prend le joueur en chasse et l'arrête | Voiture de police blanche reconnaissable et sommation à l'écran, mais elle n'atteint pas le joueur de façon fiable : une unité est à moins de 80 m de lui 9 % du temps (25 % voulus), et personne ne vient quand il se rend. Les candidats 104 à 113 passent ce contrôle sur certaines passes et pas sur d'autres |
-| 🟡 | Rouler dans une circulation vivante | Les voitures roulent debout (aucune couchée sur le flanc aux candidats 103 et 107) ; entre 2 et 11 roulent à moins de 150 m du joueur pendant la fuite, selon la passe, pour 8 voulues. Feux et évitement pas encore mesurés |
-| 🟡 | Des passants qui réagissent | Ils s'enfuient et s'écartent à l'approche de la voiture, et les gens à pied ne poussent plus les voitures garées. Certains personnages ont encore le crâne rasé |
-| ⬜ | Semer la police, mourir et revenir | Pas encore mesuré |
-| ⬜ | Une image fidèle à la vraie rue | 1 sur 5 à la seule comparaison photo / capture (12 novembre). Depuis, la place Bellecour a son sol rouge, sa statue équestre et ses arbres, avec une colline pour Fourvière à l'horizon ; les enseignes sont encore des bandes vides et la pierre paraît pâle |
+| ✅ | Jouer sans saccade ni flou | Jugé à la main le 24 décembre. Automatique : sur 76 points mesurés autour de la place Bellecour, un seul passe sous 60 images par seconde (57) ; 30 minutes à pied sans plantage |
+| ✅ | S'approcher d'une voiture et la voler, braquer un passant, être dénoncé par un témoin | Automatique |
+| ✅ | Faire l'un des trois petits boulots : une course de coursier, une voiture volée sur commande, un contre-la-montre | Automatique : chacun joué jusqu'au bout trois fois sur trois |
+| 🟡 | Marcher et conduire | Refaits : la voiture ne se retourne plus toute seule, le demi-tour à pied est plus rapide, il y a une roue des armes et une vue intérieure avec un vrai habitacle. Les objectifs mesurés sont tenus ; aucun joueur ne les a notés |
+| 🟡 | Fuir la police | Automatique, dix fuites : une voiture de police reste à moins de 80 m au moins 66 % du temps, et 89 % dans la moitié des cas (c'était 9 % en novembre). Des agents viennent aussi à pied. À juger manette en main |
+| 🟡 | Semer la police | Automatique : en se cachant, les étoiles tombent en 13 à 27 secondes. À juger manette en main |
+| 🟡 | Rouler dans une circulation vivante | Automatique : 46 % des voitures roulent quand le joueur est à pied, environ 60 % quand il conduit. Les 30 minutes de conduite n'ont pas été refaites sur cette version |
+| 🟡 | Croiser des passants crédibles | Ils regardent les vitrines, téléphonent, discutent, s'assoient sur les bancs, portent des sacs ; devant une arme ou un coup, chacun réagit à sa façon : il court, se fige, filme, proteste ou rend le coup. C'est mieux, pas encore au niveau : c'est le principal travail en cours, et une foule qui fuit coûte encore des images par seconde |
+| 🟡 | Marcher dans des rues qui ressemblent aux vraies | Les façades autour de la place Bellecour sont remplacées par les vraies, d'après des photos de rue. De très près (moins de 2 m) elles sont floues, et loin de la boucle les immeubles restent de simples volumes. La comparaison avec des photos n'a pas été refaite depuis le 12 novembre (1 vue sur 5) |
+| 🟡 | Jouer depuis un navigateur | Premiers essais dans Chrome, sur le PC de référence lui-même : 60 images par seconde, 102 à 126 ms de délai (100 voulus). Pas encore essayé depuis un autre ordinateur |
+| ⬜ | Suivre une histoire | Le casse des pralines est la dernière étape de la feuille de route |
 
-La fuite est jugée sur une grille de 10 points lue sur une vidéo sans montage
-enregistrée sur le PC, puis manette en main. La dernière lecture complète
-(candidat 76, 24 novembre) en tenait 3 sur 10
-([tableau de bord](production/roadmap-status.fr.md)). Depuis, le circuit est
-choisi et tient à l'image ; dans le jeu lui-même, le principal manque est une
-police qui rejoint vraiment le joueur.
+La fuite est jugée sur une grille de 10 points, sur un film sans montage puis
+manette en main. La dernière lecture complète (candidat 76, 24 novembre) en
+tenait 3 sur 10 ; elle n'a pas été refaite depuis que la police et la
+circulation ont été reprises
+([tableau de bord](production/roadmap-status.fr.md)).
 
 ## Lyon, pour de vrai
 
@@ -135,11 +138,12 @@ chaque devanture est à sa place dans la vraie rue.
   </tr>
 </table>
 
-Ce qui manque encore au jeu face à la photo, honnêtement : les feuilles des
-platanes, les vraies enseignes, une lumière crédible à l'ombre, et une ville
-qui continue au-delà de la tranche. La ville passe aux outils procéduraux
-de City Sample d'Epic ; les images ci-dessous sont antérieures à ce
-travail.
+Les rues autour de la place Bellecour vont maintenant plus loin : leurs
+façades sont faites à partir de photos de rue des vrais immeubles, publiées
+en données ouvertes, avec fenêtres, balcons et corniches en relief. Ce qui
+manque encore, honnêtement : des vitrines nettes à bout de bras, et le même
+soin au-delà de cette petite boucle. Les images de cette page sont toutes
+antérieures à ce travail.
 
 ## En images
 
@@ -180,14 +184,17 @@ d'Epic plutôt que sur des systèmes maison : le Game Animation Sample pour
 les déplacements, City Sample pour la foule, les voitures et la ville
 procédurale, le framework Mass pour des centaines de piétons et de
 voitures, Lyra pour le combat, Chaos Vehicles, StateTree, Perception et EQS
-pour la police. Le C++ maison (environ 69 000 lignes en deux modules) les
+pour la police. Le C++ maison (environ 95 000 lignes en deux modules) les
 relie à la ville de Lyon et aux règles du jeu.
 
 **La ville à partir de données ouvertes.** Des outils Python transforment
 les données de l'IGN, de la Métropole de Lyon et d'OpenStreetMap en niveau
 Unreal : immeubles à leur hauteur LiDAR, façades, trottoirs, arbres et
 mobilier urbain à leurs vraies coordonnées, voies de circulation pour le
-trafic Mass. Voir [tools/city](tools/city/) et
+trafic Mass. Des photos de rue partagées sur
+[Panoramax](https://panoramax.fr) donnent aux façades autour de la place
+Bellecour leurs vraies boutiques et leurs vraies fenêtres.
+Voir [tools/city](tools/city/) et
 [tools/geo-pipeline](tools/geo-pipeline/).
 
 **Chaque changement est joué avant d'entrer.** Un changement n'arrive sur
@@ -206,7 +213,10 @@ personne regarde la vidéo** : un candidat qui tient tous les chiffres peut
 encore être refusé sur ce que montrent les images. Plus d'une centaine de
 candidats sont passés par là depuis le 9 novembre 2026 (113 au moment
 d'écrire) ; les résultats sont dans le
-[tableau de bord](production/roadmap-status.fr.md).
+[tableau de bord](production/roadmap-status.fr.md). Les versions du 23 au
+25 décembre ont eu leurs propres essais automatiques, et l'une a été jouée à
+la main ; elles n'ont pas passé la porte, c'est pourquoi `next` et `main`
+n'ont pas bougé.
 
 **Un circuit de fuite, une grille.** Depuis le 24 novembre, la fuite n'est
 plus libre sur toute la carte : elle suit un tour fixe de 1,8 km, choisi
@@ -247,17 +257,17 @@ Toute la documentation, en français et en anglais :
 ## Feuille de route
 
 Des étapes courtes, dans l'ordre. Chacune se termine par **quelqu'un qui
-joue**, pas par une date : une étape commence quand la précédente est
-acceptée.
+joue**, pas par une date : seul un joueur peut accepter une étape, quoi que
+disent les mesures.
 
 | Étape | Quoi | État |
 | ---- | ---- | ---- |
 | **0. Comparer** | Jouer aux deux versions, en choisir une | ✅ Unreal, 22 décembre 2026 |
-| **1a. Fluide et net** | Une vraie partie en 1080p, à pied et en voiture, sans saccade visible ni flou gênant | 🟡 En cours |
-| **1b. Bouger** | Une marche et une conduite agréables, dix commandes au plus, 60 images/s sur le PC de référence | ⬜ |
-| **1c. Dans le navigateur** | Le jeu tourne sur un PC et se joue depuis Chrome (Pixel Streaming) | ⬜ |
-| **2. Fuir** | Circulation, vol, police, arrestation ou fuite réussie : la grille de 10 points, rejouée trois fois sans aide | ⬜ |
-| **3. Embellir** | Cinq vues qui tiennent à côté d'une vraie photo, de jour et de nuit | ⬜ |
+| **1a. Fluide et net** | Une vraie partie en 1080p, à pied et en voiture, sans saccade visible ni flou gênant | ✅ Joué, 24 décembre 2026 |
+| **1b. Bouger** | Une marche et une conduite agréables, dix commandes au plus, 60 images/s sur le PC de référence | 🟡 Fait et mesuré, attend la note d'un joueur |
+| **1c. Dans le navigateur** | Le jeu tourne sur un PC et se joue depuis Chrome (Pixel Streaming) | 🟡 Premiers essais sur le PC lui-même |
+| **2. Fuir** | Circulation, vol, police, arrestation ou fuite réussie : la grille de 10 points, rejouée trois fois sans aide | 🟡 Police et circulation bien mesurées, grille à relire |
+| **3. Embellir** | Cinq vues qui tiennent à côté d'une vraie photo, de jour et de nuit | 🟡 Passants et façades autour de Bellecour en cours |
 | **4. Raconter** | Une mission complète : le casse des pralines | ⬜ |
 
 Une ville plus grande, de nouvelles activités et le portage Mac attendent que
@@ -297,7 +307,7 @@ de taille :
 git lfs install
 git clone https://github.com/nic0lasm/Gran-Theft-Praline.git
 cd Gran-Theft-Praline
-git switch feat/next-candidate-115   # le dernier code Unreal joué
+git switch feat/assis-vivants   # ou une autre branche du tableau plus haut
 ```
 
 **À savoir :** la carte habillée et une partie des contenus de nos propres
@@ -316,20 +326,32 @@ Package et test macOS : `tools/build/package-mac.sh` puis
 <details>
 <summary><b>Commandes</b> (clavier et manette)</summary>
 
+Celles de la version Unreal actuelle. Le clavier est en AZERTY par défaut, le
+QWERTY se choisit dans les options.
+
 | Action | Clavier (AZERTY) | Clavier (QWERTY) | Manette |
 | ---- | ---- | ---- | ---- |
 | Se déplacer | Z Q S D | W A S D | Stick gauche |
 | Regarder | Souris | Souris | Stick droit |
 | Sprint (maintenir) | Maj gauche | Maj gauche | A / Croix |
 | Sauter, enjamber | Espace | Espace | X / Carré |
-| Première / troisième personne | V | V | View / Share |
+| S'accroupir | C | C | B / Rond |
+| Arme : appui bref pour dégainer, maintenir pour la roue | Tab | Tab | LB / L1 |
+| Viser, tirer ou frapper | Clic droit, clic gauche | Clic droit, clic gauche | LT, RT / L2, R2 |
+| Recharger | R | R | B / Rond |
+| Interagir, commencer un boulot | E | E | Croix droite |
 | Monter / descendre d'une voiture | F | F | Y / Triangle |
 | Accélérer / freiner, reculer | Z / S | W / S | Gâchette droite / gauche |
 | Tourner | Q / D | A / D | Stick gauche |
 | Frein à main | Espace | Espace | RB / R1 |
+| Regarder derrière, klaxon (en voiture) | C, H | C, H | Clic du stick droit, gauche |
+| Changer de vue | V | V | View / Share |
+| Carte, pause | M, Échap | M, Échap | Croix haut, Menu |
 
-Détails : [personnage](docs/gameplay/player-character.fr.md),
-[véhicules](docs/gameplay/vehicles.fr.md), [combat](docs/gameplay/combat.fr.md).
+La manette n'a pas été essayée à la main sur cette version. Détails :
+[personnage](https://github.com/nic0lasm/Gran-Theft-Praline/blob/feat/assis-vivants/docs/gameplay/player-character.fr.md),
+[sensations de marche et de conduite](https://github.com/nic0lasm/Gran-Theft-Praline/blob/feat/assis-vivants/docs/gameplay/feel.fr.md),
+[combat](https://github.com/nic0lasm/Gran-Theft-Praline/blob/feat/assis-vivants/docs/gameplay/combat.fr.md).
 
 </details>
 
@@ -382,6 +404,10 @@ sans elles, le jeu dessine les siennes. Pour les récupérer :
   LiDAR HD, RGE ALTI) et de la **Métropole de Lyon** (Licence Ouverte /
   Etalab), et **© les contributeurs d'OpenStreetMap**
   ([ODbL](https://opendatacommons.org/licenses/odbl/)).
+- Photos de rue utilisées pour les façades : publiées sur
+  [Panoramax](https://panoramax.fr) par la **Métropole de Lyon**, l'**IGN** et
+  **ecartip** (Licence Ouverte), et par **olimago**, **nuxper_np** et
+  **benoitdd** ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.fr)).
 - Photos de la vraie ville dans ce README : **Corentin Eustacchi**,
   Wikimedia Commons, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.fr),
   recadrées et redimensionnées ; les deux fichiers gardent cette licence.

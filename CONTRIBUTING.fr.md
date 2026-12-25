@@ -16,7 +16,7 @@ gelée.
 | Un ordinateur et un navigateur | Lancer la version web (plus bas) et signaler un plantage ou un endroit où le joueur reste coincé : [bug](https://github.com/nic0lasm/Gran-Theft-Praline/issues/new?template=bug.yml) |
 | Un Mac Apple Silicon | Essayer la [version 0.3.0](docs/releases/0.3.fr.md) et dire comment elle tourne |
 | Un compilateur C++, sans Unreal | Travailler les règles de la police, de la circulation ou de la conduite : elles sont testées hors du moteur (plus bas) |
-| Unreal Engine 5.8 sous Windows | L'étape 1a de la feuille de route : trouver les causes des saccades et du flou. Ouvrez d'abord une issue |
+| Unreal Engine 5.8 sous Windows | Le comportement des passants, de la circulation et de la police, et ce qu'ils coûtent à la carte graphique : voir [où on en est](README.fr.md#où-on-en-est). Ouvrez d'abord une issue |
 | L'œil pour les licences | Vérifier les crédits dans [THIRD_PARTY_NOTICES.fr.md](THIRD_PARTY_NOTICES.fr.md) et [assets/SOURCES.md](assets/SOURCES.md). Un crédit manquant est un défaut |
 
 Pas maintenant : nouvelles activités, ville plus grande, autres intérieurs,
@@ -61,10 +61,13 @@ pip install -r tools/city/requirements.txt
 python -I -m unittest discover -s tools/city/tests
 ```
 
-Le dernier code Unreal est sur
-[`feat/next-candidate-115`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/feat/next-candidate-115),
-en avance sur `main`. La carte habillée et les contenus d'Epic ne sont pas
-dans Git : une copie du dépôt ne reconstruit donc pas le jeu exact des images.
+Le dernier code Unreal est en avance sur `main`, sur
+[`feat/assis-vivants`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/feat/assis-vivants) (passants, combat, petits
+boulots) et
+[`fix/habitacle-et-contournements`](https://github.com/nic0lasm/Gran-Theft-Praline/tree/fix/habitacle-et-contournements)
+(conduite, circulation, voitures de police). La carte habillée et les contenus
+d'Epic ne sont pas dans Git : une copie du dépôt ne reconstruit donc pas le
+jeu exact.
 
 ## Proposer un changement
 

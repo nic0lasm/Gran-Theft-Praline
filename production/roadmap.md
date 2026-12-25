@@ -4,7 +4,8 @@
 *Version 7, 2026-12-22: both versions of the game were compared, and the
 Unreal game is the one that goes on. The web version is frozen. The
 milestones are now short steps, each ended by someone playing. Replaces
-version 6 (24 November); earlier versions stay in the Git history.*
+version 6 (24 November); earlier versions stay in the Git history. State of
+the steps updated on 25 December.*
 *Where each point stands: [roadmap-status.md](roadmap-status.md).
 Concept: [game-concept.md](../design/gdd/game-concept.md).
 Want to help? [CONTRIBUTING.md](../CONTRIBUTING.md).*
@@ -35,6 +36,7 @@ a big-studio game.
 | 24 to 28 November | The getaway circuit was chosen and holds on film (candidate 103, the latest to pass the gate). The police still do not reach the player reliably. Work stopped at candidate 115, with one more change on 2 December (116, never built into a tested package) |
 | 28 November to 22 December | Work moved to the web version in three.js: from one street to a large part of central Lyon, ten missions, many side activities |
 | 22 December | The web version was frozen after a last update of its controls. Candidate 115 was **played by hand for the first time**: a convincing image and a playable game, but visible stutter and blur |
+| 23 to 25 December | The stutter came from the video memory, which was full. Played again on 24 December: **smooth and sharp**. Walking, driving, the police, the traffic, the passers-by and the fronts round place Bellecour are reworked; of these, only the passers-by have been judged by a player: better, not good enough yet |
 
 Two lessons shape this version:
 
@@ -49,7 +51,7 @@ Two lessons shape this version:
 | | Unreal game | Web version (three.js) |
 | ---- | ---- | ---- |
 | Role | **The game.** All new work goes here | A playable demo, and the fallback |
-| State | Pre-alpha, candidate 115 | Online and complete in breadth, uneven in quality |
+| State | Pre-alpha, builds of 23 to 25 December | Online and complete in breadth, uneven in quality |
 | What it receives | The steps below | Fixes for crashes and blocked players only |
 
 Why Unreal: photorealism, physics and movement are where the engine already
@@ -57,7 +59,8 @@ provides a solid base, and where the web version starts from zero.
 
 **Playing from a browser stays a goal**, by streaming: the game runs on a PC
 and [Pixel Streaming](https://dev.epicgames.com/documentation/en-us/unreal-engine/pixel-streaming-in-unreal-engine)
-shows it in Chrome. This is planned, not built. It is meant for a personal
+shows it in Chrome. It works on the reference PC itself, and has not been
+tried from another computer yet. It is meant for a personal
 session, not for a public server.
 
 Unreal 5.9 can also export a game to the web, but Epic calls it
@@ -67,17 +70,18 @@ again in spring 2027.
 
 ## 4. The steps
 
-In order. A step starts when the previous one is accepted by someone who
-played it. **No dates are promised**; the order is what matters.
+Accepted in order, and only by someone who played them. Work on steps 1b, 1c,
+2 and 3 began between 23 and 25 December without waiting for each acceptance;
+automatic runs prepare it, they do not replace it. **No dates are promised.**
 
 | Step | What is done | Accepted when | State |
 | ---- | ---- | ---- | ---- |
 | **0. Compare** | Play both versions, choose one | One version is chosen | ✅ 22 December 2026 |
-| **1a. Smooth and sharp** | Find and fix the causes of the stutter and the blur; back up the content kept outside Git first | A real session at 1080p, on foot and by car, shows no visible stutter and no annoying blur. The slowest frames are measured, not only the average | 🟡 in progress |
-| **1b. Move** | Walking, camera, one car, ten controls at most | The player rates walking and driving at least 7 out of 10, at 60 fps or more at 1080p on the reference PC | ⬜ |
-| **1c. In the browser** | The same build shown in Chrome on another computer | The player finishes a drive from Chrome without being bothered by the delay, which is measured | ⬜ |
-| **2. Flee** | Traffic, theft, police, arrest or escape | The 10 points of the grid below hold, and the player plays the getaway three times without help | ⬜ last full reading: 3 out of 10 |
-| **3. Look right** | Façades, light, passers-by and furniture, on the loop only | Five views stand next to a real photo, by day and by night, still smooth | ⬜ first reading: 1 out of 5 |
+| **1a. Smooth and sharp** | Find and fix the causes of the stutter and the blur; back up the content kept outside Git first | A real session at 1080p, on foot and by car, shows no visible stutter and no annoying blur. The slowest frames are measured, not only the average | ✅ played on 24 December 2026 |
+| **1b. Move** | Walking, camera, one car, ten controls at most | The player rates walking and driving at least 7 out of 10, at 60 fps or more at 1080p on the reference PC | 🟡 measured targets met, waiting for the player's rating |
+| **1c. In the browser** | The same build shown in Chrome on another computer | The player finishes a drive from Chrome without being bothered by the delay, which is measured | 🟡 on the PC itself: 60 fps, 102 to 126 ms for 100 wanted |
+| **2. Flee** | Traffic, theft, police, arrest or escape | The 10 points of the grid below hold, and the player plays the getaway three times without help | 🟡 in progress; last full reading: 3 out of 10 (24 November) |
+| **3. Look right** | Façades, light, passers-by and furniture, on the loop only | Five views stand next to a real photo, by day and by night, still smooth | 🟡 in progress; only reading: 1 out of 5 (12 November) |
 | **4. Tell** | One mission: the praline heist, the getaway, the resale | The player finishes it in one go, without getting stuck | ⬜ |
 
 If a step is missed, it gets one round of fixes. If it is missed again, the
