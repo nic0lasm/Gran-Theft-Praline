@@ -612,9 +612,11 @@ private:
 	GTPPassBy::FWatch Watch;
 	GTPPassBy::FWays WaysThere;
 	GTPWalk::FRng PassByRng{77011u};
+	GTPWalk::FPoint PlaceAsked{1e9f, 1e9f};
 	double NextSending = 0.0;
 	double LastSendingLog = 0.0;
 	int32 SentThrough = 0;
+	int32 PutAtOnce = 0;
 	int32 NobodyToSend = 0;
 	int32 NoPlaceToSend = 0;
 	int32 SeenSum = 0;
@@ -698,6 +700,11 @@ private:
 
 	/** Five times a second: who begins something, which talks are over (GTPErrand::Decide). */
 	void GiveErrands(float Seconds);
+	/** People just put in the street are given something to do so many at a time, soon after one another; and lines of sight each time. */
+	static constexpr int32 NewAtOnce = 24;
+	static constexpr int32 MostLinesForErrands = 12;
+	int32 NewLeft = 0;
+	int32 LinesForErrands = 0;
 	/** A shop window beside a place of the walkway: where to stand and what to look at. */
 	bool FindWindow(const GTPWalk::FPoint& From, const GTPWalk::FPoint& Way, float Side, GTPWalk::FPoint& OutSpot, GTPWalk::FPoint& OutFaces) const;
 	/** The windows of the photographed fronts (shop_windows.py; without the file, or with -CrowdWindows=0: anywhere before them). */

@@ -397,18 +397,30 @@ le joueur est dans sa moitié ouest, aucune place ne convient, et la recherche p
 Les gens autour du joueur sont répartis sur tous les trottoirs à moins de 135 m, la plupart derrière des murs : sur les films du
 24 décembre, la rue des Archers ne montrait personne la moitié du temps, avec treize personnes à moins de 30 m. Quand moins de 14
 sont vues à l'image à moins de 50 m ou en route vers là, une de celles que personne n'a vues depuis 4 s, à 40 m ou plus, sans
-occupation et sans corps complet, est prise toutes les 0,4 s et mise sur un chemin de 50 m au plus qui passe par l'endroit situé
-35 m devant le joueur, plus loin quand il avance, avec un but au-delà (`GTPPassBy.h`). Elle est mise là où le joueur ne la voit
+occupation et sans corps complet, est prise toutes les 0,4 s et mise sur un chemin de 70 m au plus qui passe par l'endroit situé
+35 m devant le joueur, plus loin quand il avance, avec un but au-delà (`GTPPassBy.h`). Si cet endroit est derrière un mur, le plus
+proche que le joueur voit compte à sa place. Elle est mise là où le joueur ne la voit
 pas (`IsSeen`), à 25 m ou plus : personne n'apparaît ni ne disparaît à l'image, et il y a autant de monde qu'avant, les rues que
 personne ne regarde en ont moins. Pas au volant (plus de 7 m/s).
 
-- **Modèle** (`tools/pedestrians/pass_by_test.cpp`, avec les trottoirs de la carte en argument ; maisons devinées d'après les
-  trottoirs ; six fois 150 s) : à l'arrêt rue des Archers, 5 personnes vues puis 13, deux ou moins 33 % du temps puis jamais ; devant
-  les boutiques du départ, à 10 m du mur, 1 puis 4. En marchant ou en courant dans des rues animées, cela change peu.
-- **Coût :** huit personnes regardées par image et, de temps en temps, huit places essayées au plus, deux rayons chacune quand elles
+Quand il vient d'arriver (le départ, une mission, un hôpital : un saut de plus de 60 m), la rue elle-même est remplie dans la
+première seconde, avant qu'il ne la voie, à partir de 8 m ; ensuite les gens vont et viennent comme ci-dessus.
+
+**Les trottoirs doivent mener quelque part.** Ils s'arrêtaient à 60 m des maisons générées, au milieu de la plupart des rues de
+côté : au bout de la rue Simon Maupin (la « rue des Archers » des films), personne ne pouvait tourner le coin, et tout ce qui
+restait caché était plus loin que le chemin permis : 0 personne envoyée en 74 s. `pedestrians.py --join 140` suit une telle rue
+jusqu'à la suivante (ici la rue Gasparin) et la laisse coupée comme avant quand elle ne mène à rien : 755 trottoirs au lieu de 565.
+
+- **Modèle** (`tools/pedestrians/pass_by_test.cpp`, avec les trottoirs de la carte et le contour des maisons en arguments ; six
+  fois 150 s) : avec les anciens trottoirs il n'envoie personne au bout de la rue Simon Maupin, comme le jeu. Avec les nouveaux, 2
+  personnes y sont vues sans ce réglage et 12 avec, 13 au bout d'une seconde et demie ; devant les boutiques du départ, à 10 m du
+  mur, où l'image montre 12 m de trottoir, 0 puis 4. En marchant ou en courant dans des rues animées, cela change peu. Le premier
+  modèle devinait les maisons d'après les trottoirs, cachait une partie de la rue elle-même et promettait 13 personnes là où le jeu
+  n'en envoyait aucune.
+- **Coût :** huit personnes regardées par image (vingt pendant la première seconde) et, de temps en temps, seize places essayées au plus, deux rayons chacune quand elles
   sont dans l'image. Plus de corps complets sont à l'image : la fluidité est à mesurer de nouveau.
 - **Ligne de journal, toutes les 10 s :** `crowd: street: N people seen in the picture within 50 m (least N, 14 wanted), N on their
-  way; N sent through it, N times nobody to send, N times no place out of sight; N ms a frame (most N)`. « appeared before the
+  way; N put there as he came, N sent through it, N times nobody to send, N times no place out of sight; N ms a frame (most N)`. « appeared before the
   player's eyes » (plus haut) reste à 0.
 
 ## Des passants qui vont quelque part, et cela se voit (quatre interrupteurs)
@@ -460,7 +472,8 @@ main à l'oreille est placée d'après la tête et tourne avec elle (elle l'éta
 une femme qui regardait le joueur en téléphonant avait la main sur l'œil), et la tête ne tourne pas à plus de 20 degrés de ce
 côté. Le téléphone va de l'oreille à la bouche et dépasse devant les doigts. Attendu sur un
 film : à moins de 30 m, un tiers des gens occupés et un autre tiers avec quelque chose dans les mains, pas deux voisins qui
-font la même chose en cadence, pas de main dans un corps. La ligne « crowd: life » donne les nombres.
+font la même chose en cadence, pas de main dans un corps. La ligne « crowd: life » donne les nombres. Les gens
+qu'on vient de placer reçoivent une occupation 24 à la fois, à 0,05 s d'écart, au lieu des trois cents dans une même image (le journal lisait jusqu'à 2,9 ms dans la version `d52fb774`).
 
 **Certains s'assoient sur les bancs** (`-CrowdBenches=0` : personne). Un modèle dont le nom contient « Bench » est tâté en
 travers, en 13 points, avec une boule descendue sur ses triangles : on en tire la hauteur de l'assise, et l'avant et l'arrière

@@ -729,7 +729,7 @@ void UGTPCrowdSubsystem::Tick(float DeltaTime)
 		SinceFlow = 0.f;
 	}
 	SinceErrands += DeltaTime;
-	if (bLife && SinceErrands >= 0.2f)
+	if (bLife && SinceErrands >= (NewLeft > 0 ? 0.05f : 0.2f))
 	{
 		GiveErrands(FMath::Min(SinceErrands, 1.f));
 		SinceErrands = 0.f;
@@ -771,8 +771,9 @@ void UGTPCrowdSubsystem::SendThrough(float DeltaTime)
 		Watch.Resize(static_cast<std::size_t>(Entities.Num()));
 		NextSending = Now + 3.0; // everybody is looked at first
 	}
-	// A few of them a frame, each one about twice a second.
-	for (int32 Each = 0; Each < 8; ++Each)
+	// A few of them a frame, each one about twice a second; all of them at once when he has just come.
+	const bool bJustCome = Now <= PutAnywhereUntil;
+	for (int32 Each = 0; Each < (bJustCome ? 20 : 8); ++Each)
 	{
 		const std::size_t Who = Watch.Next();
 		const FGTPCrowdWalkerFragment* W = WalkerOf(static_cast<int32>(Who));
@@ -791,13 +792,16 @@ void UGTPCrowdSubsystem::SendThrough(float DeltaTime)
 	++SeenFrames;
 	const APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
 	const float PlayerSpeed = Pawn ? static_cast<float>(Pawn->GetVelocity().Size2D()) : 0.f;
-	if (Now >= NextSending && PlayerSpeed < PassBy.TooFast)
+	// He has just come: once the crowd is put back around him, the street is filled before he sees it, one a frame.
+	if ((bJustCome ? Now >= PutAnywhereUntil - 0.6 : Now >= NextSending) && PlayerSpeed < PassBy.TooFast)
 	{
 		NextSending = Now + static_cast<double>(PassBy.Every);
 		const GTPWalk::FPoint Place = GTPPassBy::PlaceLookedAt(Player, Sight.Look, PlayerSpeed, PassBy);
-		if (!WaysThere.Serves(Place, 400.f))
+		const GTPWalk::FSight Picture{Sight.Eye, Sight.Look, PictureCosHalf, FMath::Max(PassBy.Within, GTPWalk::Distance(Place, Player))};
+		if (GTPWalk::Distance(Place, PlaceAsked) > 400.f)
 		{
-			WaysThere.Look(Graph, Place, PassBy.Longest);
+			PlaceAsked = Place;
+			WaysThere.Look(Graph, GTPPassBy::PlaceSeen(Graph, Picture, Place, 1000.f, PassBy.Looks, [this](const GTPWalk::FPoint& Where) { return IsSeen(Where); }), PassBy.Longest);
 		}
 		// The furthest of those nobody has seen for a while, who are at nothing and do not run from anything.
 		int32 Taken = INDEX_NONE;
@@ -815,7 +819,7 @@ void UGTPCrowdSubsystem::SendThrough(float DeltaTime)
 				Watch.GiveUp(Who);
 			}
 			const float Away = GTPWalk::Distance(PlaceOf(*W), Player);
-			if (Away <= Furthest || !Watch.MayTake(Who, Now, PassBy) || W->Errand.IsOn() || W->Walker.FleeTimeLeft > 0.f || W->Walker.Pause > 0.f
+			if (Away <= Furthest || !Watch.MayTake(Who, Now, PassBy, bJustCome) || W->Errand.IsOn() || W->Walker.FleeTimeLeft > 0.f || W->Walker.Pause > 0.f
 				|| W->Walker.Down > 0.f || W->Walker.WaitSlot >= 0)
 			{
 				continue;
@@ -827,19 +831,39 @@ void UGTPCrowdSubsystem::SendThrough(float DeltaTime)
 				Taken = Index;
 			}
 		}
-		if (!WaysThere.IsEmpty() && SeenNow + Watch.CountOnTheirWay(Now, PassBy) < PassBy.Wanted)
+		if (!WaysThere.IsEmpty() && Watch.IsShort(Now, PassBy))
 		{
 			FGTPCrowdWalkerFragment* W = Taken != INDEX_NONE ? WalkerOf(Taken) : nullptr;
-			if (!W || IsSeen(PlaceOf(*W)))
+			const auto MayStand = [this, &PlaceOf, &Player, &Picture, bJustCome](const GTPWalk::FPoint& Where)
+			{
+				for (int32 Index = 0; Index < Entities.Num(); ++Index)
+				{
+					const FGTPCrowdWalkerFragment* Other = WalkerOf(Index);
+					if (Other && GTPWalk::Distance(PlaceOf(*Other), Where) < 150.f)
+					{
+						return false;
+					}
+				}
+				return bJustCome ? GTPWalk::Distance(Where, Player) < PassBy.Within && GTPWalk::IsLookedAt(Picture, Where) && IsSeen(Where) : !IsSeen(Where);
+			};
+			if (!W || (!bJustCome && IsSeen(PlaceOf(*W))))
 			{
 				++NobodyToSend;
 			}
-			else if (WaysThere.Put(Graph, Player, MinSpawnDistance, PassBy, PassByRng, Settings, [this](const GTPWalk::FPoint& Where) { return !IsSeen(Where); }, W->Walker))
+			else if (WaysThere.Put(Graph, Player, bJustCome ? PassBy.AtOnceFrom : MinSpawnDistance, PassBy, PassByRng, Settings, MayStand, W->Walker))
 			{
 				Settle(*W);
-				W->bNewHere = false; // he walks there, he is not put before a window
-				Watch.Sent(static_cast<std::size_t>(Taken), Now);
-				++SentThrough;
+				if (bJustCome)
+				{
+					Watch.PutNear(static_cast<std::size_t>(Taken), Now);
+					++PutAtOnce;
+				}
+				else
+				{
+					W->bNewHere = false; // he walks there, he is not put before a window
+					Watch.Sent(static_cast<std::size_t>(Taken), Now);
+					++SentThrough;
+				}
 			}
 			else
 			{
@@ -855,12 +879,13 @@ void UGTPCrowdSubsystem::SendThrough(float DeltaTime)
 		return;
 	}
 	LastSendingLog = Now;
-	GTP_TRACE(LogGTPCrowd, TEXT("crowd: street: %.1f people seen in the picture within %.0f m (least %d, %d wanted), %d on their way; %d sent through it, %d times nobody to send, %d times no place out of sight; %.3f ms a frame (most %.2f)"),
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: street: %.1f people seen in the picture within %.0f m (least %d, %d wanted), %d on their way; %d put there as he came, %d sent through it, %d times nobody to send, %d times no place out of sight; %.3f ms a frame (most %.2f)"),
 		static_cast<double>(SeenSum) / FMath::Max(1, SeenFrames), PassBy.Within / 100.f, SeenLeast, PassBy.Wanted, Watch.CountOnTheirWay(Now, PassBy),
-		SentThrough, NobodyToSend, NoPlaceToSend, SendingSeconds / FMath::Max(1, SeenFrames) * 1000.0, SlowestSending * 1000.0);
+		PutAtOnce, SentThrough, NobodyToSend, NoPlaceToSend, SendingSeconds / FMath::Max(1, SeenFrames) * 1000.0, SlowestSending * 1000.0);
 	SeenSum = 0;
 	SeenFrames = 0;
 	SentThrough = 0;
+	PutAtOnce = 0;
 	NobodyToSend = 0;
 	NoPlaceToSend = 0;
 	SendingSeconds = 0.0;
@@ -1016,6 +1041,11 @@ void UGTPCrowdSubsystem::GiveErrands(float Seconds)
 		Box.HalfWidth = Car.HalfWidth;
 	}
 	const GTPWalk::FPoint Player{static_cast<float>(PlayerLocation.X), static_cast<float>(PlayerLocation.Y)};
+	// Three hundred people come at once at the start and after a jump: a few of them at a time.
+	int32 New = 0;
+	NewLeft = 0;
+	LinesForErrands = 0;
+	const bool bAnywhere = Now <= PutAnywhereUntil;
 	for (int32 Index = 0; Index < Entities.Num(); ++Index)
 	{
 		FGTPCrowdWalkerFragment* W = WalkerOf(Index);
@@ -1030,9 +1060,11 @@ void UGTPCrowdSubsystem::GiveErrands(float Seconds)
 		Somebody.At = GTPWalk::FPoint{static_cast<float>(W->Location.X), static_cast<float>(W->Location.Y)};
 		// He may be put somewhere at once: just come, or behind the player and far enough not to be missed.
 		Somebody.bUnseen = W->bNewHere || (GTPWalk::Distance(Somebody.At, Player) > 5000.f && !GTPWalk::IsLookedAt(Sight, Somebody.At));
-		Somebody.bNew = W->bNewHere;
+		Somebody.bNew = W->bNewHere && New < NewAtOnce;
+		New += Somebody.bNew ? 1 : 0;
+		NewLeft += W->bNewHere && !Somebody.bNew ? 1 : 0;
 		Somebody.bLoaded = GTPErrand::WaysOf(W->Own).bBag;
-		W->bNewHere = false;
+		W->bNewHere = W->bNewHere && !Somebody.bNew;
 		Who.push_back(W);
 		if (W->Errand.IsOn())
 		{
@@ -1043,7 +1075,10 @@ void UGTPCrowdSubsystem::GiveErrands(float Seconds)
 		[this](const GTPWalk::FPoint& From, const GTPWalk::FPoint& Way, float Side, GTPWalk::FPoint& OutSpot, GTPWalk::FPoint& OutFaces)
 		{
 			return FindWindow(From, Way, Side, OutSpot, OutFaces);
-		}, ErrandTally, bBenches ? &StreetScan.GetBenches() : nullptr, [this](const GTPWalk::FPoint& Where) { return !IsSeen(Where); });
+		}, ErrandTally, bBenches ? &StreetScan.GetBenches() : nullptr, [this, bAnywhere](const GTPWalk::FPoint& Where)
+		{
+			return bAnywhere || !GTPWalk::IsLookedAt(Sight, Where) || (++LinesForErrands <= MostLinesForErrands && !IsSeen(Where));
+		});
 	StandingPeople.clear();
 	for (std::size_t Index = 0; Index < People.size(); ++Index)
 	{

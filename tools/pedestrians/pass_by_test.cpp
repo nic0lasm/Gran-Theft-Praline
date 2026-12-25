@@ -1,6 +1,7 @@
 // The street the player looks at is not left empty, and nobody appears in it (GTPPassBy.h).
 // g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/pass_by_test.cpp
-// With the walkways of a map: ./pass_by_test <Map>.walkways.csv [x y look-in-degrees ...] tells what is seen from there, before and after.
+// With the walkways of a map: ./pass_by_test <Map>.walkways.csv [houses.txt] [x y look-in-degrees ...] tells what is seen from there, before
+// and after. houses.txt: an outline a line, "x y;x y;...". Without it the houses are guessed, and hide too much of a street.
 
 #include "GTPPassBy.h"
 
@@ -91,21 +92,30 @@ bool Load(const char* Path, FGraph& G)
 	return !G.Edges.empty();
 }
 
-/** No houses are known here: what is further than Street from every walkway is taken for one. In squares of 1 m. */
+/**
+ * What hides people, in squares of half a metre: the houses of a file, or else all that is further than Street from every
+ * walkway. Some walkways run a little into the houses of the file, where the game draws none: a strip along them is free.
+ */
 class FHouses
 {
 public:
-	FHouses(const FGraph& G, const FPoint& Middle, float InHalf, float Street) : From{Middle.X - InHalf, Middle.Y - InHalf}, Side(static_cast<int>(InHalf / 50.f)), Free(static_cast<std::size_t>(Side) * static_cast<std::size_t>(Side), 0)
+	FHouses(const FGraph& G, const FPoint& Middle, float InHalf, float Street, const std::vector<std::vector<FPoint>>& Known = {})
+		: From{Middle.X - InHalf, Middle.Y - InHalf}, Side(static_cast<int>(2.f * InHalf / Cell)), Free(static_cast<std::size_t>(Side) * static_cast<std::size_t>(Side), Known.empty() ? 0 : 1)
 	{
-		const int Round = static_cast<int>(Street / 100.f);
-		for (const FEdge& E : G.Edges)
+		for (const std::vector<FPoint>& House : Known)
 		{
+			Build(House);
+		}
+		const int Round = static_cast<int>((Known.empty() ? Street : 250.f) / Cell);
+		for (std::size_t Each = 0; Each < G.Edges.size(); ++Each)
+		{
+			const FEdge& E = G.Edges[Each];
 			for (float S = 0.f; S < E.Length; S += 100.f)
 			{
 				FPoint P, D;
 				SampleEdge(E, S, P, D);
-				const int CX = static_cast<int>((P.X - From.X) / 100.f);
-				const int CY = static_cast<int>((P.Y - From.Y) / 100.f);
+				const int CX = static_cast<int>((P.X - From.X) / Cell);
+				const int CY = static_cast<int>((P.Y - From.Y) / Cell);
 				if (CX < -Round || CY < -Round || CX > Side + Round || CY > Side + Round)
 				{
 					continue;
@@ -116,7 +126,7 @@ public:
 					{
 						if ((X - CX) * (X - CX) + (Y - CY) * (Y - CY) <= Round * Round)
 						{
-							Free[static_cast<std::size_t>(X) * static_cast<std::size_t>(Side) + static_cast<std::size_t>(Y)] = 1;
+							At(X, Y) = 1;
 						}
 					}
 				}
@@ -126,10 +136,10 @@ public:
 	bool Hides(const FPoint& A, const FPoint& B) const
 	{
 		const float Long = Distance(A, B);
-		for (float S = 0.f; S < Long; S += 80.f)
+		for (float S = 0.f; S < Long; S += 40.f)
 		{
-			const int X = static_cast<int>((A.X + (B.X - A.X) * S / Long - From.X) / 100.f);
-			const int Y = static_cast<int>((A.Y + (B.Y - A.Y) * S / Long - From.Y) / 100.f);
+			const int X = static_cast<int>((A.X + (B.X - A.X) * S / Long - From.X) / Cell);
+			const int Y = static_cast<int>((A.Y + (B.Y - A.Y) * S / Long - From.Y) / Cell);
 			if (X < 0 || Y < 0 || X >= Side || Y >= Side || !Free[static_cast<std::size_t>(X) * static_cast<std::size_t>(Side) + static_cast<std::size_t>(Y)])
 			{
 				return true;
@@ -139,15 +149,76 @@ public:
 	}
 
 private:
+	static constexpr float Cell = 50.f;
+	char& At(int X, int Y) { return Free[static_cast<std::size_t>(X) * static_cast<std::size_t>(Side) + static_cast<std::size_t>(Y)]; }
+	/** Fills an outline, row by row. */
+	void Build(const std::vector<FPoint>& House)
+	{
+		float Low = 1e9f, High = -1e9f;
+		for (const FPoint& P : House)
+		{
+			Low = std::min(Low, P.X);
+			High = std::max(High, P.X);
+		}
+		for (int X = std::max(0, static_cast<int>((Low - From.X) / Cell)); X <= std::min(Side - 1, static_cast<int>((High - From.X) / Cell)); ++X)
+		{
+			const float Row = From.X + (static_cast<float>(X) + 0.5f) * Cell;
+			std::vector<float> Walls;
+			for (std::size_t I = 0; I < House.size(); ++I)
+			{
+				const FPoint& A = House[I];
+				const FPoint& B = House[(I + 1) % House.size()];
+				if ((A.X <= Row) != (B.X <= Row))
+				{
+					Walls.push_back(A.Y + (B.Y - A.Y) * (Row - A.X) / (B.X - A.X));
+				}
+			}
+			std::sort(Walls.begin(), Walls.end());
+			for (std::size_t I = 1; I < Walls.size(); I += 2)
+			{
+				for (int Y = std::max(0, static_cast<int>((Walls[I - 1] - From.Y) / Cell)); Y <= std::min(Side - 1, static_cast<int>((Walls[I] - From.Y) / Cell)); ++Y)
+				{
+					At(X, Y) = 0;
+				}
+			}
+		}
+	}
+
 	FPoint From;
 	int Side = 0;
 	std::vector<char> Free;
 };
 
+/** The outlines of houses, one a line: x y;x y;... in the units of the walkways. */
+std::vector<std::vector<FPoint>> LoadHouses(const char* Path)
+{
+	std::vector<std::vector<FPoint>> Out;
+	std::ifstream In(Path);
+	for (std::string Line; std::getline(In, Line);)
+	{
+		std::vector<FPoint> House;
+		std::stringstream Points(Line);
+		for (std::string Point; std::getline(Points, Point, ';');)
+		{
+			FPoint P;
+			if (std::sscanf(Point.c_str(), "%f %f", &P.X, &P.Y) == 2)
+			{
+				House.push_back(P);
+			}
+		}
+		if (House.size() > 2)
+		{
+			Out.push_back(House);
+		}
+	}
+	return Out;
+}
+
 struct FRun
 {
 	double Mean = 0.0;
 	double Empty = 0.0; // part of the time with two people or fewer
+	double AtFirst = 0.0; // people seen after a second and a half
 	int Least = 1000;
 	int Most = 0;
 	double FillSeconds = -1.0;
@@ -184,6 +255,7 @@ FRun Play(const FGraph& G, const FHouses& Houses, FPoint Player, FPoint Look, fl
 	FRun Out;
 	const float Dt = 1.f / 30.f;
 	double NextSend = 0.0;
+	FPoint Asked{1e9f, 1e9f};
 	FSettings Alone = Walk;
 	Alone.bBrake = false;
 	FWalker Hero;
@@ -250,22 +322,25 @@ FRun Play(const FGraph& G, const FHouses& Houses, FPoint Player, FPoint Look, fl
 		const auto Began = std::chrono::steady_clock::now();
 		if (bSend)
 		{
-			for (int Each = 0; Each < 8; ++Each)
+			// He has just come: everybody is looked at in a few frames, and the street is filled before he sees it.
+			const bool bJustCome = Now < 1.0;
+			for (int Each = 0; Each < (bJustCome ? 40 : 8); ++Each)
 			{
 				const std::size_t Who = Watch.Next();
 				FPoint At, Way;
 				Locate(G, Crowd[Who], At, Way);
 				Watch.Saw(Who, IsSeen(At), Distance(At, Player) < S.Within && IsLookedAt(Picture, At), Now);
 			}
-			// Once everybody was looked at.
-			const bool bDue = Frame > 40 && Now >= NextSend;
+			const bool bDue = Now >= 0.4 && (bJustCome || Now >= NextSend);
 			if (bDue)
 			{
 				NextSend = Now + static_cast<double>(S.Every);
-				const FPoint Place = GTPPassBy::PlaceLookedAt(Player, Look, Speed, S);
-				if (!Ways.Serves(Place, 400.f))
+				const FPoint Ahead = GTPPassBy::PlaceLookedAt(Player, Look, Speed, S);
+				if (Distance(Ahead, Asked) > 400.f)
 				{
-					Ways.Look(G, Place, S.Longest);
+					Asked = Ahead;
+					const FSight Street{Player, Look, Picture.CosHalf, std::max(S.Within, Distance(Ahead, Player))};
+					Ways.Look(G, GTPPassBy::PlaceSeen(G, Street, Ahead, 1000.f, S.Looks, IsSeen), S.Longest);
 				}
 				for (std::size_t I = 0; I < Crowd.size(); ++I)
 				{
@@ -275,7 +350,7 @@ FRun Play(const FGraph& G, const FHouses& Houses, FPoint Player, FPoint Look, fl
 					}
 				}
 			}
-			if (bDue && Watch.CountNear() + Watch.CountOnTheirWay(Now, S) < S.Wanted)
+			if (bDue && Watch.IsShort(Now, S))
 			{
 				std::size_t Taken = Crowd.size();
 				float Furthest = S.TakenFrom;
@@ -284,14 +359,20 @@ FRun Play(const FGraph& G, const FHouses& Houses, FPoint Player, FPoint Look, fl
 				{
 					FPoint At, Way;
 					Locate(G, Crowd[I], At, Way);
-					if (Watch.MayTake(I, Now, S) && Distance(At, Player) > Furthest)
+					if (Watch.MayTake(I, Now, S, bJustCome) && Distance(At, Player) > Furthest)
 					{
 						Furthest = Distance(At, Player);
 						Taken = I;
 						TakenAt = At;
 					}
 				}
-				if (Taken < Crowd.size() && !IsSeen(TakenAt) && Ways.Put(G, Player, 2500.f, S, Rng, Walk, [&](const FPoint& Where) { return !IsSeen(Where); }, Crowd[Taken]))
+				const auto MayStand = [&](const FPoint& Where) { return bJustCome ? Distance(Where, Player) < S.Within && IsLookedAt(Picture, Where) && IsSeen(Where) : !IsSeen(Where); };
+				const bool bTaken = Taken < Crowd.size() && (bJustCome || !IsSeen(TakenAt)) && Ways.Put(G, Player, bJustCome ? S.AtOnceFrom : 2500.f, S, Rng, Walk, MayStand, Crowd[Taken]);
+				if (bTaken && bJustCome)
+				{
+					Watch.PutNear(Taken, Now);
+				}
+				else if (bTaken)
 				{
 					Watch.Sent(Taken, Now);
 					++Out.Sent;
@@ -313,6 +394,10 @@ FRun Play(const FGraph& G, const FHouses& Houses, FPoint Player, FPoint Look, fl
 				Locate(G, W, At, Way);
 				Seen += Distance(At, Player) < S.Within && IsLookedAt(Picture, At) && !Houses.Hides(Player, At) ? 1 : 0;
 				Around += Distance(At, Player) < 13500.f ? 1 : 0;
+			}
+			if (Frame == 45)
+			{
+				Out.AtFirst = Seen;
 			}
 			if (Out.FillSeconds < 0.0 && Seen >= 8)
 			{
@@ -344,6 +429,7 @@ FRun Several(const FGraph& G, const FHouses& Houses, const FPoint& Player, const
 		const FRun One = Play(G, Houses, Player, Look, Speed, bSend, 150.f, Seed);
 		All.Mean += One.Mean / 6.0;
 		All.Empty += One.Empty / 6.0;
+		All.AtFirst += One.AtFirst / 6.0;
 		All.Away += One.Away / 6.0;
 		All.Least = std::min(All.Least, One.Least);
 		All.Most = std::max(All.Most, One.Most);
@@ -359,8 +445,8 @@ FRun Several(const FGraph& G, const FHouses& Houses, const FPoint& Player, const
 
 void Tell(const char* What, const FRun& R)
 {
-	std::printf("     %s: %.1f people seen within 50 m (%d to %d), two or fewer %.0f %% of the time, eight after %.0f s at most; %.0f others around; %d sent in six times, %d appeared in sight, %d taken in sight; %d lines of sight and %.2f ms in a frame at most\n",
-		What, R.Mean, R.Least, R.Most, 100.0 * R.Empty, R.FillSeconds, R.Away, R.Sent, R.Appeared, R.TakenInSight, R.MostLines, R.SlowestMs);
+	std::printf("     %s: %.1f people seen within 50 m (%d to %d), two or fewer %.0f %% of the time, %.1f at first, eight after %.0f s at most; %.0f others around; %d sent in six times, %d appeared in sight, %d taken in sight; %d lines of sight and %.2f ms in a frame at most\n",
+		What, R.Mean, R.Least, R.Most, 100.0 * R.Empty, R.AtFirst, R.FillSeconds, R.Away, R.Sent, R.Appeared, R.TakenInSight, R.MostLines, R.SlowestMs);
 }
 } // namespace
 
@@ -379,12 +465,15 @@ int main(int Argc, char** Argv)
 		JoinNear(G);
 		FindGoals(G);
 		FindKerbs(G);
-		for (int Arg = 2; Arg + 2 < Argc; Arg += 3)
+		const bool bHouses = Argc % 3 == 0;
+		const std::vector<std::vector<FPoint>> Known = bHouses ? LoadHouses(Argv[2]) : std::vector<std::vector<FPoint>>();
+		std::printf("%d walkways, %d houses known\n", static_cast<int>(G.Edges.size()), static_cast<int>(Known.size()));
+		for (int Arg = bHouses ? 3 : 2; Arg + 2 < Argc; Arg += 3)
 		{
 			const FPoint Player{static_cast<float>(std::atof(Argv[Arg])), static_cast<float>(std::atof(Argv[Arg + 1]))};
 			const float Turn = static_cast<float>(std::atof(Argv[Arg + 2])) * 3.14159265f / 180.f;
 			std::printf("at %s %s, looking at %s degrees\n", Argv[Arg], Argv[Arg + 1], Argv[Arg + 2]);
-			const FHouses Houses(G, Player, 90000.f, 450.f);
+			const FHouses Houses(G, Player, 30000.f, 450.f, Known);
 			for (const float Speed : {0.f, 140.f, 450.f})
 			{
 				Tell(Speed > 0.f ? (Speed > 200.f ? "runs, before" : "walks, before") : "stands, before", Several(G, Houses, Player, {std::cos(Turn), std::sin(Turn)}, Speed, false));
@@ -396,7 +485,7 @@ int main(int Argc, char** Argv)
 	G = Town();
 	FindGoals(G);
 	const FPoint Player{51000.f, 48000.f};
-	const FHouses Houses(G, Player, 90000.f, 450.f);
+	const FHouses Houses(G, Player, 30000.f, 450.f);
 	for (const float Speed : {0.f, 140.f, 450.f})
 	{
 		const FRun Before = Several(G, Houses, Player, {1.f, 0.f}, Speed, false);
@@ -404,9 +493,10 @@ int main(int Argc, char** Argv)
 		Tell("before", Before);
 		Tell("after ", After);
 		Check(After.Mean > 1.2 * Before.Mean && After.Empty <= Before.Empty, "more people in the street he looks at", After.Mean);
+		Check(After.AtFirst >= 8.0, "...as soon as he comes", After.AtFirst);
 		Check(After.Most <= 28, "...not a crowd", After.Most);
 		Check(After.Appeared == 0 && After.TakenInSight == 0, "...nobody appears nor vanishes before his eyes", After.Appeared);
-		Check(After.MostLines <= 2 * (8 + 1 + GTPPassBy::FSettings().Tries), "...lines of sight in a frame", After.MostLines);
+		Check(After.MostLines <= 2 * (40 + 1 + GTPPassBy::FSettings().Asked + GTPPassBy::FSettings().Looks), "...lines of sight in a frame", After.MostLines);
 	}
 	std::printf("%s\n", Failures == 0 ? "pass_by_test: all good" : "pass_by_test: FAILED");
 	return Failures == 0 ? 0 : 1;

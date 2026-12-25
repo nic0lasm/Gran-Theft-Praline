@@ -368,18 +368,28 @@ the west half of it no place fits, and the search took 136 ms of a frame of 141 
 The people around the player are spread over all the walkways within 135 m, most of them behind walls: on the films of 24
 December, rue des Archers showed nobody half of the time with thirteen people within 30 m. When fewer than 14 are seen in the
 picture within 50 m or on their way there, one of those nobody has seen for 4 s, 40 m away or more, at nothing and without a full
-body, is taken every 0.4 s and put on a way of 50 m at most that leads by the place 35 m before the player, further when he moves,
-and given somewhere to go beyond it (`GTPPassBy.h`). He is put where the player does not see him (`IsSeen`), 25 m off or more, so
+body, is taken every 0.4 s and put on a way of 70 m at most that leads by the place 35 m before the player, further when he moves,
+and given somewhere to go beyond it (`GTPPassBy.h`). When that place is behind a wall, the nearest one he sees counts instead. He is put where the player does not see him (`IsSeen`), 25 m off or more, so
 nobody appears nor vanishes in the picture, and there are as many people as before: the streets nobody looks at have fewer. Not at
 the wheel (faster than 7 m/s).
 
-- **Model** (`tools/pedestrians/pass_by_test.cpp`, with the walkways of the map as argument; houses guessed from the walkways; six
-  times 150 s): standing in rue des Archers, 5 people seen then 13, two or fewer 33 % of the time then never; before the shops of the
-  start, 10 m from the wall, 1 then 4. Walking and running along busy streets it changes little.
-- **Cost:** eight people looked at a frame and eight places tried at most now and then, two rays each when they are in the picture.
+When he has just come (the start, a mission, a hospital: a jump of more than 60 m), the street itself is filled within the first
+second, before he sees it, from 8 m on; people then come and go as above.
+
+**The walkways must lead somewhere.** They stopped 60 m from the generated houses, in the middle of most side streets: at the end
+of rue Simon Maupin (the "rue des Archers" of the films) nobody could come round the corner, and all that was left hidden was
+further than the way allowed: 0 people sent in 74 s. `pedestrians.py --join 140` follows such a street to the next one (rue
+Gasparin there) and leaves it cut as before when it leads nowhere: 755 walkways instead of 565.
+
+- **Model** (`tools/pedestrians/pass_by_test.cpp`, with the walkways of the map and the outlines of the houses as arguments; six times
+  150 s): with the former walkways it sends nobody at the end of rue Simon Maupin, as the game did. With the longer ones, 2 people
+  seen there without this and 12 with it, 13 after a second and a half; before the shops of the start, 10 m from the wall, where
+  the picture shows 12 m of pavement, 0 then 4. Walking and running along busy streets it changes little. The first model guessed
+  the houses from the walkways, hid part of the street itself and promised 13 people where the game sent none.
+- **Cost:** eight people looked at a frame (twenty in the first second) and sixteen places tried at most now and then, two rays each when they are in the picture.
   More full bodies are in the picture: the frame rate is to be read again.
-- **The log line, every 10 s:** `crowd: street: N people seen in the picture within 50 m (least N, 14 wanted), N on their way; N sent
-  through it, N times nobody to send, N times no place out of sight; N ms a frame (most N)`. "appeared before the player's eyes" (above)
+- **The log line, every 10 s:** `crowd: street: N people seen in the picture within 50 m (least N, 14 wanted), N on their way; N put
+  there as he came, N sent through it, N times nobody to send, N times no place out of sight; N ms a frame (most N)`. "appeared before the player's eyes" (above)
   stays 0.
 
 ## People who go somewhere, seen as such (four switches)
@@ -428,7 +438,8 @@ placed from the head and turns with it (it was placed from the shoulders: on a f
 player as she called had her hand on her eye), and the head turns 20 degrees at most to that side. The phone goes from the ear
 to the mouth and stands out before the fingers. Expected on a film: within 30 m a third of
 the people at something and another third with something in their hands, no two neighbours doing the same in step, no hand in a
-body. The line "crowd: life" gives the counts.
+body. The line "crowd: life" gives the counts. People just put in the street are given something
+to do 24 at a time, 0.05 s apart, instead of all three hundred in one frame (the log read up to 2.9 ms in version `d52fb774`).
 
 **Some sit on the benches** (`-CrowdBenches=0`: nobody). A mesh whose name has "Bench" in it is felt across, in 13 places, with
 a ball let down on its triangles: that tells the height of the seat, and its front from its back (`GTPSeat.h`,

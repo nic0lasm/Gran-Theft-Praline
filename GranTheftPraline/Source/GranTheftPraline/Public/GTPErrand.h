@@ -475,6 +475,7 @@ inline void Decide(const GTPWalk::FGraph& G, std::vector<FSomebody>& People, std
 		Things.push_back(AsThing(Spot));
 		return true;
 	};
+	const auto MayAppear = [&IsUnseen](bool bAtOnce, const GTPWalk::FPoint& Spot) { return !bAtOnce || !IsUnseen || IsUnseen(Spot); };
 	for (std::size_t Index = 0; Index < People.size(); ++Index)
 	{
 		FSomebody& P = People[Index];
@@ -503,7 +504,7 @@ inline void Decide(const GTPWalk::FGraph& G, std::vector<FSomebody>& People, std
 			// The bench is among the things: its places are nearer to it than others stand.
 			const GTPSeat::FMayTake MayTake = [&](const GTPSeat::FPlace& Each)
 			{
-				return IsRoom(Things, P.At, Each.Spot, !bAtOnce, 24.f) && (!bAtOnce || !IsUnseen || IsUnseen(Each.Spot));
+				return IsRoom(Things, P.At, Each.Spot, !bAtOnce, 24.f) && MayAppear(bAtOnce, Each.Spot);
 			};
 			const GTPSeat::FMayTake IsFreePlace = [&](const GTPSeat::FPlace& Each)
 			{
@@ -531,7 +532,7 @@ inline void Decide(const GTPWalk::FGraph& G, std::vector<FSomebody>& People, std
 				GTPWalk::FPoint Spot, Faces;
 				const GTPWalk::FPoint From = PointBy(G, *P.Walker, Ahead, 0.f, Way);
 				// Not over the road to the shops of the other side.
-				if (FindWindow(From, Way, Side, Spot, Faces) && GTPWalk::Distance(From, Spot) < Half + S.WindowOff && IsRoom(Things, P.At, Spot, !bAtOnce) && Sends(P, Edge, EKind::Window, Spot, Faces, Rng.Range(S.WindowMin, S.WindowMax), bAtOnce))
+				if (FindWindow(From, Way, Side, Spot, Faces) && GTPWalk::Distance(From, Spot) < Half + S.WindowOff && IsRoom(Things, P.At, Spot, !bAtOnce) && MayAppear(bAtOnce, Spot) && Sends(P, Edge, EKind::Window, Spot, Faces, Rng.Range(S.WindowMin, S.WindowMax), bAtOnce))
 				{
 					bFound = true;
 					break;
@@ -547,7 +548,7 @@ inline void Decide(const GTPWalk::FGraph& G, std::vector<FSomebody>& People, std
 			const GTPWalk::FPoint Spot = PointBy(G, *P.Walker, Ahead, Left, Way);
 			const float Turn = Rng.Range(-0.8f, 0.8f);
 			const GTPWalk::FPoint Faces{Spot.X + 200.f * (-Way.Y * Hand + Way.X * Turn), Spot.Y + 200.f * (Way.X * Hand + Way.Y * Turn)};
-			const bool bFound = IsRoom(Things, P.At, Spot, !bAtOnce) && Sends(P, Edge, EKind::Phone, Spot, Faces, Rng.Range(S.PhoneMin, S.PhoneMax), bAtOnce);
+			const bool bFound = IsRoom(Things, P.At, Spot, !bAtOnce) && MayAppear(bAtOnce, Spot) && Sends(P, Edge, EKind::Phone, Spot, Faces, Rng.Range(S.PhoneMin, S.PhoneMax), bAtOnce);
 			++(bFound ? Tally.Phone : Tally.NoPlace);
 			continue;
 		}
@@ -596,7 +597,7 @@ inline void Decide(const GTPWalk::FGraph& G, std::vector<FSomebody>& People, std
 		for (int Seat = 0; Seat < Group.Size && bRoom; ++Seat)
 		{
 			const FSomebody& Who = Seat == 0 ? P : People[With[static_cast<std::size_t>(Seat - 1)]];
-			bRoom = IsRoom(Things, Who.At, SpotIn(Group, Seat, S), !bAtOnce);
+			bRoom = IsRoom(Things, Who.At, SpotIn(Group, Seat, S), !bAtOnce) && MayAppear(bAtOnce, SpotIn(Group, Seat, S));
 		}
 		if (!bRoom)
 		{

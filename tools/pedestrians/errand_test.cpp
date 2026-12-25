@@ -257,6 +257,35 @@ int main()
 	Check(Busy > 0.30 && Busy < 0.55, "a third to a half of the street is at something", Busy);
 	Check(First > 0.25, "and from the first frame", First);
 
+	// Somebody new is put before a window at once only where the player does not see the spot.
+	for (const bool bHidden : {true, false})
+	{
+		const GTPWalk::FGraph G = Street(9000.f, 500.f);
+		GTPWalk::FRng Rng(5);
+		int Put = 0;
+		for (int I = 0; I < 200; ++I)
+		{
+			GTPWalk::FWalker W;
+			W.Edge = 0;
+			W.S = 3000.f;
+			FErrand E;
+			GTPStreetThings::FAside Aside;
+			std::vector<FSomebody> Crowd(1);
+			Crowd[0].Walker = &W;
+			Crowd[0].Errand = &E;
+			Crowd[0].Aside = &Aside;
+			Crowd[0].At = {3000.f, 100.f};
+			Crowd[0].bUnseen = Crowd[0].bNew = true;
+			std::vector<FGroup> Groups;
+			std::vector<GTPStreetThings::FThing> Things;
+			FTally Tally;
+			Decide(G, Crowd, Groups, Things, 0.0, 0.2f, Rng, FSettings(), [](const GTPWalk::FPoint&, const GTPWalk::FPoint&, float, GTPWalk::FPoint&, GTPWalk::FPoint&) { return false; }, Tally, nullptr,
+				[bHidden](const GTPWalk::FPoint&) { return bHidden; });
+			Put += Crowd[0].bPut ? 1 : 0;
+		}
+		Check(bHidden ? Put > 5 : Put == 0, bHidden ? "who has just come is at something at once, out of sight" : "...and never before the player's eyes", Put);
+	}
+
 	const FSaw Narrow = Live(180.f, 40, false, 9);
 	Check(Narrow.Tally.Groups == 0 && Narrow.Tally.Window == 0, "nobody blocks a narrow pavement to talk", Narrow.Tally.Groups);
 	Check(Narrow.Jump < 7.f, "narrow: nobody jumps (cm)", Narrow.Jump);
