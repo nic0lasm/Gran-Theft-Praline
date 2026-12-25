@@ -139,6 +139,9 @@ struct GRANTHEFTPRALINE_API FGTPLaneFollower
 	 *  moves: the way is looked for again every 2 s, keeping the lanes the car can no longer avoid at its speed. */
 	bool bRouteToGoal = false;
 
+	/** A driver who has somewhere to go: StartNear never takes a lane from which every way ends at a dead end. */
+	bool bGoesOnOnly = false;
+
 	/** A lane the way must not end on (the dead end its driver has just turned round in); INDEX_NONE for none. */
 	int32 AvoidLane = INDEX_NONE;
 
@@ -503,6 +506,8 @@ public:
 	 * player can take it. nullptr when no spot was free. Costs nothing unless called (missions).
 	 * Spots near a lane's end, on a bend or with the body over another lane are left out; when
 	 * bQuietMiss is false (a request that must be met) they are taken if no other spot is free.
+	 * The car of a mission (any tag but the street's own GTPStreetParked) is to be driven off: beside a
+	 * lane from which some way goes on (FGTPTrafficLane::bNeverEnds) unless nothing else is free.
 	 */
 	AGTPVehicle* SpawnParkedVehicle(FName Tag, const FVector& Near, float RadiusCm, TSubclassOf<AGTPVehicle> Class = nullptr, bool bQuietMiss = false);
 
@@ -803,15 +808,17 @@ public:
 	float LeftCarRemoveDistance = 8000.f;
 
 	/** Lane and point closest to Location whose direction is within 60 degrees of YawDegrees; bFlightCircuitOnly: among
-	 *  the lanes of the flight circuit (lap and approach) only. */
-	bool FindNearestLane(const FVector& Location, float YawDegrees, float MaxDistanceCm, int32& OutLane, int32& OutPoint, bool bFlightCircuitOnly = false) const;
+	 *  the lanes of the flight circuit (lap and approach) only; bGoesOnOnly: not those that all end at a dead end. */
+	bool FindNearestLane(const FVector& Location, float YawDegrees, float MaxDistanceCm, int32& OutLane, int32& OutPoint, bool bFlightCircuitOnly = false,
+		bool bGoesOnOnly = false) const;
 
 	/**
 	 * A point to drive to in order to join the nearest lane, whatever its
 	 * direction: AheadCm further along that lane, so the car meets it at an
 	 * angle and can then follow it. False when no lane is within MaxDistanceCm.
+	 * bGoesOnOnly: as above.
 	 */
-	bool FindJoinPoint(const FVector& Location, float MaxDistanceCm, float AheadCm, FVector& OutPoint) const;
+	bool FindJoinPoint(const FVector& Location, float MaxDistanceCm, float AheadCm, FVector& OutPoint, bool bGoesOnOnly = false) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Traffic")
 	TArray<FGTPTrafficLane> Lanes;

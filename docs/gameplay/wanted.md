@@ -12,8 +12,8 @@ A crime of one kind is looked at once every half second (`FGTPCrimeReportGate`):
 |---|---|---|---|---|
 | Takes a car (seen) | CarTheft | 25 | 1 | `AGTPVehicle` |
 | Runs into a pedestrian | HitPedestrian | 35 | 1 | `AGTPVehicle` |
-| Runs into another car | HitVehicle | 12 | 0 | `AGTPVehicle` |
-| Runs into a police car | HitPolice | 45 | 1 | `AGTPVehicle` |
+| Crashes into another car at 30 km/h or more, mostly his doing | HitVehicle | 12 | 0 | `AGTPVehicle` |
+| Runs into a police car at 15 km/h or more, mostly his doing | HitPolice | 45 | 1 | `AGTPVehicle` |
 | Hurts someone (gun or fists) | Assault | 15 | 0 | combat events |
 | Hurts a police officer | HitPolice | 45 | 1 | combat events |
 | Fires a gun (once per 5 s burst) | ShotsFired | 20 | 1 | combat events |
@@ -22,6 +22,17 @@ A crime of one kind is looked at once every half second (`FGTPCrimeReportGate`):
 | Kills a police officer | KillPolice | 130 | 3 | combat events |
 
 Crimes add up: car theft, then a shot, then a hit on a police car is already 3 stars.
+
+**A bump is not a crime** (`GTPCarCrash.h`, tested in `tools/vehicles/wanted_sim/car_crash_test.cpp`; `-CrashFault=0`: as
+before). Until 25/12 any touch of a car above 12 km/h was one, whoever drove into whom, and two of them made a star,
+however far apart. In nine missions played by the test that day 13 were reported, 12 of them at 28 km/h or less, five
+while backing out of a queue; two missions ended with an arrest that began so. What counts now is the speed at which
+the two bodies close in, along the line of the touch, just before it: 30 km/h for a car, 15 for a police car, and
+his part of it must be the larger one. Being run into, scraping along a parked car and backing into the car behind are no crimes.
+Somebody on foot still counts from 12 km/h, run into and not brushed. Knocking over a bench or a lamp was never a crime.
+Under one star, what he did is forgotten after 60 s without anything more. With the speeds of that day's log, three of the four plays with such touches
+reached a star; none would now. Log: `crash: a crime | no crime, <car> ... at N km/h, N of them his`. Not compiled
+nor played when written.
 
 ## Escalation
 

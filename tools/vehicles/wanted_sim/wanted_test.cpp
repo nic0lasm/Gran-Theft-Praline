@@ -282,6 +282,24 @@ int main()
 		CHECK(Gate.Take(EGTPCrimeKind::CarTheft, false, 0.f));
 		CHECK(Gate.Take(EGTPCrimeKind::HitVehicle, false, 0.1f));
 	}
+	{
+		// Two crashes a minute and more apart are two small things; close together they are a star, as before.
+		FGTPWantedState S;
+		S.AddCrime(EGTPCrimeKind::HitVehicle, 100.f);
+		S.AddCrime(EGTPCrimeKind::HitVehicle, 165.f);
+		CHECK(S.GetStars() == 0 && S.GetHeat() < 13.f);
+		S.AddCrime(EGTPCrimeKind::HitVehicle, 200.f);
+		CHECK(S.GetStars() == 1);
+		// With a star nothing is forgotten that way: the search decides.
+		S.AddCrime(EGTPCrimeKind::HitVehicle, 300.f);
+		CHECK(S.GetHeat() > 35.f);
+		// The switch: as before.
+		FGTPWantedState Old;
+		Old.SetForgetSeconds(0.f);
+		Old.AddCrime(EGTPCrimeKind::HitVehicle, 100.f);
+		Old.AddCrime(EGTPCrimeKind::HitVehicle, 900.f);
+		CHECK(Old.GetStars() == 1);
+	}
 	std::printf(Failures ? "FAILED (%d)\n" : "OK\n", Failures);
 	return Failures ? 1 : 0;
 }

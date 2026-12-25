@@ -12,8 +12,8 @@ Un délit d'un même type est examiné une fois par demi-seconde (`FGTPCrimeRepo
 |---|---|---|---|---|
 | Prend une voiture (vu) | CarTheft | 25 | 1 | `AGTPVehicle` |
 | Renverse un piéton | HitPedestrian | 35 | 1 | `AGTPVehicle` |
-| Percute une autre voiture | HitVehicle | 12 | 0 | `AGTPVehicle` |
-| Percute une voiture de police | HitPolice | 45 | 1 | `AGTPVehicle` |
+| Percute une autre voiture à 30 km/h ou plus, surtout de son fait | HitVehicle | 12 | 0 | `AGTPVehicle` |
+| Percute une voiture de police à 15 km/h ou plus, surtout de son fait | HitPolice | 45 | 1 | `AGTPVehicle` |
 | Blesse quelqu'un (arme ou poings) | Assault | 15 | 0 | événements de combat |
 | Blesse un policier | HitPolice | 45 | 1 | événements de combat |
 | Tire (une fois par rafale de 5 s) | ShotsFired | 20 | 1 | événements de combat |
@@ -22,6 +22,18 @@ Un délit d'un même type est examiné une fois par demi-seconde (`FGTPCrimeRepo
 | Tue un policier | KillPolice | 130 | 3 | événements de combat |
 
 Les délits s'additionnent : vol de voiture, un tir, un choc avec une voiture de police font déjà 3 étoiles.
+
+**Un accrochage n'est pas un délit** (`GTPCarCrash.h`, essayé par `tools/vehicles/wanted_sim/car_crash_test.cpp` ;
+`-CrashFault=0` : comme avant). Jusqu'au 25/12 toute voiture touchée à plus de 12 km/h en était un, peu importe qui
+rentrait dans qui, et deux faisaient une étoile, si loin l'un de l'autre qu'ils soient. En neuf missions jouées par l'essai ce
+jour-là, 13 ont été signalés, dont 12 à 28 km/h ou moins et cinq en marche arrière pour sortir d'une file ; deux
+missions ont fini par une arrestation commencée ainsi. Ce qui compte maintenant est la vitesse à laquelle les deux se
+rapprochent, dans l'axe du choc, juste avant lui : 30 km/h pour une voiture, 15 pour une voiture de police, et
+sa part doit être la plus grande. Être percuté, frotter une voiture garée ou toucher en reculant celle de derrière ne sont pas des délits.
+Quelqu'un à pied compte toujours dès 12 km/h, percuté et non frôlé. Renverser un banc ou un lampadaire n'a jamais été un
+délit. Sous une étoile, ce qu'il a fait est oublié après 60 s sans rien de plus. Avec les vitesses du journal de ce jour-là, trois
+des quatre parties où il y a eu de tels chocs atteignaient une étoile ; aucune maintenant. Journal : `crash: a crime | no crime, <voiture> ... at N km/h,
+N of them his`. Ni compilé ni joué à l'écriture.
 
 ## Escalade
 
