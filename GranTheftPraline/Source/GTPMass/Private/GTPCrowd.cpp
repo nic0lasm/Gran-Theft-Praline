@@ -216,6 +216,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 FewPinks = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdFewPinks="), FewPinks);
 	bFewPinks = bColours && FewPinks != 0;
+	int32 Wardrobes = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdWardrobes="), Wardrobes);
+	bWardrobes = bFewPinks && bLightClothes && Wardrobes != 0;
 	int32 Flow = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdFlow="), Flow);
 	bFlow = Flow != 0;
@@ -332,8 +335,7 @@ void UGTPCrowdSubsystem::Deinitialize()
 		InstanceActor->Destroy();
 		InstanceActor = nullptr;
 	}
-	Instances = nullptr;
-	WomenInstances = nullptr;
+	FarInstances.Reset();
 	Super::Deinitialize();
 }
 
@@ -574,9 +576,9 @@ void UGTPCrowdSubsystem::EndPutting(double Seconds)
 	MostMovingInFrame = 0.0;
 }
 
-UInstancedStaticMeshComponent* UGTPCrowdSubsystem::MakeInstances(const TCHAR* Name, UStaticMesh* Mesh)
+UInstancedStaticMeshComponent* UGTPCrowdSubsystem::MakeInstances(const FString& Name, UStaticMesh* Mesh, bool bWoman, int32 Wardrobe)
 {
-	UInstancedStaticMeshComponent* Made = NewObject<UInstancedStaticMeshComponent>(InstanceActor, Name);
+	UInstancedStaticMeshComponent* Made = NewObject<UInstancedStaticMeshComponent>(InstanceActor, FName(*Name));
 	Made->SetStaticMesh(Mesh);
 	Made->SetMobility(EComponentMobility::Movable);
 	Made->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -592,8 +594,8 @@ UInstancedStaticMeshComponent* UGTPCrowdSubsystem::MakeInstances(const TCHAR* Na
 		{
 			// The engine draws one number for each instance from this seed, in their order, and the material takes all his
 			// colours from it: known here, they are given to his near body too (Spawn, GiveColours).
-			Made->InstancingRandomSeed = GTPCrowdLocal::ColourSeed + (Mesh == Cast<UStaticMesh>(FarWomanMesh.ResolveObject()) ? 1 : 0);
-			const GTPPersonColours::FRange Range = GTPPersonColours::RangeOf(Mesh == Cast<UStaticMesh>(FarWomanMesh.ResolveObject()), bLightClothes, bFewPinks);
+			Made->InstancingRandomSeed = GTPCrowdLocal::ColourSeed + (bWoman ? 1 : 0) + 100 * Wardrobe;
+			const GTPPersonColours::FRange Range = GTPPersonColours::InWardrobe(GTPPersonColours::RangeOf(bWoman, bLightClothes, bFewPinks), Wardrobe);
 			for (int32 Slot = 0; Slot < Made->GetNumMaterials(); ++Slot)
 			{
 				if (UMaterialInstanceDynamic* Lighter = Made->CreateDynamicMaterialInstance(Slot, Made->GetMaterial(Slot)))
@@ -615,6 +617,30 @@ UInstancedStaticMeshComponent* UGTPCrowdSubsystem::MakeInstances(const TCHAR* Na
 	}
 	Made->RegisterComponent();
 	return Made;
+}
+
+void UGTPCrowdSubsystem::SayClothesParameters(const UStaticMesh* Mesh) const
+{
+	// What else the far material could be told, for the next step: its numbers and their values, once.
+	const UMaterialInterface* Material = Mesh ? Mesh->GetMaterial(0) : nullptr;
+	if (!Material)
+	{
+		return;
+	}
+	TArray<FMaterialParameterInfo> Infos;
+	TArray<FGuid> Ids;
+	Material->GetAllScalarParameterInfo(Infos, Ids);
+	FString Names;
+	for (const FMaterialParameterInfo& Info : Infos)
+	{
+		float Value = 0.f;
+		if (Material->GetScalarParameterValue(FHashedMaterialParameterInfo(Info), Value))
+		{
+			Names += FString::Printf(TEXT(" %s=%.3g"), *Info.Name.ToString(), Value);
+		}
+	}
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: clothes: %s; the far material %s takes%s"),
+		bWardrobes ? TEXT("four wardrobes") : TEXT("one wardrobe (-CrowdWardrobes=0)"), *Material->GetName(), *Names);
 }
 
 void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
@@ -646,8 +672,12 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 	bFarRedraw = Redraw != 0;
 	if (bFarPeople)
 	{
-		Instances = MakeInstances(TEXT("CrowdInstances"), ManMesh);
-		WomenInstances = MakeInstances(TEXT("CrowdWomenInstances"), WomanMesh);
+		for (int32 Wardrobe = 0; Wardrobe < (bWardrobes ? static_cast<int32>(GTPPersonColours::NumWardrobes) : 1); ++Wardrobe)
+		{
+			FarInstances.Add(MakeInstances(FString::Printf(TEXT("CrowdInstances%d"), Wardrobe), ManMesh, false, Wardrobe));
+			FarInstances.Add(MakeInstances(FString::Printf(TEXT("CrowdWomenInstances%d"), Wardrobe), WomanMesh, true, Wardrobe));
+		}
+		SayClothesParameters(ManMesh);
 		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: distant people: dressed, standing or walking (%s, %s)%s"), *ManMesh->GetName(), *WomanMesh->GetName(),
 			bFarRedraw ? TEXT("") : TEXT(", only what changes is sent to the renderer (-CrowdRedraw=0)"));
 	}
@@ -665,7 +695,7 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 			BaseScale = FVector(0.6f, 0.6f, 1.7f);
 			UE_LOG(LogGTPCrowd, Log, TEXT("crowd: no %s, drawing capsule stand-ins"), *CrowdMesh.ToString());
 		}
-		Instances = MakeInstances(TEXT("CrowdInstances"), StandIn);
+		FarInstances.Add(MakeInstances(TEXT("CrowdInstances"), StandIn, false, 0));
 	}
 
 	TArray<const UScriptStruct*> Composition{
@@ -687,10 +717,15 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 	GTPWalk::FRng Rng(987654321u);
 	int32 Placed = 0;
 	// The numbers the engine will draw for the instances of the two far meshes (FInstanceDataHelpers::GenerateInstanceRandomIDs).
-	FRandomStream Drawn[2] = {FRandomStream(Instances ? Instances->InstancingRandomSeed : 1), FRandomStream(WomenInstances ? WomenInstances->InstancingRandomSeed : 2)};
+	TArray<FRandomStream> Drawn;
+	TArray<GTPPersonColours::FKeeper> Keeper;
+	for (int32 Body = 0; Body < FMath::Max(2, FarInstances.Num()); ++Body)
+	{
+		const UInstancedStaticMeshComponent* Far = FarInstances.IsValidIndex(Body) ? FarInstances[Body].Get() : nullptr;
+		Drawn.Emplace(Far ? Far->InstancingRandomSeed : Body + 1);
+		Keeper.Emplace(GTPPersonColours::InWardrobe(GTPPersonColours::RangeOf(Body % 2 == 1, bLightClothes, bFewPinks), Body / 2));
+	}
 	const FVector Nowhere(0.f, 0.f, -100000.f);
-	const GTPPersonColours::FRange Worn[2] = {GTPPersonColours::RangeOf(false, bLightClothes, bFewPinks), GTPPersonColours::RangeOf(true, bLightClothes, bFewPinks)};
-	const GTPPersonColours::FKeeper Keeper[2] = {GTPPersonColours::FKeeper(Worn[0]), GTPPersonColours::FKeeper(Worn[1])};
 	FRandomStream Kept(GTPCrowdLocal::ColourSeed + 7);
 	LooksPassedOver = 0;
 	for (int32 Index = 0; Index < CrowdCount; ++Index)
@@ -707,16 +742,19 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 		Look.Scale = Rng.Range(1.f - HeightSpread, 1.f + HeightSpread);
 		// A man or a woman, by a rule of their own: the draws of the walkers stay what they were.
 		Look.FarBody = static_cast<uint8>(bFarPeople && GTPFarPeople::FirstPhase(Index * 7 + 3) < 0.5f ? 1 : 0);
-		const int32 Sex = Look.FarBody ? 1 : 0;
-		Look.Colours = Drawn[Sex].GetFraction();
+		// His clothes by another: neighbours of the crowd are not dressed alike.
+		Look.Wardrobe = static_cast<uint8>(bFarPeople && bWardrobes ? GTPPersonColours::WardrobeOf(FMath::Frac(0.17f + 0.7548777f * static_cast<float>(Index))) : 0);
+		const int32 Worn = Look.FarBody + 2 * Look.Wardrobe;
+		UInstancedStaticMeshComponent* Far = GetInstances(Look.FarBody, Look.Wardrobe);
+		Look.Colours = Drawn[Worn].GetFraction();
 		// The numbers come in the order of the instances: to pass one over, an instance nobody uses takes it, with no size.
-		for (int32 Try = 0; bFarPeople && bFewPinks && Try < 12 && Kept.GetFraction() >= Keeper[Sex].KeptOf(Look.Colours); ++Try)
+		for (int32 Try = 0; bFarPeople && bFewPinks && Try < 12 && Kept.GetFraction() >= Keeper[Worn].KeptOf(Look.Colours); ++Try)
 		{
-			GetInstances(Look.FarBody)->AddInstance(FTransform(FRotator::ZeroRotator, PlayerLocation, FVector::ZeroVector), false);
-			Look.Colours = Drawn[Sex].GetFraction();
+			Far->AddInstance(FTransform(FRotator::ZeroRotator, PlayerLocation, FVector::ZeroVector), false);
+			Look.Colours = Drawn[Worn].GetFraction();
 			++LooksPassedOver;
 		}
-		Look.InstanceIndex = GetInstances(Look.FarBody)->AddInstance(FTransform(FRotator::ZeroRotator, Nowhere, BaseScale * Look.Scale), false);
+		Look.InstanceIndex = Far->AddInstance(FTransform(FRotator::ZeroRotator, Nowhere, BaseScale * Look.Scale), false);
 		if (FAgentRadiusFragment* Radius = EntityManager.GetFragmentDataPtr<FAgentRadiusFragment>(Entity))
 		{
 			Radius->Radius = ObstacleRadius;
@@ -784,7 +822,7 @@ void UGTPCrowdSubsystem::Tick(float DeltaTime)
 		NextPanicSpread = 0.2f;
 		SpreadPanic();
 	}
-	for (UInstancedStaticMeshComponent* Far : {Instances.Get(), WomenInstances.Get()})
+	for (UInstancedStaticMeshComponent* Far : FarInstances)
 	{
 		if (Far && bFarRedraw)
 		{
@@ -2004,7 +2042,7 @@ void UGTPCrowdRepresentationProcessor::Execute(FMassEntityManager& EntityManager
 		{
 			const FGTPCrowdWalkerFragment& W = Walkers[Index];
 			FGTPCrowdLookFragment& L = Looks[Index];
-			UInstancedStaticMeshComponent* Body = Crowd->GetInstances(L.FarBody);
+			UInstancedStaticMeshComponent* Body = Crowd->GetInstances(L.FarBody, L.Wardrobe);
 			if (L.InstanceIndex == INDEX_NONE || W.Walker.Edge < 0 || !Body)
 			{
 				continue;
@@ -3182,7 +3220,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			Free = Best != INDEX_NONE ? Best : Free;
 			if (bColours && NearLast[Free] != EntityIndex)
 			{
-				GiveColours(NearActors[Free], Far->Colours, NearWoman[Free]);
+				GiveColours(NearActors[Free], Far->Colours, NearWoman[Free], Far->Wardrobe);
 			}
 		}
 		NearEntity[Free] = EntityIndex;
@@ -3996,7 +4034,7 @@ void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
 	}
 }
 
-void UGTPCrowdSubsystem::GiveColours(AGTPPedestrian* Actor, float Look, bool bWoman)
+void UGTPCrowdSubsystem::GiveColours(AGTPPedestrian* Actor, float Look, bool bWoman, int32 Wardrobe)
 {
 	if (!Actor || !Actor->GetFace())
 	{
@@ -4005,7 +4043,7 @@ void UGTPCrowdSubsystem::GiveColours(AGTPPedestrian* Actor, float Look, bool bWo
 	const FName TileName(TEXT("AtlasSelector"));
 	const FName MainName(TEXT("A_CrowdColor_main"));
 	const FName OtherNames[2] = {FName(TEXT("A_CrowdColor_var")), FName(TEXT("A_CrowdColor_pattern"))};
-	const GTPPersonColours::FRange Range = GTPPersonColours::RangeOf(bWoman, bLightClothes, bFewPinks);
+	const GTPPersonColours::FRange Range = GTPPersonColours::InWardrobe(GTPPersonColours::RangeOf(bWoman, bLightClothes, bFewPinks), Wardrobe);
 	const float Melanin = GTPPersonColours::Melanin(Look);
 	const float Redness = GTPPersonColours::Redness(Look);
 	const float Tile = static_cast<float>(GTPPersonColours::SkinTile(Look));
@@ -4209,7 +4247,7 @@ bool UGTPCrowdSubsystem::DressFromCitySample(AGTPPedestrian* Actor)
 	if (bColours)
 	{
 		// Somebody who has no person of the crowd (a driver) keeps these.
-		GiveColours(Actor, ReactionRng.Next(), bFemale);
+		GiveColours(Actor, ReactionRng.Next(), bFemale, 0);
 	}
 	int32 DefaultMaterials = 0;
 	if (FParse::Value(FCommandLine::Get(), TEXT("CrowdDefaultMaterials="), DefaultMaterials) && DefaultMaterials != 0)

@@ -44,6 +44,39 @@ inline FRange RangeOf(bool bWoman, bool bLight = true, bool bFewPinks = true)
 	return Range;
 }
 
+/**
+ * The hue, the lightness and the skin all come from one number, so a whole street wore one line of the colour chart: khaki,
+ * grey and mauve on the films of 25 December. Each of these wardrobes is as light as another, for a far mesh of its own.
+ * Their hues start nearly alike: the bottom has the opposite hue, and only blue and brick to beige look right with it (other
+ * starts gave green over purple and lavender over lime).
+ */
+enum EWardrobe : int
+{
+	Usual = 0, // from black by blue and brick to beige
+	Pale = 1,  // white, light blue and cream
+	Deep = 2,  // slate, navy, burgundy and brick
+	Dark = 3,  // black and navy
+	NumWardrobes = 4
+};
+
+/** Whose wardrobe somebody has, from a number of his own between 0 and 1: two in five the usual one. */
+inline int WardrobeOf(float Own)
+{
+	return Own < 0.4f ? Usual : (Own < 0.63f ? Pale : (Own < 0.85f ? Deep : Dark));
+}
+
+/** The range of the usual wardrobe, changed into that of another. */
+inline FRange InWardrobe(const FRange& Range, int Wardrobe)
+{
+	switch (Wardrobe)
+	{
+	case Pale: return {0.14f, 0.28f, 0.55f};
+	case Deep: return {0.16f, 0.05f, 0.19f};
+	case Dark: return {0.12f, 0.012f, 0.05f};
+	default: return Range;
+	}
+}
+
 inline FColour FromHsv(float Hue, float Saturation, float Value)
 {
 	const float H = (Hue - std::floor(Hue)) * 6.f;
@@ -107,9 +140,8 @@ inline int SkinTile(float Look)
 class FKeeper
 {
 public:
-	explicit FKeeper(const FRange& InRange) : Range(InRange)
+	explicit FKeeper(const FRange& InRange, int Steps = 1000) : Range(InRange)
 	{
-		constexpr int Steps = 1000;
 		float Sum[3] = {0.f, 0.f, 0.f};
 		int Count[3] = {0, 0, 0};
 		for (int I = 0; I < Steps; ++I)
@@ -137,7 +169,9 @@ private:
 	float Liked(float Look) const
 	{
 		const float Hue = Look + Range.HueShift - std::floor(Look + Range.HueShift);
-		return Look > 0.45f && Hue > 0.74f && Hue < 0.99f ? 0.15f : 1.f;
+		// In deep clothes the same hue is burgundy; in pale ones it is the first thing seen.
+		const bool bPink = Range.Lightest > 0.2f && Look > 0.45f && Hue > 0.74f && Hue < 0.99f;
+		return !bPink ? 1.f : (Range.Darkest > 0.2f ? 0.03f : 0.15f);
 	}
 
 	FRange Range;

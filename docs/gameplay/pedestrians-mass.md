@@ -561,6 +561,14 @@ of the clothes and of the hair may still change. Two men out of five looked bald
 now drawn five times less often (`CrowdScantHairShare`), and the buzz cut takes the short hair painted for the player. Log:
 "crowd: colours".
 
+**Four ways to dress** (`GTPPersonColours::EWardrobe`, `-CrowdWardrobes=0`: one for all). Skin, hue and lightness come from one number, so
+on the films of 25 December a street wore one line of the colour chart: khaki, grey and mauve. There is now a far mesh of a man and one
+of a woman for each of four wardrobes, with its own numbers of the material: the usual one (two in five), a pale one (white, light blue,
+cream), a deep one (slate, navy, burgundy, brick) and a dark one (black). The near body gets the same, so nobody changes clothes on the
+way. In the model the tops of 14 people who pass are alike half as often (11 % of the pairs instead of 20), with as many of each skin.
+Eight far meshes instead of two: a few more draw calls, no more people, to be measured. Log: "crowd: clothes", with everything else the
+far material could be told. Neither compiled nor seen in the game when written.
+
 **They notice the player** (`GTPGaze.h`, `-CrowdNotice=0` as before): on the film he ran past people at less than a metre and
 nobody looked nor moved. Whoever sees him run up steps off his line about a second before (`GTPBodySpace::FromRunner`, 95 cm)
 and goes back afterwards; not who has his back to him. Heads turn to the player who runs within 7 m or stops within 2.2 m, 65

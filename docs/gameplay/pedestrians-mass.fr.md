@@ -607,6 +607,14 @@ retrouve son corps si personne ne l'a pris. La coupe des habits et des cheveux p
 paraissaient chauves : la calvitie et la coupe rase, simple peinture, sortent cinq fois moins souvent (`CrowdScantHairShare`), et
 la coupe rase prend les cheveux courts peints pour le joueur. Journal : « crowd: colours ».
 
+**Quatre façons de s'habiller** (`GTPPersonColours::EWardrobe`, `-CrowdWardrobes=0` : une seule pour tous). Peau, teinte et clarté viennent
+d'un seul nombre : sur les films du 25 décembre, toute la rue portait une seule ligne du nuancier, kaki, gris et mauve. Il y a maintenant un
+corps lointain d'homme et un de femme pour chacune de quatre garde-robes, avec ses propres nombres dans la matière : l'habituelle (deux sur
+cinq), une pâle (blanc, bleu clair, crème), une profonde (ardoise, marine, bordeaux, brique) et une sombre (noir). Le corps proche reçoit la
+même : personne ne change d'habits en chemin. Dans le modèle, les hauts de 14 personnes qui passent se ressemblent deux fois moins (11 % des
+paires au lieu de 20), avec autant de chaque peau. Huit corps lointains au lieu de deux : quelques appels de dessin de plus, pas plus de gens,
+à mesurer. Journal : « crowd: clothes », avec tout ce que la matière lointaine accepterait d'autre. Ni compilé ni vu en jeu à l'écriture.
+
 **Ils remarquent le joueur** (`GTPGaze.h`, `-CrowdNotice=0` comme avant) : sur le film il courait à moins d'un mètre des gens et
 personne ne regardait ni ne bougeait. Qui le voit arriver en courant s'écarte de sa ligne environ une seconde avant
 (`GTPBodySpace::FromRunner`, 95 cm) et revient ensuite ; pas qui lui tourne le dos. Les têtes se tournent vers le joueur qui

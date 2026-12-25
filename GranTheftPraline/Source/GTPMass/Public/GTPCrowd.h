@@ -73,6 +73,8 @@ struct GTPMASS_API FGTPCrowdLookFragment : public FMassFragment
 	float Scale = 1.f;
 	/** Which far mesh: 0 the man (or the stand-in), 1 the woman. */
 	uint8 FarBody = 0;
+	/** And in which clothes (GTPPersonColours::EWardrobe): each wardrobe is a far mesh of its own. */
+	uint8 Wardrobe = 0;
 	/** The number his far mesh takes its colours from (GTPPersonColours.h). */
 	float Colours = 0.5f;
 	/** What his far mesh is shown doing (GTPFarPeople), and whether it was ever told. */
@@ -149,7 +151,11 @@ public:
 	float GetMinSpawnDistance() const { return MinSpawnDistance; }
 	float GetMaxSpawnDistance() const { return MaxSpawnDistance; }
 	/** The instanced far mesh: 0 the man (or the stand-in), 1 the woman (null without the dressed far people). */
-	UInstancedStaticMeshComponent* GetInstances(int32 Body) const { return Body == 0 ? Instances : WomenInstances; }
+	UInstancedStaticMeshComponent* GetInstances(int32 Body, int32 Wardrobe = 0) const
+	{
+		const int32 Index = Body + 2 * Wardrobe;
+		return FarInstances.IsValidIndex(Index) ? FarInstances[Index].Get() : nullptr;
+	}
 
 	/** Distant people are dressed and walk (false: one still stand-in for everybody). */
 	bool HasFarPeople() const { return bFarPeople; }
@@ -533,7 +539,9 @@ private:
 	double MovingSince = 0.0;
 	double MostMovingInFrame = 0.0;
 	double LastPuttingLog = 0.0;
-	UInstancedStaticMeshComponent* MakeInstances(const TCHAR* Name, UStaticMesh* Mesh);
+	UInstancedStaticMeshComponent* MakeInstances(const FString& Name, UStaticMesh* Mesh, bool bWoman, int32 Wardrobe);
+	/** Log only: the numbers the far material takes. */
+	void SayClothesParameters(const UStaticMesh* Mesh) const;
 	void SetupNearActors(UWorld& InWorld);
 	bool DressFromCitySample(AGTPPedestrian* Actor);
 	void UpdateNear(float DeltaTime);
@@ -542,12 +550,14 @@ private:
 	void FindHair();
 	void GiveHair(AGTPPedestrian* Actor, bool bFemale);
 	/** Skin, hair and clothes in the colours his far mesh has (GTPPersonColours.h, -CrowdColours=0: those of the body). */
-	void GiveColours(AGTPPedestrian* Actor, float Look, bool bWoman);
+	void GiveColours(AGTPPedestrian* Actor, float Look, bool bWoman, int32 Wardrobe);
 	bool bColours = true;
 	/** Lighter clothes, near and far (GTPPersonColours::RangeOf, -CrowdLightClothes=0: as dark as before). */
 	bool bLightClothes = true;
 	/** Few in pink and lilac (GTPPersonColours::FKeeper, -CrowdFewPinks=0: a quarter of them), and how many numbers were passed over. */
 	bool bFewPinks = true;
+	/** Four ways to dress instead of one, near and far (GTPPersonColours::EWardrobe, -CrowdWardrobes=0: the usual one). */
+	bool bWardrobes = true;
 	int32 LooksPassedOver = 0;
 	/** Who runs away and came up to the player on his way there, this time (one a person), and how many since the start. */
 	TArray<uint8> RanUpToPlayer;
@@ -780,11 +790,9 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<AActor> InstanceActor;
 
+	/** The far meshes: a man and a woman (or the one stand-in) in each wardrobe. See GetInstances. */
 	UPROPERTY(Transient)
-	TObjectPtr<UInstancedStaticMeshComponent> Instances;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UInstancedStaticMeshComponent> WomenInstances;
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> FarInstances;
 
 	bool bFarPeople = false;
 	/** -CrowdRedraw=0: the far meshes are not sent whole to the renderer again each frame, only what changed. */
