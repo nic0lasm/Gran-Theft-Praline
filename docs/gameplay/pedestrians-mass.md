@@ -515,9 +515,9 @@ the player", "hits back from".
 
 **A blow is seen on the body** (`GTPFlinch.h`, `-CrowdFlinch=0`: nothing to see, as before): the recorded reactions have no effect on
 these bodies, so somebody hit in the face went on as if nothing had happened until he fell. The back now gives way in the direction of
-the blow, the shoulders turn to the side it came from, the head goes further and a little later, and all of it swings back in half a
-second, on top of whatever he does (sitting, on the phone). A light blow bends him by 11 degrees, a heavy one that leaves him standing
-19, a bullet 13; a bump turns his shoulders, by 9 degrees or, when the hero runs, 17. The feet do not move. Test: `flinch_test.cpp`; log:
+the blow, the shoulders turn to the side it came from, the head goes further and a little later, and all of it swings back in about a
+second, on top of whatever he does (sitting, on the phone). A light blow bends him by 21 degrees, a heavy one that leaves him standing
+30, a bullet 20 (11, 19 and 13 at first, over in a quarter of a second: the direction was right on the films of 25 December, but one had to look for it frame by frame); a bump turns his shoulders, by 9 degrees or, when the hero runs, 17. The feet do not move. Test: `flinch_test.cpp`; log:
 "crowd: bodies that give way". Not seen in the game when written.
 
 **He lets go of what he holds** (`GTPLetGo.h`, `AGTPDroppedThing`, `-CrowdLetGo=0`: the bag stays in his hand): somebody held at gunpoint

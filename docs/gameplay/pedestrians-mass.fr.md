@@ -558,8 +558,8 @@ un passage piéton, tout le monde fuit. Lignes de journal : « is hit by the pla
 **Un coup se voit sur le corps** (`GTPFlinch.h`, `-CrowdFlinch=0` : rien à voir, comme avant) : les réactions enregistrées n'ont pas
 d'effet sur ces corps, donc quelqu'un frappé au visage continuait comme si de rien n'était jusqu'à sa chute. Le dos plie maintenant dans
 le sens du coup, les épaules tournent du côté d'où il vient, la tête part plus loin et un peu plus tard, et le tout revient en une
-demi-seconde, par-dessus ce qu'il fait (assis, au téléphone). Un coup léger le plie de 11 degrés, un coup lourd qui le laisse debout de
-19, une balle de 13 ; une bousculade lui tourne les épaules, de 9 degrés ou, si le héros court, de 17. Les pieds ne bougent pas. Test :
+seconde environ, par-dessus ce qu'il fait (assis, au téléphone). Un coup léger le plie de 21 degrés, un coup lourd qui le laisse debout de
+30, une balle de 20 (11, 19 et 13 au début, finis en un quart de seconde : le sens était bon sur les films du 25 décembre, mais il fallait les chercher image par image) ; une bousculade lui tourne les épaules, de 9 degrés ou, si le héros court, de 17. Les pieds ne bougent pas. Test :
 `flinch_test.cpp` ; journal : « crowd: bodies that give way ». Pas vu en jeu à l'écriture.
 
 **Il lâche ce qu'il tient** (`GTPLetGo.h`, `AGTPDroppedThing`, `-CrowdLetGo=0` : le sac reste dans sa main) : quelqu'un tenu en joue
