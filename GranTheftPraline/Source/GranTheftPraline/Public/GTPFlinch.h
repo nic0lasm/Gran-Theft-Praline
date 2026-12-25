@@ -5,7 +5,7 @@
 
 /**
  * What a blow does to a body that stays on its feet (docs/gameplay/pedestrians-mass.md): the back gives way in the
- * direction of the blow, the shoulders turn, the head goes further and later, and it all swings back in half a second.
+ * direction of the blow, the shoulders turn, the head goes further and later, and it all swings back in about a second.
  * No clip: springs, added to whatever he is doing. Directions are those of the caller, on the ground.
  * Engine-free, tested by tools/pedestrians/flinch_test.cpp.
  */
@@ -45,9 +45,9 @@ struct FPush
 };
 
 /** A light blow, a heavy one that leaves him standing, a bullet; the shoulder of somebody who walks, or runs, into him. */
-inline FPush LightBlow() { return {11.f, 12.f, 15.f}; }
-inline FPush HeavyBlow() { return {19.f, 16.f, 22.f}; }
-inline FPush Bullet() { return {13.f, 15.f, 8.f}; }
+inline FPush LightBlow() { return {21.f, 17.f, 22.f}; }
+inline FPush HeavyBlow() { return {30.f, 22.f, 30.f}; }
+inline FPush Bullet() { return {20.f, 20.f, 12.f}; }
 inline FPush Bump(bool bHard) { return bHard ? FPush{10.f, 17.f, 8.f} : FPush{4.f, 9.f, 3.f}; }
 
 class FFlinch
@@ -83,7 +83,7 @@ public:
 			Head[Axis].Advance(Dt, HeadBeat, Damping);
 		}
 		Round.Advance(Dt, BackBeat, Damping);
-		if (Since > 1.5f)
+		if (Since > 2.f)
 		{
 			Forget();
 		}
@@ -92,11 +92,11 @@ public:
 	bool IsOn() const { return Since >= 0.f; }
 
 	/** How far his back leans over towards X and Y; several blows at once do not fold him in two. */
-	void GetBack(float& OutX, float& OutY) const { Bound(Back[0].At, Back[1].At, 28.f, OutX, OutY); }
+	void GetBack(float& OutX, float& OutY) const { Bound(Back[0].At, Back[1].At, 36.f, OutX, OutY); }
 	/** How far his head goes on top of that. */
-	void GetHead(float& OutX, float& OutY) const { Bound(Head[0].At, Head[1].At, 30.f, OutX, OutY); }
+	void GetHead(float& OutX, float& OutY) const { Bound(Head[0].At, Head[1].At, 34.f, OutX, OutY); }
 	/** How far his shoulders turn, to his right when positive. */
-	float GetTurn() const { return std::max(-24.f, std::min(Round.At, 24.f)); }
+	float GetTurn() const { return std::max(-28.f, std::min(Round.At, 28.f)); }
 
 	void Forget() { *this = FFlinch(); }
 
@@ -109,8 +109,8 @@ private:
 		OutY = Y * Scale;
 	}
 
-	static constexpr float BackBeat = 13.f;
-	static constexpr float HeadBeat = 10.f; // slower: it follows the shoulders
+	static constexpr float BackBeat = 8.5f; // 13 was over in a quarter of a second: on a film nobody saw it
+	static constexpr float HeadBeat = 7.f; // slower: it follows the shoulders
 	static constexpr float Damping = 0.45f;
 
 	FSpring Back[2];

@@ -24,7 +24,7 @@ int main()
 		Check(!F.IsOn(), "nothing before a blow", 0.0);
 		F.Hit(-1.f, 0.f, 1.f, 0.f, 1.f, LightBlow());
 		float Most = 0.f, MostHead = 0.f, MostTurn = 0.f, When = 0.f, WhenHead = 0.f, Beyond = 0.f, Late = 0.f, Aside = 0.f;
-		for (float Now = 1.f / Rate; Now < 2.f; Now += 1.f / Rate)
+		for (float Now = 1.f / Rate; Now < 2.5f; Now += 1.f / Rate)
 		{
 			F.Advance(1.f / Rate);
 			float X, Y, HeadX, HeadY;
@@ -37,14 +37,14 @@ int main()
 			MostTurn = std::max(MostTurn, F.GetTurn());
 			Beyond = std::max(Beyond, X);
 			Aside = std::max(Aside, std::fabs(Y));
-			Late = Now > 0.75f ? std::max(Late, std::max(std::fabs(X), std::fabs(HeadX))) : Late;
+			Late = Now > 1.2f ? std::max(Late, std::max(std::fabs(X), std::fabs(HeadX))) : Late;
 		}
 		std::printf("     %.0f images a second: back %.1f degrees at %.2f s, head %.1f at %.2f s, shoulders %.1f, swings %.1f beyond\n", Rate, Most, When, MostHead, WhenHead, MostTurn, Beyond);
 		Check(std::fabs(Most - LightBlow().Back) < 1.5f, "the back goes as far as asked", Most);
-		Check(MostHead > 12.f && MostTurn > 9.f, "the head and the shoulders too", MostHead);
-		Check(When <= 0.151f && WhenHead >= When, "at once, the head after the back", When);
-		Check(Beyond > 0.5f && Beyond < 4.f, "a little swing the other way", Beyond);
-		Check(Late < 1.f && Aside < 0.01f, "over in three quarters of a second, straight", Late);
+		Check(MostHead > 18.f && MostTurn > 13.f, "the head and the shoulders too", MostHead);
+		Check(When <= 0.21f && WhenHead >= When, "at once, the head after the back", When);
+		Check(Beyond > 0.5f && Beyond < 5.f, "a little swing the other way", Beyond);
+		Check(Late < 1.f && Aside < 0.01f, "over in little more than a second, straight", Late);
 		Check(!F.IsOn(), "and then nothing at all", 0.0);
 	}
 	{
@@ -61,7 +61,7 @@ int main()
 				Most = std::max(Most, std::sqrt(X * X + Y * Y));
 			}
 		}
-		Check(Most <= 28.01f, "six blows in a row do not fold him in two", Most);
+		Check(Most <= 36.01f, "six blows in a row do not fold him in two", Most);
 	}
 	{
 		// Facing X, the way right is +Y. Met on the right shoulder from the front: it goes back, he turns to his right.

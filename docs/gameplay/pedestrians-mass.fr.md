@@ -567,8 +567,8 @@ un passage piéton, tout le monde fuit. Lignes de journal : « is hit by the pla
 **Un coup se voit sur le corps** (`GTPFlinch.h`, `-CrowdFlinch=0` : rien à voir, comme avant) : les réactions enregistrées n'ont pas
 d'effet sur ces corps, donc quelqu'un frappé au visage continuait comme si de rien n'était jusqu'à sa chute. Le dos plie maintenant dans
 le sens du coup, les épaules tournent du côté d'où il vient, la tête part plus loin et un peu plus tard, et le tout revient en une
-demi-seconde, par-dessus ce qu'il fait (assis, au téléphone). Un coup léger le plie de 11 degrés, un coup lourd qui le laisse debout de
-19, une balle de 13 ; une bousculade lui tourne les épaules, de 9 degrés ou, si le héros court, de 17. Les pieds ne bougent pas. Test :
+seconde environ, par-dessus ce qu'il fait (assis, au téléphone). Un coup léger le plie de 21 degrés, un coup lourd qui le laisse debout de
+30, une balle de 20 (11, 19 et 13 au début, finis en un quart de seconde : le sens était bon sur les films du 25 décembre, mais il fallait les chercher image par image) ; une bousculade lui tourne les épaules, de 9 degrés ou, si le héros court, de 17. Les pieds ne bougent pas. Test :
 `flinch_test.cpp` ; journal : « crowd: bodies that give way ». Pas vu en jeu à l'écriture.
 
 **Il lâche ce qu'il tient** (`GTPLetGo.h`, `AGTPDroppedThing`, `-CrowdLetGo=0` : le sac reste dans sa main) : quelqu'un tenu en joue
@@ -615,6 +615,14 @@ environ. La peau vient du même nombre, donc on en garde autant de chaque : 45 %
 retrouve son corps si personne ne l'a pris. La coupe des habits et des cheveux peut encore changer. Deux hommes sur cinq
 paraissaient chauves : la calvitie et la coupe rase, simple peinture, sortent cinq fois moins souvent (`CrowdScantHairShare`), et
 la coupe rase prend les cheveux courts peints pour le joueur. Journal : « crowd: colours ».
+
+**Quatre façons de s'habiller** (`GTPPersonColours::EWardrobe`, `-CrowdWardrobes=0` : une seule pour tous). Peau, teinte et clarté viennent
+d'un seul nombre : sur les films du 25 décembre, toute la rue portait une seule ligne du nuancier, kaki, gris et mauve. Il y a maintenant un
+corps lointain d'homme et un de femme pour chacune de quatre garde-robes, avec ses propres nombres dans la matière : l'habituelle (deux sur
+cinq), une pâle (blanc, bleu clair, crème), une profonde (ardoise, marine, bordeaux, brique) et une sombre (noir). Le corps proche reçoit la
+même : personne ne change d'habits en chemin. Dans le modèle, les hauts de 14 personnes qui passent se ressemblent deux fois moins (11 % des
+paires au lieu de 20), avec autant de chaque peau. Huit corps lointains au lieu de deux : quelques appels de dessin de plus, pas plus de gens,
+à mesurer. Journal : « crowd: clothes », avec tout ce que la matière lointaine accepterait d'autre. Ni compilé ni vu en jeu à l'écriture.
 
 **Ils remarquent le joueur** (`GTPGaze.h`, `-CrowdNotice=0` comme avant) : sur le film il courait à moins d'un mètre des gens et
 personne ne regardait ni ne bougeait. Qui le voit arriver en courant s'écarte de sa ligne environ une seconde avant

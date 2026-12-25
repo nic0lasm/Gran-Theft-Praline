@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <vector>
 #include <cstdlib>
 
 using namespace GTPFarPeople;
@@ -187,6 +188,65 @@ int main()
 				Widest = std::max(Widest, std::abs(Kinds[Tile] - KindsBefore[Tile]));
 			}
 			Check(Widest * 50 < Street, "as many of each skin as before, within two in a hundred");
+		}
+		// The four wardrobes: a street of 300 dressed as the game does, against one wardrobe for all.
+		{
+			std::uint32_t State = 777u;
+			const auto Draw = [&State]()
+			{
+				State = State * 196314165u + 907633515u;
+				return static_cast<float>(State >> 8) / 16777216.f;
+			};
+			// How far the next ones who pass are from him, as the eye has it (the square root is near enough).
+			const auto Apart = [](const FColour& A, const FColour& B)
+			{
+				return std::fabs(std::sqrt(A.R) - std::sqrt(B.R)) + std::fabs(std::sqrt(A.G) - std::sqrt(B.G)) + std::fabs(std::sqrt(A.B) - std::sqrt(B.B));
+			};
+			int Alike[2] = {0, 0}, Pale = 0, Dark = 0, Mints = 0, Passed = 0, Kinds[3] = {0, 0, 0}, Who[NumWardrobes] = {0, 0, 0, 0};
+			constexpr int Street = 20000;
+			for (int Ways = 0; Ways < 2; ++Ways)
+			{
+				std::vector<FColour> Last;
+				for (int I = 0; I < Street; ++I)
+				{
+					const int Wardrobe = Ways == 1 ? WardrobeOf(std::fmod(0.17f + 0.7548777f * static_cast<float>(I % 300), 1.f)) : static_cast<int>(Usual);
+					const FRange Range = InWardrobe(RangeOf(I % 2 == 0), Wardrobe);
+					const FKeeper Keeper(Range, 60);
+					float Look = Draw();
+					for (int Try = 0; Try < 12 && Draw() >= Keeper.KeptOf(Look); ++Try)
+					{
+						Look = Draw();
+						Passed += Ways;
+					}
+					const FColour Worn = Top(Look, Range);
+					for (const FColour& Other : Last)
+					{
+						Alike[Ways] += Apart(Worn, Other) < 0.12f ? 1 : 0;
+					}
+					Last.push_back(Worn);
+					if (Last.size() > 13)
+					{
+						Last.erase(Last.begin());
+					}
+					if (Ways == 1)
+					{
+						const float Light = 0.2126f * Worn.R + 0.7152f * Worn.G + 0.0722f * Worn.B;
+						Pale += Light > 0.28f ? 1 : 0;
+						Dark += Light < 0.05f ? 1 : 0;
+						Mints += Worn.G > 0.25f && Worn.G > Worn.R * 1.1f && Worn.G > Worn.B * 1.04f ? 1 : 0;
+						++Kinds[SkinTile(Look)];
+						++Who[Wardrobe];
+					}
+				}
+			}
+			std::printf("four wardrobes (%d, %d, %d, %d %%): tops alike among 14 who pass %.1f %% before, %.1f %% now; pale %.0f %%, dark %.0f %%, mint %.1f %%; %.2f passed over for each; skins %.0f, %.0f, %.0f %%\n",
+				100 * Who[0] / Street, 100 * Who[1] / Street, 100 * Who[2] / Street, 100 * Who[3] / Street, 100.0 * Alike[0] / Street / 13.0, 100.0 * Alike[1] / Street / 13.0,
+				100.0 * Pale / Street, 100.0 * Dark / Street, 100.0 * Mints / Street, static_cast<double>(Passed) / Street, 100.0 * Kinds[1] / Street, 100.0 * Kinds[2] / Street, 100.0 * Kinds[0] / Street);
+			Check(Alike[1] * 10 < Alike[0] * 8, "fewer people dressed alike with four wardrobes");
+			Check(Pale > Street / 7 && Dark > Street / 7, "some in pale clothes, some in dark ones");
+			Check(Mints < Street / 25, "few in mint green");
+			Check(Passed < 3 * Street / 2, "not too many instances for nothing, with four wardrobes too");
+			Check(std::abs(Kinds[1] - Street * 45 / 100) < Street / 40 && std::abs(Kinds[0] - Street / 4) < Street / 40, "as many of each skin, with four wardrobes too");
 		}
 		const FColour Lighter = Beside({0.2f, 0.2f, 0.2f}, {0.1f, 0.1f, 0.1f}, {0.05f, 0.02f, 0.02f});
 		Check(std::fabs(Lighter.R - 0.1f) < 1e-4f && std::fabs(Lighter.G - 0.04f) < 1e-4f, "the stripes stay as light beside the cloth as they were");

@@ -524,9 +524,9 @@ the player", "hits back from".
 
 **A blow is seen on the body** (`GTPFlinch.h`, `-CrowdFlinch=0`: nothing to see, as before): the recorded reactions have no effect on
 these bodies, so somebody hit in the face went on as if nothing had happened until he fell. The back now gives way in the direction of
-the blow, the shoulders turn to the side it came from, the head goes further and a little later, and all of it swings back in half a
-second, on top of whatever he does (sitting, on the phone). A light blow bends him by 11 degrees, a heavy one that leaves him standing
-19, a bullet 13; a bump turns his shoulders, by 9 degrees or, when the hero runs, 17. The feet do not move. Test: `flinch_test.cpp`; log:
+the blow, the shoulders turn to the side it came from, the head goes further and a little later, and all of it swings back in about a
+second, on top of whatever he does (sitting, on the phone). A light blow bends him by 21 degrees, a heavy one that leaves him standing
+30, a bullet 20 (11, 19 and 13 at first, over in a quarter of a second: the direction was right on the films of 25 December, but one had to look for it frame by frame); a bump turns his shoulders, by 9 degrees or, when the hero runs, 17. The feet do not move. Test: `flinch_test.cpp`; log:
 "crowd: bodies that give way". Not seen in the game when written.
 
 **He lets go of what he holds** (`GTPLetGo.h`, `AGTPDroppedThing`, `-CrowdLetGo=0`: the bag stays in his hand): somebody held at gunpoint
@@ -569,6 +569,14 @@ instance of no size, about seven for ten people. The skin comes from the same nu
 of the clothes and of the hair may still change. Two men out of five looked bald: hair loss and the buzz cut, a mere paint, are
 now drawn five times less often (`CrowdScantHairShare`), and the buzz cut takes the short hair painted for the player. Log:
 "crowd: colours".
+
+**Four ways to dress** (`GTPPersonColours::EWardrobe`, `-CrowdWardrobes=0`: one for all). Skin, hue and lightness come from one number, so
+on the films of 25 December a street wore one line of the colour chart: khaki, grey and mauve. There is now a far mesh of a man and one
+of a woman for each of four wardrobes, with its own numbers of the material: the usual one (two in five), a pale one (white, light blue,
+cream), a deep one (slate, navy, burgundy, brick) and a dark one (black). The near body gets the same, so nobody changes clothes on the
+way. In the model the tops of 14 people who pass are alike half as often (11 % of the pairs instead of 20), with as many of each skin.
+Eight far meshes instead of two: a few more draw calls, no more people, to be measured. Log: "crowd: clothes", with everything else the
+far material could be told. Neither compiled nor seen in the game when written.
 
 **They notice the player** (`GTPGaze.h`, `-CrowdNotice=0` as before): on the film he ran past people at less than a metre and
 nobody looked nor moved. Whoever sees him run up steps off his line about a second before (`GTPBodySpace::FromRunner`, 95 cm)
