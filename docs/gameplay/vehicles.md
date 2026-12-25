@@ -819,6 +819,11 @@ Not compiled nor seen in the game when written. `-CabinView=0` goes back, `-Cabi
 `-DriverPose=0` leaves him standing, `-CabinEyes=X,Y,Z` moves the camera. Log: "cabin: ...", when it is built, then a second
 after the first look inside. No mirror shows a reflection, and the seat is not fitted to him.
 
+**Seen in the game on 25/12** (three cars): the road, the wheel and the hands are right. The
+windscreen was covered with pale splinters. They are not broken glass: the panes of our cars are copies of the painted
+windows pushed 4 mm out (section 9.2), a push that folds the finest triangles over, and those face the driver. The panes are no
+longer drawn from inside (`-CabinGlass=0`: as before).
+
 ## 9. Making a drivable car
 
 ### 9.1 First test car (no Tripo)

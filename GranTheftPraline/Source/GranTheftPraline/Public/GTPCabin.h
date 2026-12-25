@@ -51,6 +51,8 @@ struct FGTPCabinSpec
  * (GTPSeatPose.h) with both hands on the rim, in the two views. A gun out of the window: the right hand holds it.
  *
  * Made by AGTPVehicle::SetInteriorView for the player's car only; costs nothing on the others.
+ * The panes of our cars are not drawn from inside (-CabinGlass=0: as before): copies of the painted windows pushed 4 mm
+ * out, made to be seen from outside; where the push folded the finest triangles over, those face the driver.
  * -CabinView=0: as before. -CabinMesh=0: no cabin. -DriverPose=0: he stands. -CabinEyes=X,Y,Z: other eyes (cm).
  */
 UCLASS(ClassGroup = (Vehicle), Config = Game)
@@ -89,6 +91,7 @@ private:
 	void Build();
 	void ShowInside(bool bInside);
 	void HideHead(bool bHide);
+	void HideOutside(bool bHide);
 	void TurnWheel();
 	/** The hero's drawn body (the pawn's own mesh is hidden), when he is in the seat. */
 	void TakeDriver();
@@ -128,6 +131,8 @@ private:
 		bool bRayTraced = false;
 	};
 	TArray<FShell> Shell;
+	/** What is drawn from outside only, hidden while the view is inside; it was drawn before. */
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> HiddenOutside;
 
 	int32 Chosen = INDEX_NONE;
 	bool bChosen = false;

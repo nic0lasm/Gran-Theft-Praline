@@ -883,6 +883,11 @@ Ni compilé ni vu en jeu à l'écriture. `-CabinView=0` revient en arrière, `-C
 `-DriverPose=0` le laisse debout, `-CabinEyes=X,Y,Z` déplace la caméra. Journal : « cabin: ... », à la construction, puis une
 seconde après le premier regard à l'intérieur. Aucun rétroviseur ne reflète, et le siège n'est pas ajusté à lui.
 
+**Vu en jeu le 25/12** (trois voitures) : la route, le volant et les mains sont justes. Le pare-brise était couvert
+d'éclats clairs. Ce n'est pas du verre brisé : les vitres de nos voitures sont des copies des vitres peintes poussées de
+4 mm vers l'extérieur (section 9.2), ce qui retourne les plus petits triangles, et ceux-là regardent le conducteur. Les
+vitres ne sont plus dessinées de l'intérieur (`-CabinGlass=0` : comme avant).
+
 ## 9. Préparer une voiture conduisible
 
 ### 9.1 Première voiture d'essai (sans Tripo)

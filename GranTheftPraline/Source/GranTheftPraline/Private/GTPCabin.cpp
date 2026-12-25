@@ -316,6 +316,38 @@ void UGTPCabinComponent::ShowInside(bool bInside)
 		}
 		Shell.Reset();
 	}
+	HideOutside(bInside);
+}
+
+void UGTPCabinComponent::HideOutside(bool bHide)
+{
+	for (const TWeakObjectPtr<UPrimitiveComponent>& Was : HiddenOutside)
+	{
+		if (UPrimitiveComponent* Part = Was.Get())
+		{
+			Part->SetHiddenInGame(false, false);
+		}
+	}
+	HiddenOutside.Reset();
+	const AGTPVehicle* Car = Cast<AGTPVehicle>(GetOwner());
+	if (!bHide || !Car)
+	{
+		return;
+	}
+	static const bool bGlassToo = CabinSwitch(TEXT("CabinGlass="));
+	static const FName GlassTag(TEXT("Glass"));
+	TInlineComponentArray<UMeshComponent*> Parts;
+	Car->GetComponents(Parts);
+	for (UMeshComponent* Part : Parts)
+	{
+		if (Part && bGlassToo && Part->ComponentHasTag(GlassTag) && !Part->bHiddenInGame)
+		{
+			// Not SetVisibility: that is how a broken pane goes (AGTPVehicle::BreakGlass), and it must not come back.
+			Part->SetHiddenInGame(true, false);
+			HiddenOutside.Add(Part);
+		}
+	}
+	GTP_TRACE(LogGTPCabin, TEXT("cabin: %d part(s) made for the outside not drawn from inside"), HiddenOutside.Num());
 }
 
 void UGTPCabinComponent::HideHead(bool bHide)
