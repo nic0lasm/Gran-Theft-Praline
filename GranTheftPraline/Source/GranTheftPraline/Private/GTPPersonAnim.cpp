@@ -49,6 +49,8 @@ protected:
 			{
 				Gesture = Person->Gestures.Get(ArmPart, HeadPart);
 			}
+			// Who sits looks around him, unless he looks at the player or is busy with his hands.
+			HeadYaw += Rest.Look * (1.f - FMath::Min(1.f, FMath::Abs(HeadYaw) / 15.f)) * (bGestures ? 1.f - HeadPart : 1.f);
 			for (const GTPGait::FLoop& Loop : Person->Loops.Get())
 			{
 				if (Loop.Weight > 0.005f && Person->Known.IsValidIndex(Loop.Clip) && Person->Known[Loop.Clip])
@@ -100,8 +102,6 @@ protected:
 			}
 			if (SeatPart > 0.f)
 			{
-				// He looks around him, unless he looks at the player or is busy with his hands.
-				HeadYaw += Rest.Look * (1.f - FMath::Min(1.f, FMath::Abs(HeadYaw) / 15.f)) * (bGestures ? 1.f - HeadPart : 1.f);
 				// Bent forward he still looks before him, not at the ground.
 				const FVector Before = SeatAhead.GetSafeNormal2D();
 				const FQuat Up(FVector::CrossProduct(FVector::UpVector, Before), FMath::DegreesToRadians(-0.4f * Rest.Lean));
