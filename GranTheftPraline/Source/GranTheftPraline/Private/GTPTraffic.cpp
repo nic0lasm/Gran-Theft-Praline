@@ -4043,11 +4043,25 @@ void AGTPTrafficNetwork::LogBudget()
 	const uint64 Frames = FMath::Max<uint64>(GFrameCounter - BudgetFrame, 1);
 	int32 Ghosts = 0;
 	int32 Resting = 0;
-	for (const AGTPVehicle* Car : Cars)
+	int32 StandingCars = 0;
+	int32 OnHandbrake = 0;
+	GTPCarRest::FNotes Woken;
+	for (AGTPVehicle* Car : Cars)
 	{
-		const UGTPAIDriverComponent* Driver = IsValid(Car) ? Car->FindComponentByClass<UGTPAIDriverComponent>() : nullptr;
-		Ghosts += Driver && Driver->IsGhost() ? 1 : 0;
-		Resting += IsValid(Car) && Car->IsPoseHeld() ? 1 : 0;
+		if (!IsValid(Car))
+		{
+			continue;
+		}
+		const UGTPAIDriverComponent* Driver = Car->FindComponentByClass<UGTPAIDriverComponent>();
+		const bool bSlides = Driver && Driver->IsGhost();
+		Ghosts += bSlides ? 1 : 0;
+		Resting += Car->IsPoseHeld() ? 1 : 0;
+		StandingCars += !bSlides && FMath::Abs(Car->GetSpeedKmh()) < 0.4f ? 1 : 0;
+		OnHandbrake += !bSlides && Car->IsOnHandbrakeAlone() ? 1 : 0;
+		const GTPCarRest::FNotes Notes = Car->TakeRestNotes();
+		Woken.Touched += Notes.Touched;
+		Woken.Rolled += Notes.Rolled;
+		Woken.KeptAwake += Notes.KeptAwake;
 	}
 	const double FarSeconds = FarTraffic ? FarTraffic->TakeTickSeconds() : 0.0;
 	const double PerFrame = 1000.0 / static_cast<double>(Frames);
@@ -4056,6 +4070,11 @@ void AGTPTrafficNetwork::LogBudget()
 		UGTPAIDriverComponent::TickSeconds * PerFrame,
 		UGTPAIDriverComponent::TickCount > 0 ? UGTPAIDriverComponent::TickSeconds * 1e6 / UGTPAIDriverComponent::TickCount : 0.0,
 		NetworkTickSeconds * PerFrame, FarSeconds * PerFrame);
+	if (bCarsRest && StandingCars > 0)
+	{
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic rest: %d standing with their physics, %d on the handbrake alone, %d asleep | foot back on the brake: touched %d, rolled %d, body still awake after a while %d"),
+			StandingCars, OnHandbrake, Resting, Woken.Touched, Woken.Rolled, Woken.KeptAwake);
+	}
 	UGTPAIDriverComponent::TickSeconds = 0.0;
 	UGTPAIDriverComponent::TickCount = 0;
 	NetworkTickSeconds = 0.0;

@@ -836,7 +836,13 @@ puts a standing car to sleep by itself, but not with a pedal down, and the drive
 car of the traffic that has stood for 0.6 s now keeps the handbrake alone (`GTPCarRest.h`, checked by `car_rest_test`): its body
 sleeps, its pose is kept as it is, brake lights stay lit. Anything that touches it wakes it and it is pushed as before. Where
 the handbrake does not hold it, the foot goes back on the brake for 10 s. Police cars are left as they were.
-`-TrafficRest=0`: as before. Log: the "traffic budget" line counts those asleep. Not compiled nor seen in the game when written.
+`-TrafficRest=0`: as before. Log: the "traffic budget" line counts those asleep.
+
+In its first game none slept, in 688 readings of 713. The brake pedal of a traffic car is not the one that backs it
+(`bReverseAsBrake` off), and Chaos then puts the foot brake on by itself in a car that stands with no pedal down: that brake
+woke the body at each frame. On the handbrake alone the option is now on, and with no pedal down it changes nothing else. A new
+log line, "traffic rest: ...", counts the cars that stand, those on the handbrake, those asleep, and why the foot went back on
+the brake (touched, rolled, body still awake). Not compiled nor seen in the game when written.
 
 ### 8.13 Inside the car (24/12)
 
