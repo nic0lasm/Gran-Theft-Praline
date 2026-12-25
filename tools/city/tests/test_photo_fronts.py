@@ -1,7 +1,9 @@
 """Panels of the photographed fronts (tools/city/photo_fronts): relief, atlas and file format."""
 
+import csv
 import json
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -90,6 +92,20 @@ class PhotoFronts(unittest.TestCase):
         x = [p[0] for p, n in zip(mesh.slots["Window"]["P"], mesh.slots["Window"]["N"])]
         self.assertAlmostEqual(min(x), 10.0 + relief_panel.OUT - relief_panel.SUNK + 0.1 + 0.2 * 0.2, places=3)
 
+    def test_a_panel_can_be_moved_along_the_wall_and_closed_far_behind_it(self):
+        mesh = make(dict(SPEC, shift=[-0.5, 0.2], deep=1.4))
+        p = np.array([p for s in mesh.slots.values() for p in s["P"]])
+        self.assertAlmostEqual(50 - p[:, 2].max(), -0.5, places=5)      # u runs towards - z here
+        self.assertAlmostEqual(50 - p[:, 2].min(), 10.2, places=5)
+        self.assertAlmostEqual(p[:, 0].min(), 10.0 - relief_panel.BACK - 1.4, places=5)
+
+    @unittest.skipIf(build is None, "opencv or Pillow is not installed")
+    def test_a_front_can_have_its_own_pavement_and_no_attic(self):
+        self.assertEqual(build.own(SPEC, BLOCK), BLOCK)
+        here = build.own(dict(SPEC, ground=0.1, attic=False), BLOCK)
+        self.assertEqual((here["ground"], here["attic"]["top"]), (0.1, SPEC["top"]))
+        self.assertEqual(BLOCK["ground"], -0.6)
+
     def test_the_ground_floor_reaches_the_pavement(self):
         self.assertAlmostEqual(relief_panel.to_world(-0.5, SPEC, BLOCK, 3.5), -0.6)
         self.assertAlmostEqual(relief_panel.to_world(5.0, SPEC, BLOCK, 3.5), 5.0)
@@ -130,6 +146,15 @@ class PhotoFronts(unittest.TestCase):
         rail = p[np.isclose(p[:, 0], 10 + relief_panel.OUT + 0.5)]
         self.assertAlmostEqual(rail[:, 1].max(), 7.0, places=5)
 
+    def test_a_balcony_across_the_joint_keeps_to_one_picture(self):
+        spec = dict(SPEC, balconies=[[2, relief_panel.JOIN - 0.1, 6, relief_panel.JOIN + 1, 0.5]])
+        us, ys, cells = relief_panel.relief(spec, BLOCK, WALL["y_cut"], 1)
+        mesh = relief_panel.Mesh()
+        relief_panel.add_front(mesh, WALL, spec, us, ys, cells, lambda u, y, low: [u / 10, 1.0 if low else 0.0], lambda y: y)
+        faces = np.array(mesh.slots["Awning"]["T"]).reshape(-1, 4, 2)
+        self.assertEqual(len(faces), 5)
+        self.assertTrue(np.all(np.ptp(faces[:, :, 1], axis=1) == 0))
+
     @unittest.skipUnless(walk, "opencv is not installed")
     def test_trees_disappear_from_several_pictures(self):
         rng = np.random.default_rng(1)
@@ -156,6 +181,50 @@ class PhotoFronts(unittest.TestCase):
         other = np.tile(np.linspace(60, 100, 400)[None, :, None], (300, 1, 3)).astype(np.uint8)     # darker on the left
         out = walk.patched(wall, other, [80, 180, 320, 300], 50)
         self.assertLess(np.abs(out.astype(int) - 160).max(), 14)
+
+    @unittest.skipIf(build is None, "opencv or Pillow is not installed")
+    def test_each_bay_comes_from_the_picture_before_it(self):
+        street = build.street
+        shown = {"aa": (90, 60, 30), "bb": (60, 40, 20), "cc": (120, 90, 60)}       # the second one is darker
+        real, street.view = street.view, lambda img, w, q, u0, u1, y0, y1, px: np.full(
+            (round((y1 - y0) * px), round((u1 - u0) * px), 3), shown[img], np.uint8)
+        try:
+            out, names = street.paint_strips(dict(L=9.0), lambda i: i, {k: None for k in shown},
+                                             {"strips": [[3.0, "aa"], [6.0, "bb"], [9.0, "cc", 0.5]]}, px=20)
+        finally:
+            street.view = real
+        self.assertEqual(names, [[0.0, 3.0, "aa"], [3.0, 6.0, "bb"], [6.0, 9.0, "cc"]])
+        self.assertTrue(np.abs(out[5, 20].astype(int) - (90, 60, 30)).max() <= 1)
+        self.assertTrue(np.abs(out[5, 90].astype(int) - (90, 60, 30)).max() <= 3)       # in the light of the first
+        self.assertTrue(np.abs(out[5, 150].astype(int) - (60, 45, 30)).max() <= 1)      # in its own
+
+    @unittest.skipIf(build is None, "opencv or Pillow is not installed")
+    def test_the_foot_of_the_wall_follows_the_street_of_the_map(self):
+        street, px, y1 = build.street, 20, 6.0
+        height = y1 - (np.arange(140) + 0.5) / px                   # 6 m down to 1 m under the ground
+        img = np.repeat(np.repeat((100 + 20 * height)[:, None, None], 80, 1), 3, 2).astype(np.uint8)
+        out = street.levelled(img, px, y1, [[0, 0.0, 0.0], [4, 0.5, -0.5]]).astype(float)
+        self.assertLess(np.abs(out[:, 1] - img[:, 1]).max(), 3)      # level where the picture is
+        at = lambda y: out[int((y1 - y) * px), -1, 0]
+        self.assertLess(abs(at(-0.5) - (100 + 20 * 0.5)), 3)        # the pavement seen at 0.5 m goes down to -0.5 m
+        self.assertLess(abs(at(2.0) - (100 + 20 * 2.5)), 3)         # halfway to the storeys, halfway of the move
+        self.assertLess(np.abs(out[:28, -1] - img[:28, -1]).max(), 2)       # nothing moves above
+
+    @unittest.skipIf(build is None, "opencv or Pillow is not installed")
+    def test_what_hangs_before_the_wall_is_found_on_another_picture(self):
+        street, asked = build.street, []
+        wall = dict(L=8.0, org=np.array([0.0, 0.0]), t=np.array([1.0, 0.0]))
+        q = [2.0, 2.0, 6.0, 0, 0, 0]                     # an eye 6 m before the wall, at u = 2
+        real = street.view, street.station
+        street.station = lambda w, q: (q[0], q[2])
+        street.view = lambda img, w, q, u0, u1, y0, y1, px: asked.append((w["org"], u0, u1, y0, y1)) or np.zeros((9, 9, 3), np.uint8)
+        try:
+            pic = street.seen_through(wall, q, None, None, 1.5, 0.0, 4.0, 10)
+        finally:
+            street.view, street.station = real
+        self.assertEqual(pic.shape, (40, 80, 3))
+        self.assertTrue(np.allclose(asked[0][0], [0, 1.5]))                  # on its own plane
+        self.assertTrue(np.allclose(asked[0][1:], (0.5, 6.5, 0.5, 3.5)))     # a quarter of the way to the eye
 
     @unittest.skipIf(build is None, "opencv or Pillow is not installed")
     def test_pictures_of_the_atlas_do_not_overlap(self):
@@ -271,6 +340,28 @@ class PhotoFronts(unittest.TestCase):
             for s in b.get("fronts", [dict(b, front=0, windows=[])]):       # a ground floor alone has no fronts
                 for u0, y0, u1, y1 in s["windows"] + s["shop"] + s.get("blind", []):
                     self.assertTrue(u0 < u1 and y0 < y1, (name, s["front"]))
+
+    def test_every_street_picture_has_its_author_and_licence(self):
+        with open(os.path.join(HERE, "credits.csv"), encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual({r["licence"] for r in rows}, {"Licence Ouverte 2.0", "CC BY-SA 4.0"})
+        self.assertTrue(all(r["author"] and r["date"] for r in rows))
+        folder = os.path.join(HERE, "blocks")
+        for name in os.listdir(folder):
+            with open(os.path.join(folder, name), encoding="utf-8") as f:
+                used = set(re.findall(r'"([0-9a-f]{8})(?:-[0-9a-f-]{27})?"', f.read()))
+            known = {r["picture"][:8] for r in rows if name[:-5] in r["blocks"].split()}
+            self.assertEqual(used - known, set(), name)
+
+    @unittest.skipIf(build is None, "opencv or Pillow is not installed")
+    def test_a_face_on_a_poster_is_blurred_and_nothing_around_it(self):
+        img = np.random.default_rng(2).integers(0, 255, (80, 60, 3)).astype(np.uint8)
+        before = img.copy()
+        build.veil(img[20:60, 15:45])
+        inside = np.ones((80, 60), bool)
+        inside[20:60, 15:45] = False
+        self.assertTrue((img == before)[inside].all())
+        self.assertLess(img[32:48, 24:36].std(), before[32:48, 24:36].std() / 3)
 
 
 if __name__ == "__main__":

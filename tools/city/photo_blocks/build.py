@@ -496,9 +496,9 @@ def main():
                 b.p, b.t, [b.tex, b.ground], lambda p: torn(p, (x0, z0, x1, z1), np.inf)
                 & (p[:, :, 1].min(1) < high) & (p[:, :, 1].max(1) > high), 0.3)
         hung = np.ones(len(b.p), bool)                       # fronts that place_photo_fronts.py has already
-        for x0, z0, x1, z1 in spec.get("hung", {}).get(b.name, []):
+        for x0, z0, x1, z1, *own in spec.get("hung", {}).get(b.name, []):
             share, off = along((x0, z0, x1, z1), b.p.mean(1)[:, [0, 2]])
-            hung &= ~((share > 0) & (share < 1) & (off < 1.2) & (b.p[:, :, 1].max(1) < spec["hung_top"]))
+            hung &= ~((share > 0) & (share < 1) & (off < 1.2) & (b.p[:, :, 1].max(1) < (own or [spec["hung_top"]])[0]))
         for x0, z0, x1, z1, high in spec.get("drawn", {}).get(b.name, []):
             hung &= ~torn(b.p, (x0, z0, x1, z1), high)
         b.keep(hung & free(b.p), free(b.lamps[:, :3]) if len(b.lamps) else np.zeros(0, bool))

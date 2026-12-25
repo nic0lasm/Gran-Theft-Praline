@@ -51,8 +51,29 @@ def ends(rows):
     return out
 
 
+def split(rows, x, y, edge, node):
+    """Opens the walkway that passes within JOIN_CM there (pedestrians.py --join no longer ends it at that
+    place): the row is cut in two at a new node. Returns where, None when there is no such walkway."""
+    best = None
+    for r in rows:
+        if r["kind"] in wol.WALKED:
+            pts = wol.points(r)
+            for i, (a, b) in enumerate(zip(pts, pts[1:])):
+                d = off((x, y), a, b)
+                if d <= JOIN_CM and (best is None or d < best[0]):
+                    dx, dy = b[0] - a[0], b[1] - a[1]
+                    t = min(1.0, max(0.0, ((x - a[0]) * dx + (y - a[1]) * dy) / ((dx * dx + dy * dy) or 1.0)))
+                    best = d, r, pts, i, (round(a[0] + t * dx), round(a[1] + t * dy))
+    if best is None:
+        return None
+    _, r, pts, i, at = best
+    rows.append(dict(r, edge_id=str(edge), node_a=str(node), points_ue_cm=wol.text([at] + pts[i + 1:])))
+    r["node_b"], r["points_ue_cm"] = str(node), wol.text(pts[:i + 1] + [at])
+    return at
+
+
 def add(rows, spec):
-    """(new rows, names of the ends of the city that were not found)."""
+    """(new rows, names of the ends of the city that were not found). A walkway of rows may be cut in two."""
     known = ends(rows)
     edge = max([int(r["edge_id"]) for r in rows], default=-1) + 1
     node = max([int(k) for k in known], default=-1) + 1
@@ -62,7 +83,12 @@ def add(rows, spec):
         if near is not None and math.dist(known[near], (x, y)) <= JOIN_CM:
             ids[name], at[name] = near, known[near]
         else:
-            lost.append(name)
+            found = split(rows, x, y, edge, node)
+            if found:
+                ids[name], at[name] = str(node), found
+                edge, node = edge + 1, node + 1
+            else:
+                lost.append(name)
     for name, (x, y) in {**spec["nodes"], **{n: spec["join"][n] for n in lost}}.items():
         ids[name], at[name] = str(node), (x, y)
         node += 1
@@ -212,6 +238,7 @@ def main():
         rows, names = list(table), table.fieldnames
     with open(a.walks, encoding="utf-8") as f:
         spec = json.load(f)
+    networks = connected(rows)
     new, lost = add(rows, spec)
     if a.check:
         if not (a.square and a.ground):
@@ -237,7 +264,7 @@ def main():
             w.writerows(rows + new)
         os.replace(path + ".new", path)
     print("walkways on the square: " + json.dumps({
-        "walks": len(new), "crossings": sum(r["kind"] == "2" for r in new), "metres": round(length(new)), "networks_before": connected(rows),
+        "walks": len(new), "crossings": sum(r["kind"] == "2" for r in new), "metres": round(length(new)), "networks_before": networks,
         "networks": connected(rows + new), "not_joined": lost,
         "people_west": room(rows + new, -20000.0, 58000.0), "people_middle": room(rows + new, -9000.0, 60000.0)}))
     return 0
