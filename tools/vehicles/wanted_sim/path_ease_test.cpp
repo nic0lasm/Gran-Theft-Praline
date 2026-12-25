@@ -158,6 +158,18 @@ int main()
 		CHECK(Most < 0.15f);
 	}
 	{
+		// What is on the way, and how far: along it, round the corner too.
+		FPath Corner;
+		Line(Corner, {0.f, 0.f}, {60.f, 0.f});
+		Line(Corner, {60.f, 0.f}, {60.f, 60.f});
+		CHECK(std::fabs(GTPPathEase::MetresAhead(Corner, 0, 20.f, 1.f, 60.f, 2.2f) - 20.f) < 0.1f);
+		CHECK(std::fabs(GTPPathEase::MetresAhead(Corner, 0, 61.f, 30.f, 100.f, 2.2f) - 90.f) < 0.1f);
+		CHECK(GTPPathEase::MetresAhead(Corner, 0, 61.f, 30.f, 60.f, 2.2f) < 0.f);
+		CHECK(GTPPathEase::MetresAhead(Corner, 0, 20.f, 3.5f, 60.f, 2.2f) < 0.f);
+		CHECK(GTPPathEase::MetresAhead(Corner, 12, 20.f, 1.f, 60.f, 2.2f) < 0.f);
+		CHECK(GTPPathEase::MetresAhead(FPath(), 0, 1.f, 1.f, 60.f, 2.2f) < 0.f);
+	}
+	{
 		// Ways too short to say anything about, and one that stands still.
 		CHECK(GTPPathEase::Ease(FPath(), S).empty());
 		CHECK(GTPPathEase::Ease(FPath{{1.f, 2.f}}, S).size() == 1);

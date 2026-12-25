@@ -87,4 +87,32 @@ namespace GTPPoliceRush
 		}
 		return Most;
 	}
+
+	/**
+	 * The traffic on the way of a unit that is pulled along: taken off the road, out of his sight. In the log of 25/12
+	 * the units catch up with him behind the cars he has just passed, 10 to 30 km/h in a street of one lane, and go round
+	 * them one by one: 24 times in 45 s. A driver would have found another street long ago; the map has none there.
+	 */
+	struct FClearWay
+	{
+		/** This far ahead of the unit on its way: what it drives in AheadS, between LeastM and MostM (s, m). */
+		float AheadS = 2.5f;
+		float LeastM = 25.f;
+		float MostM = 60.f;
+		/** This far beside its way at most (m). */
+		float AsideM = 2.2f;
+		/** Nothing within this of him (m), seen or not: the street round him stays as it is. */
+		float FromHimM = 60.f;
+	};
+
+	inline float ClearedAheadM(float Mps, const FClearWay& C)
+	{
+		return std::fmin(std::fmax(std::fabs(Mps) * C.AheadS, C.LeastM), C.MostM);
+	}
+
+	/** Is a car of the traffic on that way taken off it? PullShare: the share of the push the unit has (Step). */
+	inline bool TakesOffWay(float PullShare, bool bUnitSeen, bool bCarSeen, float CarToHimM, const FClearWay& C)
+	{
+		return PullShare > 0.f && !bUnitSeen && !bCarSeen && CarToHimM >= C.FromHimM;
+	}
 }

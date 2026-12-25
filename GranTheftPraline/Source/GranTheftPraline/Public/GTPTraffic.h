@@ -160,6 +160,9 @@ struct GRANTHEFTPRALINE_API FGTPLaneFollower
 	/** Metres between Location and the path being followed (the segment after the closest point); 0 when idle. */
 	float OffPathMetres(const FVector& Location) const;
 
+	/** Metres to Location along the way being followed, negative when it is not within AsideM of its next AheadM (m). */
+	float MetresAhead(const FVector& Location, float AheadM, float AsideM) const;
+
 	/** Chases: the caller's own driving settings (the police director tunes its units). */
 	void SetSettings(const FGTPDriveSettings& InSettings) { Settings = InSettings; }
 

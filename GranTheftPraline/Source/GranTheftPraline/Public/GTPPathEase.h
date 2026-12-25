@@ -114,4 +114,29 @@ namespace GTPPathEase
 		}
 		return Out;
 	}
+
+	/**
+	 * How far ahead on Path, from its point From on, the place (X, Y) is (m): negative when it is not within AsideM of the
+	 * next AheadM metres of it.
+	 */
+	template <typename TPoint>
+	float MetresAhead(const std::vector<TPoint>& Path, int From, float X, float Y, float AheadM, float AsideM)
+	{
+		float Along = 0.f;
+		for (std::size_t Index = static_cast<std::size_t>(std::max(From, 0)); Index + 1 < Path.size() && Along < AheadM; ++Index)
+		{
+			const float Dx = Path[Index + 1].X - Path[Index].X, Dy = Path[Index + 1].Y - Path[Index].Y;
+			const float Length = std::hypot(Dx, Dy);
+			if (Length > 1.e-4f)
+			{
+				const float Share = std::clamp(((X - Path[Index].X) * Dx + (Y - Path[Index].Y) * Dy) / (Length * Length), 0.f, 1.f);
+				if (std::hypot(Path[Index].X + Dx * Share - X, Path[Index].Y + Dy * Share - Y) <= AsideM && Along + Length * Share <= AheadM)
+				{
+					return Along + Length * Share;
+				}
+			}
+			Along += Length;
+		}
+		return -1.f;
+	}
 }

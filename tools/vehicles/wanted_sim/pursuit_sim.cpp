@@ -287,6 +287,8 @@ namespace
 		bool bEase = true;
 		/** The lanes of the flight circuit are driven on its lines; the ones beside them, which half the units take, have none. */
 		bool bCircuitLines = true;
+		/** The traffic goes off the way of a unit that is pulled along, out of his sight (GTPPoliceRush::FClearWay). */
+		bool bClearWay = true;
 
 		FWay()
 		{
@@ -318,6 +320,7 @@ namespace
 		Way.bRush = false;
 		Way.RollKmh = 50.f;
 		Way.bEase = false;
+		Way.bClearWay = false;
 		return Way;
 	}
 
@@ -556,6 +559,7 @@ namespace
 		float JoinUntil = 0.f;
 		float Age = 0.f, LeftSeconds = 0.f, StoppedSeconds = 0.f;
 		float NextSlow = 0.f, SlowSeconds = 0.f, SlowSpeed = 0.f;
+		bool bSlowIsCar = false;
 		float Rush = 0.f;
 	};
 
@@ -577,6 +581,7 @@ namespace
 		const GTPPoliceTactics::FCatchUp CatchUp;
 		const GTPPoliceTactics::FTailSearch TailSearch;
 		const GTPPoliceRush::FSettings Rush;
+		const GTPPoliceRush::FClearWay ClearWay;
 		float TailSince = -1.f;
 		std::vector<FUnit> Units;
 		FResult Out;
@@ -762,8 +767,19 @@ namespace
 				{
 					Look(He);
 				}
+				// What slows it here stands 15 m ahead of it. One in five is no car (the scenery, one that is wrecked): it stays.
+				const bool bCleared = Way.bClearWay && GTPPoliceRush::TakesOffWay(Unit.Rush, Sees(Car.Where), false, Away - 15.f, ClearWay);
+				if (bCleared && Unit.SlowSeconds > 0.f && Unit.bSlowIsCar)
+				{
+					Unit.SlowSeconds = 0.f;
+				}
+				if (Time >= Unit.NextSlow && Unit.SlowSeconds <= 0.f && bCleared && Roll() < 0.8f)
+				{
+					Unit.NextSlow = Time + (4.f + 10.f * Roll()) / Way.Traffic;
+				}
 				if (Time >= Unit.NextSlow && Unit.SlowSeconds <= 0.f)
 				{
+					Unit.bSlowIsCar = !bCleared && Roll() < 0.8f;
 					Unit.SlowSeconds = 1.5f + 2.f * Roll();
 					Unit.SlowSpeed = (10.f + 25.f * Roll()) / 3.6f;
 				}
@@ -874,6 +890,9 @@ namespace
 		One = Now();
 		One.bRush = false;
 		Measure("    without the push out of his sight", City, Flights, One, Repeats);
+		One = Now();
+		One.bClearWay = false;
+		Measure("    the traffic stays on their way", City, Flights, One, Repeats);
 		One = Now();
 		One.RollKmh = 50.f;
 		Measure("    made behind him at 50 km/h at most", City, Flights, One, Repeats);

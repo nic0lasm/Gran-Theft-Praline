@@ -861,6 +861,9 @@ void AGTPPoliceDirector::BeginPlay()
 	int32 CircuitLinesSwitch = bUnitsOnCircuitLines ? 1 : 0;
 	FParse::Value(FCommandLine::Get(), TEXT("PoliceCircuitLines="), CircuitLinesSwitch);
 	bUnitsOnCircuitLines = CircuitLinesSwitch != 0;
+	int32 ClearWaySwitch = bClearUnitsWay ? 1 : 0;
+	FParse::Value(FCommandLine::Get(), TEXT("PoliceClearWay="), ClearWaySwitch);
+	bClearUnitsWay = ClearWaySwitch != 0;
 	int32 UnhookSwitch = bUnhookUnits ? 1 : 0;
 	FParse::Value(FCommandLine::Get(), TEXT("PoliceUnhook="), UnhookSwitch);
 	bUnhookUnits = UnhookSwitch != 0;
@@ -923,7 +926,9 @@ void AGTPPoliceDirector::BeginPlay()
 	GTP_TRACE(LogGTPWanted, TEXT("police: on, up to %d units, class %s; scenery %s, straight at a known player within %.0f m with nothing between; flight circuit lanes driven on %s"), MaxUnits,
 		LoadedPoliceClass.Get() ? *GetNameSafe(LoadedPoliceClass.Get()) : TEXT("traffic cars"), bAvoidScenery ? TEXT("gone round") : TEXT("not looked at (-PoliceAvoid=0)"),
 		CloseInDistance * WantedCmToM, bUnitsOnCircuitLines ? TEXT("the circuit's line") : TEXT("their own points (-PoliceCircuitLines=0)"));
-	GTP_TRACE(LogGTPWanted, TEXT("police: a unit drives the lanes %s"), bEaseUnitsPath ? TEXT("without the jogs between them") : TEXT("point by point (-PoliceEasePath=0)"));
+	GTP_TRACE(LogGTPWanted, TEXT("police: a unit drives the lanes %s; against a colleague it %s; the traffic on its way, out of his sight, %s"),
+		bEaseUnitsPath ? TEXT("without the jogs between them") : TEXT("point by point (-PoliceEasePath=0)"),
+		bUnhookUnits ? TEXT("lets go of its pedals") : TEXT("brakes (-PoliceUnhook=0)"), bClearUnitsWay ? TEXT("is taken off the road") : TEXT("stays (-PoliceClearWay=0)"));
 	GTP_TRACE(LogGTPWanted, TEXT("police: cars sent after a player who drives are made %s"), bUpstreamSpawn
 		? *FString::Printf(TEXT("upstream of him on his road, rolling at his speed, %.0f km/h at most"), UpstreamStartKmh) : TEXT("on any lane of the ring (-PoliceUpstream=0)"));
 	GTP_TRACE(LogGTPWanted, TEXT("police: from %d stars %s; a unit behind something that drives its way %s; a unit left behind %s"), LeftBehind.FromStars,
@@ -2076,6 +2081,53 @@ void AGTPPoliceDirector::TellSirens(int32 Stars)
 	Network->SetSirens(MoveTemp(Sirens));
 }
 
+void AGTPPoliceDirector::ClearWays(const APawn& Player)
+{
+	const float Now = static_cast<float>(GetWorld()->GetTimeSeconds());
+	if (!bClearUnitsWay || Now < NextClearWayTime)
+	{
+		return;
+	}
+	NextClearWayTime = Now + 0.25f;
+	const GTPPoliceRush::FClearWay Rules;
+	for (const FUnit& Unit : Units)
+	{
+		const AGTPVehicle* Car = Unit.Car.Get();
+		if (!Car || Unit.Rush <= 0.f || !Unit.bOnLanes)
+		{
+			continue;
+		}
+		const float AheadM = GTPPoliceRush::ClearedAheadM(Car->GetSpeedKmh() / 3.6f, Rules);
+		// A copy: the network's own list loses the cars taken away.
+		const TArray<TObjectPtr<AGTPVehicle>> OnTheRoad = Network->Cars;
+		for (AGTPVehicle* Other : OnTheRoad)
+		{
+			if (!IsValid(Other) || Other == Car || !Other->HasAIDriver() || Other->IsWrecked() || Other->ActorHasTag(GTPPolice::PoliceTag))
+			{
+				continue;
+			}
+			const FVector Place = Other->GetActorLocation();
+			if (FVector::Dist2D(Place, Car->GetActorLocation()) * WantedCmToM > AheadM)
+			{
+				continue;
+			}
+			const float WayM = Unit.Follower.MetresAhead(Place, AheadM, Rules.AsideM);
+			const float ToHimM = static_cast<float>(FVector::Dist2D(Place, Player.GetActorLocation())) * WantedCmToM;
+			// The look for him last: it is a trace.
+			if (WayM < 0.f || !GTPPoliceRush::TakesOffWay(Unit.Rush, Unit.bSeenByHim, false, ToHimM, Rules) || Network->IsSeenByPlayer(Place))
+			{
+				continue;
+			}
+			if (Network->Recycle(Other))
+			{
+				++CarsOffWay;
+				GTP_TRACE(LogGTPWanted, TEXT("police: %s taken off the way of %s, %.0f m ahead of it, %.0f m from the player, out of his sight (%d so far)"),
+					*Other->GetName(), *Car->GetName(), WayM, ToHimM, CarsOffWay);
+			}
+		}
+	}
+}
+
 bool AGTPPoliceDirector::HasLineOfSight(const AGTPVehicle* Car, const AActor& Player, const FVector& Target) const
 {
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPPoliceLOS), false, Car);
@@ -3162,6 +3214,7 @@ void AGTPPoliceDirector::Tick(float DeltaSeconds)
 	}
 
 	TellSirens(Stars);
+	ClearWays(*Player);
 	if (Stars == 0)
 	{
 		CornerWatch = FGTPCornerWatch();

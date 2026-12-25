@@ -236,6 +236,11 @@ float FGTPLaneFollower::OffPathMetres(const FVector& Location) const
 	return Best;
 }
 
+float FGTPLaneFollower::MetresAhead(const FVector& Location, float AheadM, float AsideM) const
+{
+	return IsActive() ? GTPPathEase::MetresAhead(Path, Closest, static_cast<float>(Location.X) * CmToM, static_cast<float>(Location.Y) * CmToM, AheadM, AsideM) : -1.f;
+}
+
 bool FGTPLaneFollower::IsOnCircuit() const
 {
 	const AGTPTrafficNetwork* Net = Network.Get();
