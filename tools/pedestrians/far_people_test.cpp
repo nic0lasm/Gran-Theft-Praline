@@ -7,6 +7,7 @@
 #include "GTPFarPeople.h"
 #include "GTPPersonColours.h"
 
+#include <cstdint>
 #include <cstdio>
 
 using namespace GTPFarPeople;
@@ -138,6 +139,41 @@ int main()
 		const FColour Best = Top(0.9f, RangeOf(false));
 		const FColour Under = Bottom(0.9f, RangeOf(false));
 		Check(Best.R > Best.B && Under.B > Under.R, "the lightest men wear beige over blue, not green over mauve");
+		// A street of 600: who is kept, and what is worn in it.
+		for (int Woman = 0; Woman < 2; ++Woman)
+		{
+			const FRange Range = RangeOf(Woman == 1);
+			std::uint32_t State = 12345u + static_cast<std::uint32_t>(Woman);
+			const auto Draw = [&State]()
+			{
+				State = State * 196314165u + 907633515u;
+				return static_cast<float>(State >> 8) / 16777216.f;
+			};
+			int Pinks = 0, PinksBefore = 0, Passed = 0, Kinds[3] = {0, 0, 0};
+			constexpr int Street = 6000;
+			for (int I = 0; I < Street; ++I)
+			{
+				const auto IsPink = [&Range](float Look)
+				{
+					const FColour A = Top(Look, Range);
+					return A.R > A.G * 1.08f && A.B > A.G * 1.04f && A.R + A.G + A.B > 0.45f;
+				};
+				PinksBefore += IsPink(Draw()) ? 1 : 0;
+				float Look = Draw();
+				for (int Try = 0; Try < 12 && Draw() >= KeptOf(Look, Range); ++Try)
+				{
+					Look = Draw();
+					++Passed;
+				}
+				Pinks += IsPink(Look) ? 1 : 0;
+				++Kinds[SkinTile(Look)];
+			}
+			std::printf("%s: in pink or lilac %.1f %% before, %.1f %% now; %.2f numbers passed over for each; skins %.0f %% fair, %.0f %% between, %.0f %% dark\n",
+				Woman ? "women" : "men", 100.0 * PinksBefore / Street, 100.0 * Pinks / Street, static_cast<double>(Passed) / Street, 100.0 * Kinds[1] / Street, 100.0 * Kinds[2] / Street, 100.0 * Kinds[0] / Street);
+			Check(PinksBefore > Street / 7 && Pinks < Street / 14, "few people in pink or lilac");
+			Check(Passed < Street / 2, "not too many instances for nothing");
+			Check(Kinds[0] > Street / 9 && Kinds[2] > Street / 9, "all the skins are still there");
+		}
 		const FColour Lighter = Beside({0.2f, 0.2f, 0.2f}, {0.1f, 0.1f, 0.1f}, {0.05f, 0.02f, 0.02f});
 		Check(std::fabs(Lighter.R - 0.1f) < 1e-4f && std::fabs(Lighter.G - 0.04f) < 1e-4f, "the stripes stay as light beside the cloth as they were");
 		Check(Melanin(0.f) < 0.5f && Melanin(1.f) > 0.99f && SkinTile(0.1f) == 1 && SkinTile(0.9f) == 0, "fair with brown hair, dark with black hair");

@@ -69,6 +69,21 @@ inline FColour Bottom(float Look, const FRange& Range)
 	return FromHsv(Look + Range.HueShift + 0.5f, 0.4f * Look, Lightness(Look, Range) * 0.5f);
 }
 
+/**
+ * How many of those the engine gives this number are kept, from 0 to 1. The hue goes once round with the number, so a
+ * quarter of the people came in lilac and pink over bottle green, and the lightest in lime over purple: on the films
+ * that was what one saw first. A few are kept; dark ones go unnoticed whatever their hue.
+ */
+inline float KeptOf(float Look, const FRange& Range)
+{
+	const float Hue = Look + Range.HueShift - std::floor(Look + Range.HueShift);
+	if (Look < 0.45f)
+	{
+		return 1.f;
+	}
+	return Hue > 0.74f ? 0.12f : (Hue > 0.16f && Hue < 0.45f ? 0.3f : 1.f);
+}
+
 /** Another colour of a garment that has several, once its main one goes from Was to Now: as light beside it as before. */
 inline FColour Beside(const FColour& Other, const FColour& Was, const FColour& Now)
 {

@@ -195,6 +195,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 LightClothes = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdLightClothes="), LightClothes);
 	bLightClothes = LightClothes != 0;
+	int32 FewPinks = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdFewPinks="), FewPinks);
+	bFewPinks = bColours && FewPinks != 0;
 	int32 Flow = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdFlow="), Flow);
 	bFlow = Flow != 0;
@@ -666,6 +669,10 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 	int32 Placed = 0;
 	// The numbers the engine will draw for the instances of the two far meshes (FInstanceDataHelpers::GenerateInstanceRandomIDs).
 	FRandomStream Drawn[2] = {FRandomStream(Instances ? Instances->InstancingRandomSeed : 1), FRandomStream(WomenInstances ? WomenInstances->InstancingRandomSeed : 2)};
+	const FVector Nowhere(0.f, 0.f, -100000.f);
+	const GTPPersonColours::FRange Worn[2] = {GTPPersonColours::RangeOf(false, bLightClothes), GTPPersonColours::RangeOf(true, bLightClothes)};
+	FRandomStream Kept(GTPCrowdLocal::ColourSeed + 7);
+	LooksPassedOver = 0;
 	for (int32 Index = 0; Index < CrowdCount; ++Index)
 	{
 		const FMassEntityHandle Entity = EntityManager.CreateEntity(Archetype);
@@ -680,8 +687,16 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 		Look.Scale = Rng.Range(1.f - HeightSpread, 1.f + HeightSpread);
 		// A man or a woman, by a rule of their own: the draws of the walkers stay what they were.
 		Look.FarBody = static_cast<uint8>(bFarPeople && GTPFarPeople::FirstPhase(Index * 7 + 3) < 0.5f ? 1 : 0);
-		Look.InstanceIndex = GetInstances(Look.FarBody)->AddInstance(FTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, -100000.f), BaseScale * Look.Scale), false);
-		Look.Colours = Drawn[Look.FarBody ? 1 : 0].GetFraction();
+		const int32 Sex = Look.FarBody ? 1 : 0;
+		Look.Colours = Drawn[Sex].GetFraction();
+		// The numbers come in the order of the instances: to pass one over, an instance nobody uses takes it, with no size.
+		for (int32 Try = 0; bFarPeople && bFewPinks && Try < 12 && Kept.GetFraction() >= GTPPersonColours::KeptOf(Look.Colours, Worn[Sex]); ++Try)
+		{
+			GetInstances(Look.FarBody)->AddInstance(FTransform(FRotator::ZeroRotator, PlayerLocation, FVector::ZeroVector), false);
+			Look.Colours = Drawn[Sex].GetFraction();
+			++LooksPassedOver;
+		}
+		Look.InstanceIndex = GetInstances(Look.FarBody)->AddInstance(FTransform(FRotator::ZeroRotator, Nowhere, BaseScale * Look.Scale), false);
 		if (FAgentRadiusFragment* Radius = EntityManager.GetFragmentDataPtr<FAgentRadiusFragment>(Entity))
 		{
 			Radius->Radius = ObstacleRadius;
@@ -3112,8 +3127,8 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			TellNatures();
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: notice: %s; somebody turned his head to the player %d times since the start"),
 				bNotice ? TEXT("on") : TEXT("off (-CrowdNotice=0)"), LookedAtPlayer);
-			GTP_TRACE(LogGTPCrowd, TEXT("crowd: colours: %s; %d bodies put in the colours of their person since the start, %d garments dyed, %d times somebody found his own body again"),
-				bColours ? TEXT("the same from afar and near") : TEXT("those of the body (-CrowdColours=0)"), BodiesColoured, GarmentsDyed, SameBodyAgain);
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: colours: %s; %d bodies put in the colours of their person since the start, %d garments dyed, %d times somebody found his own body again; %d outfits passed over (pink, lilac, lime)"),
+				bColours ? TEXT("the same from afar and near") : TEXT("those of the body (-CrowdColours=0)"), BodiesColoured, GarmentsDyed, SameBodyAgain, LooksPassedOver);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: street things: %s; %d known around the player in %d squares, looking for them takes %.2f ms at most; %d people beside their line for one now, %d without a way past; %d drawn within one now (most at once %d)"),
 				bThings ? TEXT("walked round") : TEXT("walked through (-CrowdThings=0)"), static_cast<int32>(StreetScan.GetStore().Num()), static_cast<int32>(StreetScan.GetStore().NumSquares()),
 				StreetScan.GetSlowest(), GoingRoundThing, NoWayPastThing, DrawnInThing, MostDrawnInThing);
