@@ -511,10 +511,11 @@ the number of each person is known, and his near body takes the same colours: th
 hair, the cloth of the top and of the bottom (`A_CrowdColor_main`; jeans and shoes stay as made). The far clothes, nearly black
 in the pack, go up to 0.42 for men and 0.46 for women, from
 black by grey blue and brick to beige over navy (`-CrowdLightClothes=0`: 0.28 and 0.34, darker, and green over mauve for men). The hue goes
-once round with that number, so a quarter of the people came in lilac or pink over bottle green: seven of eight are now passed over
-(`KeptOf`, `-CrowdFewPinks=0`: all are kept), about 6 % are left. The engine draws the numbers in the order of the instances, so a number passed over stays
-with an instance of no size, about one for three people. The skin comes from the same number: a little more fair ones, fewer in between (30 to 12-15 %), as
-many dark ones. Whoever comes back finds his own body again when nobody took it. The cut
+once round with that number, so a quarter of the people came in lilac or pink over bottle green, and the lightest in lime. The hue now
+starts a little earlier and most of the pink ones are passed over (`FKeeper`, `-CrowdFewPinks=0`: neither): about 11 % are left, and the
+lightest wear beige over navy. The engine draws the numbers in the order of the instances, so a number passed over stays with an
+instance of no size, about seven for ten people. The skin comes from the same number, so as many are kept of each: 45 % fair, 30 % between,
+25 % dark, as before (`far_people_test.cpp` allows two points). Whoever comes back finds his own body again when nobody took it. The cut
 of the clothes and of the hair may still change. Two men out of five looked bald: hair loss and the buzz cut, a mere paint, are
 now drawn five times less often (`CrowdScantHairShare`), and the buzz cut takes the short hair painted for the player. Log:
 "crowd: colours".

@@ -574,7 +574,7 @@ UInstancedStaticMeshComponent* UGTPCrowdSubsystem::MakeInstances(const TCHAR* Na
 			// The engine draws one number for each instance from this seed, in their order, and the material takes all his
 			// colours from it: known here, they are given to his near body too (Spawn, GiveColours).
 			Made->InstancingRandomSeed = GTPCrowdLocal::ColourSeed + (Mesh == Cast<UStaticMesh>(FarWomanMesh.ResolveObject()) ? 1 : 0);
-			const GTPPersonColours::FRange Range = GTPPersonColours::RangeOf(Mesh == Cast<UStaticMesh>(FarWomanMesh.ResolveObject()), bLightClothes);
+			const GTPPersonColours::FRange Range = GTPPersonColours::RangeOf(Mesh == Cast<UStaticMesh>(FarWomanMesh.ResolveObject()), bLightClothes, bFewPinks);
 			for (int32 Slot = 0; Slot < Made->GetNumMaterials(); ++Slot)
 			{
 				if (UMaterialInstanceDynamic* Lighter = Made->CreateDynamicMaterialInstance(Slot, Made->GetMaterial(Slot)))
@@ -670,7 +670,8 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 	// The numbers the engine will draw for the instances of the two far meshes (FInstanceDataHelpers::GenerateInstanceRandomIDs).
 	FRandomStream Drawn[2] = {FRandomStream(Instances ? Instances->InstancingRandomSeed : 1), FRandomStream(WomenInstances ? WomenInstances->InstancingRandomSeed : 2)};
 	const FVector Nowhere(0.f, 0.f, -100000.f);
-	const GTPPersonColours::FRange Worn[2] = {GTPPersonColours::RangeOf(false, bLightClothes), GTPPersonColours::RangeOf(true, bLightClothes)};
+	const GTPPersonColours::FRange Worn[2] = {GTPPersonColours::RangeOf(false, bLightClothes, bFewPinks), GTPPersonColours::RangeOf(true, bLightClothes, bFewPinks)};
+	const GTPPersonColours::FKeeper Keeper[2] = {GTPPersonColours::FKeeper(Worn[0]), GTPPersonColours::FKeeper(Worn[1])};
 	FRandomStream Kept(GTPCrowdLocal::ColourSeed + 7);
 	LooksPassedOver = 0;
 	for (int32 Index = 0; Index < CrowdCount; ++Index)
@@ -690,7 +691,7 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 		const int32 Sex = Look.FarBody ? 1 : 0;
 		Look.Colours = Drawn[Sex].GetFraction();
 		// The numbers come in the order of the instances: to pass one over, an instance nobody uses takes it, with no size.
-		for (int32 Try = 0; bFarPeople && bFewPinks && Try < 12 && Kept.GetFraction() >= GTPPersonColours::KeptOf(Look.Colours, Worn[Sex]); ++Try)
+		for (int32 Try = 0; bFarPeople && bFewPinks && Try < 12 && Kept.GetFraction() >= Keeper[Sex].KeptOf(Look.Colours); ++Try)
 		{
 			GetInstances(Look.FarBody)->AddInstance(FTransform(FRotator::ZeroRotator, PlayerLocation, FVector::ZeroVector), false);
 			Look.Colours = Drawn[Sex].GetFraction();
@@ -3857,7 +3858,7 @@ void UGTPCrowdSubsystem::GiveColours(AGTPPedestrian* Actor, float Look, bool bWo
 	const FName TileName(TEXT("AtlasSelector"));
 	const FName MainName(TEXT("A_CrowdColor_main"));
 	const FName OtherNames[2] = {FName(TEXT("A_CrowdColor_var")), FName(TEXT("A_CrowdColor_pattern"))};
-	const GTPPersonColours::FRange Range = GTPPersonColours::RangeOf(bWoman, bLightClothes);
+	const GTPPersonColours::FRange Range = GTPPersonColours::RangeOf(bWoman, bLightClothes, bFewPinks);
 	const float Melanin = GTPPersonColours::Melanin(Look);
 	const float Redness = GTPPersonColours::Redness(Look);
 	const float Tile = static_cast<float>(GTPPersonColours::SkinTile(Look));

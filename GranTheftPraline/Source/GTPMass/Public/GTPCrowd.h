@@ -533,7 +533,7 @@ private:
 	bool bColours = true;
 	/** Lighter clothes, near and far (GTPPersonColours::RangeOf, -CrowdLightClothes=0: as dark as before). */
 	bool bLightClothes = true;
-	/** Few in pink and lilac (GTPPersonColours::KeptOf, -CrowdFewPinks=0: a quarter of them), and how many numbers were passed over. */
+	/** Few in pink and lilac (GTPPersonColours::FKeeper, -CrowdFewPinks=0: a quarter of them), and how many numbers were passed over. */
 	bool bFewPinks = true;
 	int32 LooksPassedOver = 0;
 	int32 GarmentsDyed = 0;

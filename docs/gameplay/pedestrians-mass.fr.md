@@ -553,10 +553,11 @@ peau (3 cases de l'atlas), les cheveux, le tissu du haut et du bas (`A_CrowdColo
 sont). Les habits au loin, presque noirs dans le pack, montent à 0,42 pour les hommes et 0,46 pour les femmes,
 du noir au beige sur bleu marine en passant par le gris bleu et la brique (`-CrowdLightClothes=0` : 0,28 et 0,34, plus sombre,
 et du vert sur du mauve pour les hommes). La teinte fait un tour complet avec ce nombre : un quart des gens était en lilas ou
-en rose sur vert bouteille. Sept sur huit de ces nombres sont maintenant sautés (`KeptOf`, `-CrowdFewPinks=0` : aucun), il en reste
-6 % environ. Le moteur tire les nombres dans l'ordre des instances : un nombre sauté reste à une instance de taille nulle, une pour
-trois personnes environ. La peau vient du même nombre : un peu plus de peaux claires, moins d'intermédiaires (30 puis 12 à 15 %),
-autant de foncées. Qui revient
+en rose sur vert bouteille, et les plus clairs en vert acide. La teinte part maintenant un peu plus tôt et la plupart des roses sont sautés
+(`FKeeper`, `-CrowdFewPinks=0` : ni l'un ni l'autre) : il en reste 11 % environ, et les plus clairs portent du beige sur bleu marine. Le
+moteur tire les nombres dans l'ordre des instances : un nombre sauté reste à une instance de taille nulle, sept pour dix personnes
+environ. La peau vient du même nombre, donc on en garde autant de chaque : 45 % claires, 30 % intermédiaires, 25 % foncées, comme avant
+(`far_people_test.cpp` tolère deux points). Qui revient
 retrouve son corps si personne ne l'a pris. La coupe des habits et des cheveux peut encore changer. Deux hommes sur cinq
 paraissaient chauves : la calvitie et la coupe rase, simple peinture, sortent cinq fois moins souvent (`CrowdScantHairShare`), et
 la coupe rase prend les cheveux courts peints pour le joueur. Journal : « crowd: colours ».
