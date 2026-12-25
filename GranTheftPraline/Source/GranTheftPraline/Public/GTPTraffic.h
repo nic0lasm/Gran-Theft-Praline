@@ -121,6 +121,10 @@ struct GRANTHEFTPRALINE_API FGTPLaneFollower
 	 *  StartNear. */
 	bool bDriveCircuitLines = false;
 
+	/** Pursuers: the way is driven without the jogs of the lanes, where one starts beside the end of the other
+	 *  (GTPPathEase.h); a real corner keeps its points. Set before StartNear. */
+	bool bEasePath = false;
+
 	/** The lane being followed is of the map's flight circuit, lap or approach. */
 	bool IsOnCircuit() const;
 
@@ -156,6 +160,9 @@ struct GRANTHEFTPRALINE_API FGTPLaneFollower
 
 	/** Metres between Location and the path being followed (the segment after the closest point); 0 when idle. */
 	float OffPathMetres(const FVector& Location) const;
+
+	/** Metres to Location along the way being followed, negative when it is not within AsideM of its next AheadM (m). */
+	float MetresAhead(const FVector& Location, float AheadM, float AsideM) const;
 
 	/** Chases: the caller's own driving settings (the police director tunes its units). */
 	void SetSettings(const FGTPDriveSettings& InSettings) { Settings = InSettings; }
@@ -199,6 +206,8 @@ private:
 	TArray<int32> Route;
 	TArray<int32> RecentLanes;
 	std::vector<FGTPDrivePoint> Path;
+	/** With bEasePath, the same as the lanes have it, point for point: what LaneBehind is taken from. */
+	std::vector<FGTPDrivePoint> LanePath;
 	/** The end of the lane left last, kept at the head of Path (GTPDrive::KeptBehind): a corner the lane change falls in stays one. */
 	std::vector<FGTPDrivePoint> LaneBehind;
 	/** Points of Path up to the end of the first lane of the route, LaneBehind included. */

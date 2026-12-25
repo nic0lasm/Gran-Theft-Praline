@@ -3,6 +3,7 @@
 #include "GTPPoliceTactics.h"
 #include "GTPDriveLogic.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -231,6 +232,31 @@ int main()
 		CHECK(Sent < 4 && Sent + 1 >= 4);
 		// A level that falls or stays gives nothing back; cars still to come are still the level's.
 		CHECK(SentForLevel(4, 4, 3) == 4 && SentForLevel(1, 1, 3) == 1 && SentForLevel(0, 0, 1) == 0);
+	}
+
+	// Two units hooked together (a flight of 25/12: 23, 25 and 33 km/h, 3 s apart, the whole brake behind and the whole
+	// throttle with 6 m/s2 of push ahead). What one car can pass to the other: 9 m/s2.
+	{
+		CHECK(LetsGoOfColleague(EMet::Police, 0.f, 23.f / 3.6f, 23.f / 3.6f) && !LetsGoOfColleague(EMet::Police, 0.f, 23.f / 3.6f, -1.f));
+		CHECK(!LetsGoOfColleague(EMet::Police, 4.f, 6.f, 6.f) && !LetsGoOfColleague(EMet::Police, -1.f, 6.f, 6.f));
+		CHECK(!LetsGoOfColleague(EMet::Other, 0.f, 6.f, 6.f) && !LetsGoOfColleague(EMet::Police, 0.f, 20.f, 6.f));
+		float Kmh[2] = {0.f, 0.f};
+		for (int Rule = 0; Rule < 2; ++Rule)
+		{
+			float Ahead = 23.f / 3.6f, Behind = Ahead;
+			for (float Time = 0.f; Time < 6.f; Time += 0.05f)
+			{
+				const float Brakes = Rule == 1 && LetsGoOfColleague(EMet::Police, 0.f, Behind, Ahead) ? 0.f : 8.5f;
+				Ahead += 0.05f * (Ahead < 14.f ? 9.f : 6.f + 42.f / Ahead);
+				Behind -= 0.05f * (Brakes + 0.3f);
+				const float Passed = std::min((Ahead - Behind) * 0.5f, 9.f * 0.05f);
+				Ahead -= Passed;
+				Behind += Passed;
+			}
+			Kmh[Rule] = Ahead * 3.6f;
+		}
+		std::printf("two units hooked together, 6 s later: %.0f km/h with the brake on behind (the game: 33), %.0f with the pedals let go\n", static_cast<double>(Kmh[0]), static_cast<double>(Kmh[1]));
+		CHECK(Kmh[0] < 40.f && Kmh[1] > 80.f);
 	}
 
 	// While nobody is near him the car is looked for on his road, sooner, then further; the ring only after a while.

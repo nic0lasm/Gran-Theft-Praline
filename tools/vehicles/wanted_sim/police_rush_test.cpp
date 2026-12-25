@@ -58,6 +58,12 @@ int main()
 	const float Alone = PickUp(false), Pushed = PickUp(true);
 	std::printf("20 to 60 km/h: %.1f s alone, %.1f s pushed\n", static_cast<double>(Alone), static_cast<double>(Pushed));
 	CHECK(Pushed < 0.5f * Alone);
+	// The traffic on its way goes off the road only with the push on, out of his sight, and never near him.
+	const FClearWay Way;
+	CHECK(TakesOffWay(0.5f, false, false, 90.f, Way) && !TakesOffWay(0.f, false, false, 90.f, Way));
+	CHECK(!TakesOffWay(1.f, true, false, 90.f, Way) && !TakesOffWay(1.f, false, true, 90.f, Way) && !TakesOffWay(1.f, false, false, 50.f, Way));
+	CHECK(ClearedAheadM(0.f, Way) == Way.LeastM && ClearedAheadM(-3.f, Way) == Way.LeastM && ClearedAheadM(40.f, Way) == Way.MostM);
+	CHECK(std::fabs(ClearedAheadM(15.f, Way) - 37.5f) < 0.01f);
 	// Made behind him it rolls at his speed, unless a bend or a car is close ahead.
 	CHECK(RollFor(80.f, 40.f, -1.f, 0.f, 6.f) == 80.f);
 	CHECK(std::fabs(RollFor(80.f, 10.f, -1.f, 0.f, 6.f) - 36.f) < 0.01f);
