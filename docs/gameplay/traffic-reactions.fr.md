@@ -4,13 +4,25 @@ Les conducteurs du trafic réagissent à la rue, en plus de la conduite de base 
 
 | État | Quand | Ce que fait le conducteur |
 |---|---|---|
-| Attente | arrêté derrière quelque chose qui ne bouge pas : le joueur, sa voiture, une épave, une voiture abandonnée, une personne plantée sur la chaussée, une voiture elle-même en attente | premier coup de klaxon au bout de 2,5 s (1 s pour le joueur), puis un toutes les 3 s |
-| Contournement | bloqué 5 s, côté gauche libre sur une largeur de voie, de 5 m derrière à 25 m après l'obstacle | se décale de 2,9 m à gauche, à moins de la moitié de la vitesse, revient dans sa voie quand la route devant est libre depuis 2 s (9 s au plus) |
+| Attente | arrêté derrière quelque chose qui reste au même endroit : le joueur, sa voiture (même si elle avance et recule sur place), une épave, une voiture abandonnée, une personne plantée sur la chaussée | coup de klaxon au bout de 5 s (4 à 6 selon le tempérament), puis un toutes les 3 s |
+| Contournement | bloqué 8 s, un passage trouvé (ci-dessous) | suit ce passage à 11 km/h au plus, s'arrête pour qui le coupe, revient dans sa voie |
 | Panique | un coup de feu à moins de 35 m, ou une arme pointée sur le conducteur en mouvement (20 m, 10°) | klaxon, 1,6 fois la vitesse de la voie pendant 8 s, feux rouges et priorités ignorés |
 | Fuite | une arme pointée 1 s sur le conducteur arrêté ou lent | s'arrête, sort (saute au-dessus de 40 km/h) et s'enfuit à l'opposé de l'arme ; la voiture reste, libre à prendre |
 | Choc | la voiture du joueur la percute | un long coup de klaxon, reste immobile 2,5 s, repart |
 
 Une file au feu rouge n'est pas « immobile » : le conducteur attend sans rien dire. Le klaxon est synthétisé (`GTPHornSynth.h`, deux tons vers 410 et 512 Hz, une hauteur propre à chaque voiture) et ne sonne qu'à moins de 80 m de la caméra. Les voitures fantômes (lointaines) ne réagissent pas.
+
+## Contourner ce qui est arrêté dans la voie
+
+Le 25 décembre, une voiture est restée 435 s derrière celle du joueur. Celle-ci avançait et reculait sur place, chaque mouvement remettait l'attente à zéro, et le côté ne comptait comme libre que si un regard droit de 30 m ne rencontrait rien. Désormais (`GTPGoRound.h`, vérifié par `tools/vehicles/go_round_test`) :
+
+| Secondes derrière | Ce qui se passe |
+|---|---|
+| 5 | le klaxon |
+| 8 | le conducteur essaie des passages par le calcul : 2,5 à 4,3 m à gauche, 2,8 à 4,2 m à droite, avec la carrosserie de sa voiture, les voitures d'en face là où elles seront, sans mur ni poteau, sans jamais monter sur un trottoir. Trop près pour déboîter, lui et ceux de derrière reculent d'abord de 1,5 à 7 m |
+| 22, aucun passage | les voitures de la file repartent en arrière par où elles sont venues, jusqu'à 25 m, la dernière d'abord ; celles que le joueur ne voit pas, à 15 m ou plus, sont retirées |
+
+Les suivantes contournent au bout de 2,5 s. Les secondes ne comptent pas tant que le feu devant n'est pas vert. Une rangée de voitures arrêtées de plus de 16 m est une file : personne ne la double. Dans l'essai, 200 places et orientations de la voiture du joueur : toutes les voitures passent dans 191, jamais plus de 45 s en tête.
 
 ## Faire place à une sirène
 
@@ -27,6 +39,7 @@ Au bout de 8 s, elle roule normalement pendant 10 s, mais dégage toujours un vi
 
 ## Interrupteurs et réglages
 
+- `-TrafficGoRound=0` : le contournement comme jusqu'au 25 décembre (30 m libres à gauche, ou rien). Journal : `traffic round: <voiture>, <s> behind <quoi> ...`, et la fin de la ligne `traffic cars`.
 - `-SirenRoom=0` : personne ne fait place à une sirène. Chaque changement est journalisé : `traffic siren: <voiture> <ce qu'elle fait>`.
 - `-LooseThings=0` : un conducteur s'arrête devant le mobilier renversé sur la route, comme jusqu'au 23/12 ([wanted.fr.md](wanted.fr.md)).
 

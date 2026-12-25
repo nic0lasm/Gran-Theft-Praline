@@ -7,6 +7,7 @@
 #include "UObject/SoftObjectPath.h"
 #include "GTPDriveLogic.h"
 #include "GTPFlightCircuit.h"
+#include "GTPGoRound.h"
 #include "GTPSirenRoom.h"
 #include "GTPTrafficReactLogic.h"
 #include "GTPTrafficHeld.h"
@@ -280,7 +281,13 @@ public:
 	void GoFirst(float Seconds) { GoFirstLeft = Seconds; }
 	bool IsGoingFirst() const { return GoFirstLeft > 0.f; }
 	/** It backs off, stands or waits to let others go. */
-	bool IsLettingGo() const { return MakeRoomLeft > 0.f || StandLeft > 0.f || LetGoLeft > 0.f; }
+	bool IsLettingGo() const { return MakeRoomLeft > 0.f || StandLeft > 0.f || LetGoLeft > 0.f || BackAlongM > 0.f; }
+	/**
+	 * Back the way it came (GTPGoRound.h, AGTPTrafficNetwork::BackQueue): up to Metres, as far as there is room and road,
+	 * then it stands for Seconds. bLeaves: it gives the lane up, and is taken away once the player does not see it.
+	 */
+	bool BackAlong(float Metres, float Seconds, bool bLeaves);
+	bool GivesLaneUp() const { return bGivesLaneUp; }
 	/** Metres its own body can drive along its path, looked at while it stands behind a car; negative: not free, or not looked at. */
 	float GetFreeWayM() const { return FreeWayM; }
 	/** What it waits for: the first thing its body would touch, else the car ahead or the one its queue stands behind; null: none, or a light or a junction. */
@@ -428,6 +435,22 @@ private:
 	bool bMakeRoomForRing = false;
 	/** GTPTrafficJam.h: the look at its own way (LookAtWay), the ring's asks, and where it was last wedged. */
 	void LookAtWay(const AGTPVehicle* Vehicle, float DeltaTime);
+	/** GTPGoRound.h: behind something that stands, the horn, the way round, or the lane given up. */
+	void UpdateGoRound(AGTPVehicle* Vehicle, float DeltaTime, float Speed, float ProbeM, const AActor* ProbeHit);
+	/** All that is near the car and its way could touch, and how it moves. */
+	void SeeAround(const AGTPVehicle* Vehicle, float RadiusCm, std::vector<GTPGoRound::FMover>& OutBodies) const;
+	/** The street along a planned way: no wall, post nor tree, and never up a kerb. */
+	bool IsWayOpen(const AGTPVehicle* Vehicle, const std::vector<GTPTrafficJam::FBody>& Way) const;
+	/** The pedals and the wheel of a car that goes back along its own trail; false once that is over. */
+	bool DriveBack(AGTPVehicle* Vehicle, float DeltaTime, float Speed);
+	GTPGoRound::FDriver GoRound;
+	GTPGoRound::FTrail Trail;
+	float RoundFreeM = 0.f;
+	float RoundLookLeft = 0.f;
+	float BackAlongM = 0.f;
+	float BackAlongStand = 0.f;
+	float BackAlongStopped = 0.f;
+	bool bGivesLaneUp = false;
 	float FreeWayM = -1.f;
 	float LookAtWayLeft = 0.f;
 	TWeakObjectPtr<const AActor> InTheWay;
@@ -706,6 +729,15 @@ public:
 	/** Jams undone (GTPTrafficJam.h); -TrafficUnjam=0: as until 24 December. */
 	bool bUndoJams = true;
 	GTPTrafficJam::FSettings JamRules;
+	/** What stands in a lane is gone round on a way planned beforehand, or the lane is given up (GTPGoRound.h); -TrafficGoRound=0: as until 25 December. */
+	bool bGoRound = true;
+	GTPGoRound::FSettings RoundRules;
+	/** Somebody sets off round What; another one went round it a moment ago. */
+	void NoteGoesRound(const AActor* What);
+	bool WentRoundLately(const AActor* What) const;
+	/** Head and the cars close behind it go back the way they came, the last one first: the number of cars asked. */
+	int32 BackQueue(UGTPAIDriverComponent* Head, float Metres, float Seconds, bool bLeave);
+
 	/** A car beside another's way was passed (the "traffic cars" line). */
 	void NotePassed() { ++CarsPassed; }
 
@@ -1161,6 +1193,12 @@ private:
 	int32 CarsTurnedAway = 0;
 	int32 CarsPassed = 0;
 	int32 RingsFound = 0;
+	/** Ways round begun, cars backed off for one, lanes given up, and what was gone round last. */
+	int32 RoundsBegun = 0;
+	int32 RoundsBacked = 0;
+	int32 LanesGivenUp = 0;
+	TWeakObjectPtr<const AActor> LastRound;
+	double LastRoundAt = -1000.0;
 	int32 RingsWentFirst = 0;
 	int32 RingsGaveBack = 0;
 	int32 RingsBackedOff = 0;
