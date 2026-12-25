@@ -7,7 +7,10 @@
 #include "GTPFarPeople.h"
 #include "GTPPersonColours.h"
 
+#include <algorithm>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 
 using namespace GTPFarPeople;
 
@@ -138,6 +141,53 @@ int main()
 		const FColour Best = Top(0.9f, RangeOf(false));
 		const FColour Under = Bottom(0.9f, RangeOf(false));
 		Check(Best.R > Best.B && Under.B > Under.R, "the lightest men wear beige over blue, not green over mauve");
+		// A street of 600: who is kept, and what is worn in it.
+		for (int Woman = 0; Woman < 2; ++Woman)
+		{
+			const FRange Range = RangeOf(Woman == 1);
+			std::uint32_t State = 12345u + static_cast<std::uint32_t>(Woman);
+			const auto Draw = [&State]()
+			{
+				State = State * 196314165u + 907633515u;
+				return static_cast<float>(State >> 8) / 16777216.f;
+			};
+			const FKeeper Keeper(Range);
+			const FRange Old = RangeOf(Woman == 1, true, false);
+			int Pinks = 0, PinksBefore = 0, Limes = 0, Passed = 0, Kinds[3] = {0, 0, 0}, KindsBefore[3] = {0, 0, 0};
+			constexpr int Street = 20000;
+			for (int I = 0; I < Street; ++I)
+			{
+				const auto IsPink = [](float Look, const FRange& Of)
+				{
+					const FColour A = Top(Look, Of);
+					return A.R > A.G * 1.08f && A.B > A.G * 1.04f && A.R + A.G + A.B > 0.45f;
+				};
+				const float Any = Draw();
+				PinksBefore += IsPink(Any, Old) ? 1 : 0;
+				++KindsBefore[SkinTile(Any)];
+				float Look = Draw();
+				for (int Try = 0; Try < 12 && Draw() >= Keeper.KeptOf(Look); ++Try)
+				{
+					Look = Draw();
+					++Passed;
+				}
+				Pinks += IsPink(Look, Range) ? 1 : 0;
+				const FColour Worn = Top(Look, Range);
+				Limes += Worn.G > Worn.R * 1.02f && Worn.G > Worn.B * 1.04f && Worn.R + Worn.G + Worn.B > 0.6f ? 1 : 0;
+				++Kinds[SkinTile(Look)];
+			}
+			std::printf("%s: in pink or lilac %.1f %% before, %.1f %% now; %.2f numbers passed over for each; skins %.0f %% fair, %.0f %% between, %.0f %% dark\n",
+				Woman ? "women" : "men", 100.0 * PinksBefore / Street, 100.0 * Pinks / Street, static_cast<double>(Passed) / Street, 100.0 * Kinds[1] / Street, 100.0 * Kinds[2] / Street, 100.0 * Kinds[0] / Street);
+			Check(PinksBefore > Street / 5 && Pinks < Street / 8, "few people in pink or lilac");
+			Check(Limes < Street / 50, "hardly anybody in lime");
+			Check(Passed < Street, "not too many instances for nothing");
+			int Widest = 0;
+			for (int Tile = 0; Tile < 3; ++Tile)
+			{
+				Widest = std::max(Widest, std::abs(Kinds[Tile] - KindsBefore[Tile]));
+			}
+			Check(Widest * 50 < Street, "as many of each skin as before, within two in a hundred");
+		}
 		const FColour Lighter = Beside({0.2f, 0.2f, 0.2f}, {0.1f, 0.1f, 0.1f}, {0.05f, 0.02f, 0.02f});
 		Check(std::fabs(Lighter.R - 0.1f) < 1e-4f && std::fabs(Lighter.G - 0.04f) < 1e-4f, "the stripes stay as light beside the cloth as they were");
 		Check(Melanin(0.f) < 0.5f && Melanin(1.f) > 0.99f && SkinTile(0.1f) == 1 && SkinTile(0.9f) == 0, "fair with brown hair, dark with black hair");

@@ -257,6 +257,107 @@ int main()
 		Check(GTPArms::Length(Bent.Wrist - Arm.Wrist) < 1.f && Bent.Elbow.U < Shoulder.U, "an arm goes that far", GTPArms::Length(Arm.Wrist - Shoulder));
 	}
 
+	// Sitting there: ten minutes for forty people. They change, no two together, nothing jumps, feet and hands reach.
+	{
+		constexpr int Sitters = 40;
+		std::vector<FSitting> All(Sitters);
+		std::vector<FRest> Last(Sitters);
+		std::vector<int> Changes(Sitters, 0);
+		std::vector<int> LastWay(Sitters, -1);
+		int Seen[Ways] = {0, 0, 0, 0, 0};
+		int AtOnce = 0, MostTogether = 0;
+		float LeapLean = 0.f, LeapFoot = 0.f, LeapLook = 0.f, FootOff = 0.f, HandOff = 0.f, InLap = 0.f, Slides = 0.f, MostLook = 0.f, Folded = 0.f;
+		for (int Frame = 0; Frame < 60 * 600; ++Frame)
+		{
+			AtOnce = 0;
+			for (int I = 0; I < Sitters; ++I)
+			{
+				FSitting& One = All[static_cast<std::size_t>(I)];
+				const float Own = std::fmod(0.31f + 0.618034f * static_cast<float>(I), 1.f);
+				const float High = 38.f + 6.f * static_cast<float>(I % 5);
+				const float Back = std::min(50.f, MostBackAt(High));
+				One.Ask(true, Back, High, false, Own);
+				One.Advance(1.f / 60.f);
+				const FRest R = One.GetRest();
+				FRest& Then = Last[static_cast<std::size_t>(I)];
+				if (Frame > 0)
+				{
+					LeapLean = std::max(LeapLean, std::fabs(R.Lean - Then.Lean));
+					LeapLook = std::max(LeapLook, std::fabs(R.Look - Then.Look));
+				}
+				MostLook = std::max(MostLook, std::fabs(R.Look));
+				for (int Side = 0; Side < 2; ++Side)
+				{
+					const float Hand = Side == 0 ? -1.f : 1.f;
+					const float Out = Hand * (11.f + R.Out[Side]);
+					const GTPArms::FVec Hip{-Back, 9.f * Hand, High + Flesh};
+					const float Wanted = 3.f * Hand + R.Ahead[Side];
+					const float On = R.Ahead[Side] > 0.f ? std::max(3.f * Hand, AnkleAhead(Wanted, Hip.A, Hip.U - 8.f, Out - Hip.R, 84.5f)) : Wanted;
+					const GTPArms::FVec Ankle{On, Out, 8.f + R.Lift[Side]};
+					const GTPArms::FBent Leg = GTPArms::Reach(Hip, Ankle, 43.f, 41.5f, {1.f, 0.12f * Hand, 0.f});
+					FootOff = std::max(FootOff, GTPArms::Length(Leg.Wrist - Ankle));
+					Folded += Leg.Elbow.A < Hip.A + 20.f ? 1.f : 0.f;
+					const float Moved = std::hypot(R.Ahead[Side] - Then.Ahead[Side], R.Out[Side] - Then.Out[Side]);
+					LeapFoot = Frame > 0 ? std::max(LeapFoot, Moved) : LeapFoot;
+					Slides = Frame > 0 && Moved > 0.12f && R.Lift[Side] < 0.3f ? std::max(Slides, Moved) : Slides;
+					// His shoulders, bent forward about the hips; his hands on his thighs or before his knees.
+					const float Bent = R.Lean * 0.0174533f;
+					const GTPArms::FVec Shoulder{47.f * std::sin(Bent) - 4.f * std::cos(Bent), 17.f * Hand, 47.f * std::cos(Bent) + 4.f * std::sin(Bent)};
+					const GTPArms::FArm Arm = GTPArms::LapArm(Side, Own, R.Forearms);
+					const GTPArms::FBent Reached = GTPArms::Reach(Shoulder, Arm.Wrist, 27.f, 25.f, Arm.Elbow);
+					HandOff = std::max(HandOff, GTPArms::Length(Reached.Wrist - Arm.Wrist));
+					// The thigh is 7 cm thick on each side of the line from the hip to the knee.
+					if (R.Forearms > 0.99f)
+					{
+						const GTPArms::FVec Knee = Leg.Elbow - Hip;
+						const float Along = std::min(1.f, std::max(0.f, Reached.Elbow.A / Knee.A));
+						InLap = std::max(InLap, Knee.U * Along + 6.f - Reached.Elbow.U);
+					}
+				}
+				const int Way = One.GetWay();
+				++Seen[Way];
+				if (Way != LastWay[static_cast<std::size_t>(I)] && Frame > 0)
+				{
+					++Changes[static_cast<std::size_t>(I)];
+					++AtOnce;
+				}
+				LastWay[static_cast<std::size_t>(I)] = Way;
+				Then = R;
+			}
+			MostTogether = std::max(MostTogether, AtOnce);
+		}
+		const int Fewest = *std::min_element(Changes.begin(), Changes.end());
+		const int Most = *std::max_element(Changes.begin(), Changes.end());
+		const int Rarest = *std::min_element(Seen, Seen + Ways);
+		Check(Fewest > 35 && Most < 65, "who sits there sits another way every 9 to 16 s (times in ten minutes, the fewest)", Fewest);
+		Check(static_cast<double>(Rarest) / (60.0 * 600.0 * Sitters) > 0.12, "all the ways to sit are seen (part of the time, the rarest)", static_cast<double>(Rarest) / (60.0 * 600.0 * Sitters));
+		Check(MostTogether <= 3, "not all together (people who change in one frame)", MostTogether);
+		Check(LeapLean < 0.75f && LeapLook < 2.f, "he bends without a jump: the most in a frame (degrees)", LeapLean);
+		Check(LeapFoot < 0.6f, "his feet too (cm)", LeapFoot);
+		Check(Slides < 0.35f, "and they leave the ground to move (cm in a frame on the ground)", Slides);
+		Check(FootOff < 1.f, "his legs reach his feet however he sits (cm off at most)", FootOff);
+		Check(Folded == 0.f, "his knees are before him", Folded);
+		Check(HandOff < 2.f, "his arms reach his knees however he leans (cm off at most)", HandOff);
+		Check(InLap < 3.f, "his elbows are on his thighs, not in them (cm in at most)", InLap);
+		Check(MostLook < 45.f, "he does not twist his neck (degrees)", MostLook);
+		FSitting Still;
+		Still.Ask(true, 50.f, 45.f, false);
+		Still.Advance(5.f);
+		Check(Still.GetRest().Lean == 0.f && Still.GetRest().Look == 0.f, "without a number of his own he sits still", Still.GetRest().Lean);
+		// He gets up from any pose: his feet are back where they were before he lifts his hips off the seat.
+		float Stays = 0.f;
+		for (FSitting& One : All)
+		{
+			while (One.GetPart() > 0.6f)
+			{
+				One.Ask(false, 0.f, 0.f, false, 0.5f);
+				One.Advance(1.f / 60.f);
+			}
+			Stays = std::max(Stays, std::fabs(One.GetRest().Ahead[0]) + std::fabs(One.GetRest().Lean));
+		}
+		Check(Stays < 0.01f, "he leaves his pose before he gets up", Stays);
+	}
+
 	// A street with benches, five minutes: they are used, by who can walk to them.
 	const GTPWalk::FGraph G = Street(9000.f, 600.f);
 	Check(WalkwayBy(G, {500.f, 480.f}, 220.f) == 0 && WalkwayBy(G, {500.f, 560.f}, 220.f) == -1 && WalkwayBy(G, {12000.f, 0.f}, 220.f) == 1, "a bench belongs to the walkway beside it", 0.0);

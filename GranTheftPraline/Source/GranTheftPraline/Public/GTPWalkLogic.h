@@ -346,6 +346,12 @@ struct FSettings
 	float WalkSpeedSpread = 0.2f;   // +/- fraction between people
 	float FleeSpeedScale = 2.3f;    // a run
 	float FleeSeconds = 4.f;
+	// Who runs looks FleeLook ahead along the streets, both ways, takes the one that keeps him furthest from what he
+	// runs from, looks again twice a second, and stands and watches it when every way goes through it (FleeHow).
+	// false: away from it at the first step only, whatever the street does after it.
+	bool bFleeWise = false;
+	float FleeLook = 1800.f;
+	float FleeThrough = 250.f;      // a way that comes this near it goes through it
 	float PauseChancePerSecond = 0.012f; // stops to look at a window, on walkways only
 	float PauseMin = 2.f;
 	float PauseMax = 6.f;
@@ -1063,9 +1069,135 @@ inline FPoint Facing(const FGraph& G, const FWalker& W)
 	return Dir;
 }
 
+/** How far from Threat a way keeps somebody who runs: the nearest he comes to it, and all in all. */
+struct FWayOff
+{
+	float Nearest = 0.f;
+	float Score = -1.f;
+};
+
+/** The best way of all that go on for Left (cm) from the place From of an edge. Steps: how many edges it may still look at. */
+inline void LookForWayOff(const FGraph& G, int Edge, bool bForward, float From, float Left, const FPoint& Threat, float Nearest, int Depth, int& Steps, FWayOff& Best)
+{
+	const FEdge& E = G.Edges[static_cast<size_t>(Edge)];
+	const float To = std::min(E.Length, From + Left);
+	float Last = 0.f;
+	for (float At = From;; At = std::min(At + 150.f, To))
+	{
+		FPoint Spot, Way;
+		SampleEdge(E, bForward ? At : E.Length - At, Spot, Way);
+		Last = Distance(Spot, Threat);
+		Nearest = std::min(Nearest, Last);
+		if (At >= To)
+		{
+			break;
+		}
+	}
+	Left -= To - From;
+	if (Left > 1.f && Depth < 12)
+	{
+		bool bGoesOn = false;
+		for (const int Other : G.NodeEdges[static_cast<size_t>(bForward ? E.NodeB : E.NodeA)])
+		{
+			if (Other != Edge && G.IsValidEdge(Other) && Steps > 0)
+			{
+				--Steps;
+				bGoesOn = true;
+				LookForWayOff(G, Other, G.Edges[static_cast<size_t>(Other)].NodeA == (bForward ? E.NodeB : E.NodeA), 0.f, Left, Threat, Nearest, Depth + 1, Steps, Best);
+			}
+		}
+		if (bGoesOn)
+		{
+			return;
+		}
+	}
+	const float Score = Nearest + 0.5f * Last;
+	if (Score > Best.Score)
+	{
+		Best = {Nearest, Score};
+	}
+}
+
+/** The best that can be had from there on, by that edge. */
+inline FWayOff WayOff(const FGraph& G, int Edge, bool bForward, float From, const FPoint& Threat, const FSettings& S)
+{
+	FWayOff Best;
+	int Steps = 60;
+	LookForWayOff(G, Edge, bForward, From, S.FleeLook, Threat, 1e9f, 0, Steps, Best);
+	return Best;
+}
+
+/** Every way goes through what he runs from, and he is not beside it yet. */
+inline bool IsCornered(const FWayOff& Best, float Away, const FSettings& S)
+{
+	return Best.Nearest < S.FleeThrough && Away > S.FleeThrough + 150.f;
+}
+
+enum class EFlee : int
+{
+	OnAhead,
+	TurnRound,
+	Stand
+};
+
+/** Which way to run from where he is. Already bRunning, he turns round only for a way that is clearly better. */
+inline EFlee FleeHow(const FGraph& G, const FWalker& W, const FPoint& Threat, bool bRunning, const FSettings& S)
+{
+	FPoint Pos, Dir;
+	Locate(G, W, Pos, Dir);
+	const float Length = G.Edges[static_cast<size_t>(W.Edge)].Length;
+	const FWayOff On = WayOff(G, W.Edge, W.bForward, W.S, Threat, S);
+	const FWayOff Back = WayOff(G, W.Edge, !W.bForward, Length - W.S, Threat, S);
+	const bool bTurn = Back.Score > On.Score + (bRunning ? 300.f : 0.f);
+	return IsCornered(bTurn ? Back : On, Distance(Pos, Threat), S) ? EFlee::Stand : (bTurn ? EFlee::TurnRound : EFlee::OnAhead);
+}
+
+/** The way to take at Node for somebody who runs, turning back included; -1: none, he stands and watches. */
+inline int ChooseWayOff(const FGraph& G, int Node, int FromEdge, const FPoint& Threat, const FSettings& S)
+{
+	int Best = -1;
+	FWayOff BestWay;
+	for (const int Id : G.NodeEdges[static_cast<size_t>(Node)])
+	{
+		if (!G.IsValidEdge(Id))
+		{
+			continue;
+		}
+		FWayOff Way = WayOff(G, Id, G.Edges[static_cast<size_t>(Id)].NodeA == Node, 0.f, Threat, S);
+		Way.Score -= Id == FromEdge ? 300.f : 0.f;
+		if (Best < 0 || Way.Score > BestWay.Score)
+		{
+			Best = Id;
+			BestWay = Way;
+		}
+	}
+	return Best < 0 || IsCornered(BestWay, Distance(NodePlace(G, Node), Threat), S) ? -1 : Best;
+}
+
+inline void Freeze(FWalker& W, const FPoint& Point, float Seconds, EPause Kind);
+
 /** Makes the walker run away from Threat along its edge (turns round if it walks towards it). */
 inline void Flee(const FGraph& G, FWalker& W, const FPoint& Threat, const FSettings& S)
 {
+	if (S.bFleeWise && G.IsValidEdge(W.Edge))
+	{
+		const EFlee How = FleeHow(G, W, Threat, W.FleeTimeLeft > 0.f, S);
+		if (How == EFlee::TurnRound)
+		{
+			Reverse(G, W);
+		}
+		W.PauseAhead = EPause::None;
+		W.Generation = 0;
+		if (How == EFlee::Stand)
+		{
+			Freeze(W, Threat, 2.f, EPause::Gawk);
+			return;
+		}
+		W.FleeTimeLeft = S.FleeSeconds;
+		W.Threat = Threat;
+		W.Pause = 0.f;
+		return;
+	}
 	FPoint Pos, Dir;
 	Locate(G, W, Pos, Dir);
 	const float Away = (Pos.X - Threat.X) * Dir.X + (Pos.Y - Threat.Y) * Dir.Y;
@@ -1084,13 +1216,14 @@ inline void Flee(const FGraph& G, FWalker& W, const FPoint& Threat, const FSetti
  * Somebody near flees: this walker may catch the panic (fresh sources of generation Generation, at
  * SourcePos). Not when already running, when the chain is long enough, or by chance. Returns true when caught.
  */
-inline bool CatchPanic(const FGraph& G, FWalker& W, int SourceGeneration, const FPoint& SourcePos, const FSettings& S, FRng& Rng)
+inline bool CatchPanic(const FGraph& G, FWalker& W, int SourceGeneration, const FPoint& SourcePos, const FSettings& S, FRng& Rng, const FPoint* Threat = nullptr)
 {
 	if (W.FleeTimeLeft > 0.f || SourceGeneration + 1 > S.PanicMaxGeneration || Rng.Next() >= S.PanicChance)
 	{
 		return false;
 	}
-	Flee(G, W, SourcePos, S);
+	// From what the other runs from, when it is known: away from him, those between the two ran at it.
+	Flee(G, W, S.bFleeWise && Threat ? *Threat : SourcePos, S);
 	W.Generation = SourceGeneration + 1;
 	return true;
 }
@@ -1852,6 +1985,20 @@ inline FStepResult Step(const FGraph& G, FWalker& W, float Dt, FRng& Rng, const 
 		Result.bStandsAside = true;
 		return Result;
 	}
+	if (W.FleeTimeLeft > 0.f && S.bFleeWise && std::floor(W.FleeTimeLeft * 2.f) != std::floor((W.FleeTimeLeft - Dt) * 2.f))
+	{
+		// Does the way he runs still lead away from it?
+		const EFlee How = FleeHow(G, W, W.Threat, true, S);
+		if (How == EFlee::TurnRound)
+		{
+			Reverse(G, W);
+		}
+		else if (How == EFlee::Stand)
+		{
+			Freeze(W, W.Threat, 2.f, EPause::Gawk);
+			return Result;
+		}
+	}
 	if (W.FleeTimeLeft > 0.f)
 	{
 		W.FleeTimeLeft -= Dt;
@@ -1986,6 +2133,19 @@ inline FStepResult Step(const FGraph& G, FWalker& W, float Dt, FRng& Rng, const 
 		if (Next < 0 && S.bPurpose && !bFleeing)
 		{
 			Next = ChooseWay(G, W, Node, Rng, S);
+		}
+		if (bFleeing && S.bFleeWise)
+		{
+			Next = ChooseWayOff(G, Node, W.Edge, W.Threat, S);
+			if (Next < 0)
+			{
+				W.S = G.Edges[W.Edge].Length;
+				Freeze(W, W.Threat, 2.f, EPause::Gawk);
+				Result.bMoving = false;
+				Result.bFleeing = false;
+				Result.Speed = 0.f;
+				return Result;
+			}
 		}
 		Next = Next >= 0 ? Next : ChooseNext(G, Node, W.Edge, Rng, S, bFleeing, W.Threat);
 		if (Room && !bFleeing && (!S.bPurpose || W.Goal < 0) && bFromCrossing && !bOnRoad && CanWaitAt(G, Next))

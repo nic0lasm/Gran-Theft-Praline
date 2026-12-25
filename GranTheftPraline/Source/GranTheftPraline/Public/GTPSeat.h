@@ -305,12 +305,186 @@ inline FHips HipsAt(float Part)
 	return H;
 }
 
+/** How somebody sits, on top of HipsAt: nobody keeps the same pose for a minute. Degrees, centimetres. */
+struct FRest
+{
+	/** Bent forward from the hips (- = against the back), and to his right. */
+	float Lean = 0.f;
+	float Aside = 0.f;
+	/** Where he looks, to his right. */
+	float Look = 0.f;
+	/** 1: his forearms are on his thighs, 0: his hands are. */
+	float Forearms = 0.f;
+	/** Each foot, the left one first: ahead of where it was put, further out, and off the ground while it moves. */
+	float Ahead[2] = {0.f, 0.f};
+	float Out[2] = {0.f, 0.f};
+	float Lift[2] = {0.f, 0.f};
+};
+
+inline FRest Mix(const FRest& A, const FRest& B, float Part)
+{
+	const auto Of = [Part](float X, float Y) { return X + (Y - X) * Part; };
+	FRest R;
+	R.Lean = Of(A.Lean, B.Lean);
+	R.Aside = Of(A.Aside, B.Aside);
+	R.Look = Of(A.Look, B.Look);
+	R.Forearms = Of(A.Forearms, B.Forearms);
+	for (int Side = 0; Side < 2; ++Side)
+	{
+		R.Ahead[Side] = Of(A.Ahead[Side], B.Ahead[Side]);
+		R.Out[Side] = Of(A.Out[Side], B.Out[Side]);
+		R.Lift[Side] = Of(A.Lift[Side], B.Lift[Side]);
+	}
+	return R;
+}
+
+/** The ways to sit: upright, leaning on his knees, against the back, a leg out, his feet under the seat. */
+constexpr int Ways = 5;
+
+inline FRest RestOf(int Way, float Draw, float Other)
+{
+	FRest R;
+	// Which leg, which side: drawn too.
+	const int Leg = Other < 0.5f ? 0 : 1;
+	const float Hand = Leg == 0 ? -1.f : 1.f;
+	R.Look = (Draw - 0.5f) * 56.f;
+	switch (Way)
+	{
+	case 1:
+		R.Lean = 24.f + 8.f * Draw;
+		R.Forearms = 1.f;
+		R.Look *= 0.6f;
+		R.Ahead[Leg] = -5.f;
+		R.Out[0] = R.Out[1] = 4.f;
+		break;
+	case 2:
+		R.Lean = -5.f - 4.f * Draw;
+		R.Ahead[0] = 9.f + 5.f * Draw;
+		R.Ahead[1] = 13.f - 5.f * Draw;
+		break;
+	case 3:
+		R.Lean = -3.f;
+		R.Aside = 2.5f * Hand;
+		R.Ahead[Leg] = 17.f + 6.f * Draw;
+		R.Ahead[1 - Leg] = -6.f;
+		R.Out[Leg] = 3.f;
+		break;
+	case 4:
+		R.Lean = 5.f + 4.f * Draw;
+		R.Aside = -2.f * Hand;
+		R.Ahead[0] = R.Ahead[1] = -8.f;
+		R.Out[0] = R.Out[1] = -4.f;
+		break;
+	default:
+		R.Lean = 2.f * Draw;
+		R.Aside = 1.5f * Hand;
+		R.Ahead[Leg] = 5.f;
+		break;
+	}
+	return R;
+}
+
+/**
+ * Somebody who sits there: every 9 to 16 s he sits another way, and he looks elsewhere in between; he breathes and sways a
+ * little all the time. Everything is his own (a number between 0 and 1), so that no two on a bench do it together.
+ */
+class FSettling
+{
+public:
+	void Begin(float Own)
+	{
+		Draws = GTPWalk::FRng(static_cast<unsigned int>(1.f + 65521.f * std::min(1.f, std::max(0.f, Own))));
+		Draws.Next();
+		Way = static_cast<int>(Draws.Next() * static_cast<float>(Ways)) % Ways;
+		To = From = RestOf(Way, Draws.Next(), Draws.Next());
+		Time = 40.f * Draws.Next();
+		Changed = LookTurned = ChangeSeconds;
+		LookFrom = LookTo = To.Look;
+		// He has sat that way for a while already.
+		NextWay = Draws.Range(3.f, LongestWay);
+		NextLook = Draws.Range(1.f, LongestLook);
+	}
+	void Advance(float Dt)
+	{
+		Time += Dt;
+		Changed = std::min(ChangeSeconds, Changed + Dt);
+		LookTurned = std::min(LookSeconds, LookTurned + Dt);
+		NextWay -= Dt;
+		NextLook -= Dt;
+		if (NextWay <= 0.f && Changed >= ChangeSeconds)
+		{
+			From = To;
+			Way = (Way + 1 + static_cast<int>(Draws.Next() * static_cast<float>(Ways - 1)) % (Ways - 1)) % Ways;
+			To = RestOf(Way, Draws.Next(), Draws.Next());
+			Changed = 0.f;
+			NextWay = Draws.Range(ShortestWay, LongestWay);
+		}
+		if (NextLook <= 0.f && LookTurned >= LookSeconds)
+		{
+			LookFrom = LookTo;
+			LookTo = To.Look * 0.4f + (Draws.Next() - 0.5f) * 60.f;
+			LookTurned = 0.f;
+			NextLook = Draws.Range(ShortestLook, LongestLook);
+		}
+	}
+	/** Part: how much he has sat down (FSitting); he takes his pose at the end of it, and leaves it before he gets up. */
+	FRest Get(float Part) const
+	{
+		const float On = Smooth(Changed / ChangeSeconds);
+		FRest R = Mix(From, To, On);
+		R.Look = LookFrom + (LookTo - LookFrom) * Smooth(LookTurned / LookSeconds);
+		for (int Side = 0; Side < 2; ++Side)
+		{
+			// A foot that goes elsewhere leaves the ground.
+			const float Far = std::hypot(To.Ahead[Side] - From.Ahead[Side], To.Out[Side] - From.Out[Side]);
+			R.Lift[Side] = std::min(4.f, Far * 0.3f) * std::sin(3.14159265f * On);
+		}
+		R.Lean += 0.7f * std::sin(1.45f * Time) + 0.6f * std::sin(0.31f * Time);
+		R.Aside += 0.8f * std::sin(0.23f * Time + 1.f);
+		return Mix(FRest(), R, Smooth(std::min(1.f, std::max(0.f, (Part - 0.6f) / 0.4f))));
+	}
+	int GetWay() const { return Way; }
+
+private:
+	static constexpr float ChangeSeconds = 1.6f;
+	static constexpr float LookSeconds = 1.2f;
+	static constexpr float ShortestWay = 9.f;
+	static constexpr float LongestWay = 16.f;
+	static constexpr float ShortestLook = 3.f;
+	static constexpr float LongestLook = 8.f;
+
+	GTPWalk::FRng Draws;
+	FRest From;
+	FRest To;
+	int Way = 0;
+	float Time = 0.f;
+	float Changed = ChangeSeconds;
+	float LookTurned = LookSeconds;
+	float LookFrom = 0.f;
+	float LookTo = 0.f;
+	float NextWay = 0.f;
+	float NextLook = 0.f;
+};
+
+/** How far ahead an ankle may be: his leg (Long) reaches it on the ground, and his knee stays bent. All counted from his ankles before he sat. */
+inline float AnkleAhead(float Wanted, float HipAhead, float HipUp, float Out, float Long)
+{
+	const float Reach = 0.95f * Long;
+	return std::min(Wanted, HipAhead + std::sqrt(std::max(0.f, Reach * Reach - HipUp * HipUp - Out * Out)));
+}
+
 /** Somebody who sits down and gets up. */
 class FSitting
 {
 public:
-	void Ask(bool bSits, float Back, float Height, bool bHurry)
+	/** Own: a number between 0 and 1 that is the person's; below zero he sits still. */
+	void Ask(bool bSits, float Back, float Height, bool bHurry, float Own = -1.f)
 	{
+		if (bSits && !bWanted && Own >= 0.f)
+		{
+			Settling.Begin(Own);
+		}
+		bLives = Own >= 0.f;
 		bWanted = bSits;
 		bQuick = bHurry;
 		if (bSits)
@@ -328,7 +502,13 @@ public:
 	void Advance(float Dt)
 	{
 		Part = bWanted ? std::min(1.f, Part + Dt / DownSeconds) : std::max(0.f, Part - Dt / (bQuick ? HurrySeconds : UpSeconds));
+		if (Part > 0.f && bLives)
+		{
+			Settling.Advance(Dt);
+		}
 	}
+	int GetWay() const { return Settling.GetWay(); }
+	FRest GetRest() const { return bLives ? Settling.Get(Part) : FRest(); }
 	bool IsAnything() const { return Part > 0.f; }
 	bool IsWanted() const { return bWanted; }
 	float GetPart() const { return Part; }
@@ -340,6 +520,8 @@ private:
 	bool bWanted = false;
 	bool bQuick = false;
 	bool bFresh = true;
+	bool bLives = false;
+	FSettling Settling;
 	float Part = 0.f;
 	float HowFar = 50.f;
 	float HowHigh = 45.f;

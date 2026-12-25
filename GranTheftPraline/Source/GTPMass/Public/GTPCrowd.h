@@ -52,6 +52,9 @@ struct GTPMASS_API FGTPCrowdWalkerFragment : public FMassFragment
 	float Own = 0.f;
 	/** Just put in the street: he may be at something at once. */
 	bool bNewHere = true;
+	/** He let go of it (GTPLetGo.h): he has none until he is somebody new. */
+	bool bBagGone = false;
+	bool bPhoneGone = false;
 	/** What he does about what has just happened near him, after his nature (GTPNature.h). */
 	GTPNature::FAct Act;
 	FVector Location = FVector::ZeroVector;
@@ -497,6 +500,9 @@ protected:
 	float RunAnimationSpeed = 340.f;
 
 private:
+	/** -PunchTest makes somebody stand in front of the hero (GTPPunchTest.h). */
+	friend class UGTPPunchTestSubsystem;
+
 	void Spawn(UWorld& InWorld);
 	bool PlaceAroundPlayer(GTPWalk::FWalker& Walker, GTPWalk::FRng& Rng);
 	/** -CrowdRing=0: a place is drawn in the whole city, sixty times a person and a frame, as before. */
@@ -537,6 +543,12 @@ private:
 	bool bColours = true;
 	/** Lighter clothes, near and far (GTPPersonColours::RangeOf, -CrowdLightClothes=0: as dark as before). */
 	bool bLightClothes = true;
+	/** Few in pink and lilac (GTPPersonColours::FKeeper, -CrowdFewPinks=0: a quarter of them), and how many numbers were passed over. */
+	bool bFewPinks = true;
+	int32 LooksPassedOver = 0;
+	/** Who runs away and came up to the player on his way there, this time (one a person), and how many since the start. */
+	TArray<uint8> RanUpToPlayer;
+	int32 RunawaysAtPlayer = 0;
 	int32 GarmentsDyed = 0;
 	int32 BodiesColoured = 0;
 	int32 SameBodyAgain = 0;
@@ -565,7 +577,17 @@ private:
 	void TellNatures() const;
 	/** Who is hit by the player's fists does something about it, and the bold hits back (-CrowdHitBack=0: he walks on). */
 	bool bHitBack = true;
-	void OnBlow(AActor* Instigator, AActor* Victim, bool bMelee, float HealthAfter);
+	/** Bodies give way to a blow, a bullet or a bump (GTPFlinch.h, -CrowdFlinch=0: nothing to see). */
+	bool bFlinch = true;
+	int32 Flinches = 0;
+	/** Hands up, fists, a fall, a run: the bag and the phone fall (GTPLetGo.h, -CrowdLetGo=0: the bag stays in his hand). */
+	void LetGo(AGTPPedestrian* Actor, FGTPCrowdWalkerFragment& W, GTPArms::EGesture Gesture);
+	static bool HasBag(const FGTPCrowdWalkerFragment& W);
+	bool bLetGo = true;
+	int32 LetGoNow = 0;
+	int32 BagsLetGo = 0;
+	int32 PhonesLetGo = 0;
+	void OnBlow(AActor* Instigator, AActor* Victim, float Damage, bool bMelee, float HealthAfter);
 	/** The fist of this one is out: does it meet the player? */
 	void HitPlayer(int32 Index, const FGTPCrowdWalkerFragment& W);
 	TWeakObjectPtr<UGTPCombatSubsystem> BlowsOf;
@@ -716,6 +738,8 @@ private:
 	std::vector<GTPShopWindows::FWindow> ShopWindows;
 	/** What somebody does with his hands now, and whether he has the word. */
 	GTPArms::EGesture GestureOf(const FGTPCrowdWalkerFragment& W, bool& bOutSpeaks) const;
+	/** The same before one asks whether he still has his phone. */
+	GTPArms::EGesture GestureWanted(const FGTPCrowdWalkerFragment& W, bool& bOutSpeaks) const;
 	/** The loop of somebody who stands: now and then another than the common one, when the project has them. */
 	UAnimSequenceBase* StillOf(const FGTPCrowdWalkerFragment& W) const;
 	void TellErrands();
@@ -724,6 +748,8 @@ private:
 	bool bEase = true;
 	/** They sit on the benches too (GTPSeat.h, -CrowdBenches=0). */
 	bool bBenches = true;
+	/** Who sits changes the way he sits and looks around him (GTPSeat::FSettling, -CrowdSitLife=0: he sits still). */
+	bool bSitLife = true;
 	float SinceErrands = 0.f;
 	GTPErrand::FSettings Errands;
 	GTPErrand::FTally ErrandTally;

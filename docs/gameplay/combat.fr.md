@@ -399,3 +399,13 @@ Aucun coup de poing n'avait jamais touché un passant : 292 coups dans les journ
 - La poussée d'un coup est horizontale ; elle visait le sol pour un passant.
 - **Journal**, une ligne par coup : « melee: X hits Y from 96 cm, 12 degrees off: light blow, 8 damage, health left 92 », ou « melee: blow of X meets nobody; nearest passer-by 210 cm away, 80 degrees off ».
 - `-FistsHitPeople=0` : les personnages seulement, comme avant. Ni compilé ni joué à l'écriture.
+
+## Les poings essayés tout seuls (25/12/2026)
+
+`-Pedestrians=mass -PunchTest` essaie les poings du héros sur les passants sans personne au clavier (`GTPPunchTest.h`), 12 s après le début (`-PunchTestAfter=<secondes>`), vus de profil. Chaque cas prend la personne la plus proche qui marche seule sur un trottoir avec la place de se tenir à côté d'elle, met le héros à 90 cm, et la fait rester debout, tournée d'un côté, jusqu'à ce que les coups soient donnés :
+
+1. face à face, une suite de trois coups : elle tombe au troisième, pas avant ;
+2. par derrière, un coup : elle tombe ;
+3. quelqu'un à qui l'on donne une nature hardie (`GTPNature::OwnWith`), un coup léger : son poing touche le héros dans les 14 s.
+
+La personne du premier cas est tenue en place pendant les trois coups : dans le jeu, une timide court dès le premier. Celle du troisième est laissée libre dès qu'elle est frappée. Pendant ce temps l'arrestation est coupée et le niveau remis à zéro. Journal : « PunchTest case N (quoi): ok: ... » ou « FAILED: ... » avec les coups, leurs dégâts, la distance et ce que la personne fait, puis « PunchTest: PASS (3 of 3) » ou « FAIL ». `-PunchTestQuit` quitte le jeu ensuite. Avec `-FistsHitPeople=0` les trois doivent échouer, avec `-CrowdHitBack=0` le troisième. Ni compilé ni lancé à l'écriture.

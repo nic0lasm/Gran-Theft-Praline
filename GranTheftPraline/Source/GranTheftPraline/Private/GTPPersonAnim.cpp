@@ -31,22 +31,35 @@ protected:
 		Shown.Reset();
 		HeadYaw = 0.f;
 		SeatPart = 0.f;
+		bFlinches = false;
 		bGestures = false;
 		if (UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Instance))
 		{
 			Person->Loops.Advance(DeltaSeconds);
 			HeadYaw = Person->HeadYaw;
+			Person->Blows.Advance(DeltaSeconds);
+			bFlinches = Person->Blows.IsOn();
+			if (bFlinches)
+			{
+				Person->Blows.GetBack(BlowBack[0], BlowBack[1]);
+				Person->Blows.GetHead(BlowHead[0], BlowHead[1]);
+				BlowTurn = Person->Blows.GetTurn();
+			}
 			Person->Sitting.Advance(DeltaSeconds);
 			SeatPart = Person->Sitting.GetPart();
 			SeatBack = Person->Sitting.GetBack();
 			SeatHeight = Person->Sitting.GetHeight();
 			SeatAhead = Person->SeatAhead;
+			Rest = Person->Sitting.GetRest();
+			Person->Gestures.SetForearms(Rest.Forearms);
 			Person->Gestures.Advance(DeltaSeconds);
 			bGestures = Person->Gestures.IsAnything();
 			if (bGestures)
 			{
 				Gesture = Person->Gestures.Get(ArmPart, HeadPart);
 			}
+			// Who sits looks around him, unless he looks at the player or is busy with his hands.
+			HeadYaw += Rest.Look * (1.f - FMath::Min(1.f, FMath::Abs(HeadYaw) / 15.f)) * (bGestures ? 1.f - HeadPart : 1.f);
 			for (const GTPGait::FLoop& Loop : Person->Loops.Get())
 			{
 				if (Loop.Weight > 0.005f && Person->Known.IsValidIndex(Loop.Clip) && Person->Known[Loop.Clip])
@@ -96,6 +109,28 @@ protected:
 				const float AtEar = Gesture.Arms[1].bUsed && Gesture.Arms[1].From == GTPArms::EFrom::Head ? ArmPart[1] : 0.f;
 				HeadYaw = FMath::Lerp(HeadYaw, FMath::Min(HeadYaw, GTPArms::MostTurnedAtPhone), AtEar);
 			}
+			if (SeatPart > 0.f)
+			{
+				// Bent forward he still looks before him, not at the ground.
+				const FVector Before = SeatAhead.GetSafeNormal2D();
+				const FQuat Up(FVector::CrossProduct(FVector::UpVector, Before), FMath::DegreesToRadians(-0.4f * Rest.Lean));
+				const FQuat Level(Before, FMath::DegreesToRadians(0.5f * Rest.Aside));
+				Turn(Output, Neck, Level * Up);
+				Turn(Output, Head, Level * Up);
+			}
+			if (bFlinches)
+			{
+				// Before the arms: a hand at the ear or on a bag goes along.
+				static const FName Backs[2] = {FName(TEXT("spine_02")), FName(TEXT("spine_04"))};
+				const FQuat Round(FVector::UpVector, FMath::DegreesToRadians(0.5f * BlowTurn));
+				for (const FName& Bone : Backs)
+				{
+					Turn(Output, Bone, Round * LeanTo(BlowBack, 0.5f));
+				}
+				// He keeps looking where he looked: the head does not turn with the shoulders.
+				Turn(Output, Neck, FQuat(FVector::UpVector, FMath::DegreesToRadians(-0.4f * BlowTurn)) * LeanTo(BlowHead, 0.4f));
+				Turn(Output, Head, FQuat(FVector::UpVector, FMath::DegreesToRadians(-0.4f * BlowTurn)) * LeanTo(BlowHead, 0.6f));
+			}
 			if (FMath::Abs(HeadYaw) > 0.5f)
 			{
 				Turn(Output, Neck, FQuat(FVector::UpVector, FMath::DegreesToRadians(HeadYaw * 0.35f)));
@@ -121,6 +156,14 @@ protected:
 	}
 
 private:
+	/** Leans over towards X and Y by so many degrees, for Part of it. */
+	static FQuat LeanTo(const float (&Degrees)[2], float Part)
+	{
+		const FVector To(Degrees[0], Degrees[1], 0.0);
+		const double Far = To.Size();
+		return Far > 0.01 ? FQuat(FVector::CrossProduct(FVector::UpVector, To / Far), FMath::DegreesToRadians(Far * Part)) : FQuat::Identity;
+	}
+
 	static FCompactPoseBoneIndex Find(const FPoseContext& Output, const FName& Bone)
 	{
 		const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
@@ -365,9 +408,17 @@ private:
 		At.R -= At.R * Hips.Down;
 		At.U += (SeatHeight + GTPSeat::Flesh - At.U) * Hips.Down;
 		Place.SetLocation(Body.Of(At));
-		Place.SetRotation((FQuat(Body.Right, FMath::DegreesToRadians(Hips.Lean)) * Place.GetRotation()).GetNormalized());
+		// Half of the way he leans on the seat is in his hips, the rest in his back.
+		const FQuat Bend(Body.Right, FMath::DegreesToRadians(0.25f * Rest.Lean));
+		const FQuat Tilt(Body.Ahead, FMath::DegreesToRadians(-0.5f * Rest.Aside));
+		Place.SetRotation((FQuat(Body.Right, FMath::DegreesToRadians(Hips.Lean + 0.5f * Rest.Lean)) * Place.GetRotation()).GetNormalized());
 		const FCompactPoseBoneIndex Above = Output.Pose.GetBoneContainer().GetParentBoneIndex(HipBone);
 		Output.Pose[HipBone] = Above.IsValid() ? Place.GetRelativeTransform(PlaceOf(Output, Above)) : Place;
+		static const FName Back[2] = {FName(TEXT("spine_02")), FName(TEXT("spine_04"))};
+		for (const FName& Bone : Back)
+		{
+			Turn(Output, Bone, Tilt * Bend);
+		}
 		// The legs of the loop until he begins to go down.
 		const float Part = FMath::Min(1.f, SeatPart * 6.f);
 		for (int32 Side = 0; Side < 2; ++Side)
@@ -384,9 +435,11 @@ private:
 			}
 			// One foot a little before the other, both a little apart.
 			GTPArms::FVec Ankle = Body.From(Leg.Was[2].GetLocation());
-			Ankle.A += (Hand * 3.f - Ankle.A) * Hips.Down;
-			Ankle.R += (Hand * 11.f - Ankle.R) * Hips.Down;
 			const GTPArms::FVec Hip = Body.From(PlaceOf(Output, Leg.Bones[0]).GetLocation());
+			Ankle.R += (Hand * (11.f + Rest.Out[Side]) - Ankle.R) * Hips.Down;
+			const float Wanted = Hand * 3.f + Rest.Ahead[Side];
+			Ankle.A += ((Rest.Ahead[Side] > 0.f ? FMath::Max(Hand * 3.f, GTPSeat::AnkleAhead(Wanted, Hip.A, Hip.U - Ankle.U, Hip.R - Ankle.R, ThighLong + ShinLong)) : Wanted) - Ankle.A) * Hips.Down;
+			Ankle.U += Rest.Lift[Side];
 			const GTPArms::FVec Knees{1.f, Hand * 0.12f, 0.f};
 			const GTPArms::FBent Bent = GTPArms::Reach(Hip, Ankle, ThighLong, ShinLong, Knees);
 			const FVector ThighTo = Body.Of(Bent.Elbow - Hip);
@@ -429,10 +482,15 @@ private:
 	}
 
 	float HeadYaw = 0.f;
+	bool bFlinches = false;
+	float BlowBack[2] = {0.f, 0.f};
+	float BlowHead[2] = {0.f, 0.f};
+	float BlowTurn = 0.f;
 	float SeatPart = 0.f;
 	float SeatBack = 0.f;
 	float SeatHeight = 0.f;
 	FVector SeatAhead = FVector::ForwardVector;
+	GTPSeat::FRest Rest;
 	bool bGestures = false;
 	GTPArms::FPose Gesture;
 	float ArmPart[2] = {0.f, 0.f};
@@ -473,6 +531,7 @@ void UGTPPersonAnim::Forget()
 	Loops.Clear();
 	Gestures.Forget();
 	Sitting.Forget();
+	Blows.Forget();
 	HeadYaw = 0.f;
 	Asked = nullptr;
 }

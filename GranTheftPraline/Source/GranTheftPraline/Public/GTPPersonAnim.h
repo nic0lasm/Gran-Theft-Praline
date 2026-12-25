@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Animation/AnimInstance.h"
 #include "GTPArms.h"
+#include "GTPFlinch.h"
 #include "GTPGait.h"
 #include "GTPSeat.h"
 #include "GTPPersonAnim.generated.h"
@@ -36,11 +37,19 @@ public:
 	 */
 	void SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpeaks, bool bBag, bool bSits, float Blow = 0.f) { Gestures.Ask(Gesture, bSpeaks, bBag, Own, bSits, Blow); }
 
-	/** Sits down or gets up (GTPSeat.h), in the body's own size. Ahead: the way he faces, in the space of the body. */
-	void SetSeat(bool bSits, float Back, float Height, bool bHurry, const FVector& Ahead)
+	/**
+	 * Sits down or gets up (GTPSeat.h), in the body's own size. Ahead: the way he faces, in the space of the body.
+	 * Own: his number between 0 and 1, by which he moves on the seat; below zero he sits still.
+	 */
+	void SetSeat(bool bSits, float Back, float Height, bool bHurry, const FVector& Ahead, float Own)
 	{
-		Sitting.Ask(bSits, Back, Height, bHurry);
+		Sitting.Ask(bSits, Back, Height, bHurry, Own);
 		SeatAhead = Ahead;
+	}
+	/** A blow on top of all that (GTPFlinch.h). Towards: where it pushes him, Ahead: the way he faces, in the space of the body. */
+	void Flinch(const FVector& Towards, const FVector& Ahead, float ByChance, const GTPFlinch::FPush& How)
+	{
+		Blows.Hit(static_cast<float>(Towards.X), static_cast<float>(Towards.Y), static_cast<float>(Ahead.X), static_cast<float>(Ahead.Y), ByChance, How);
 	}
 	bool HoldsPhone() const { return Gestures.HoldsPhone(); }
 	bool HoldsAtEar() const { return Gestures.HoldsAtEar(); }
@@ -69,6 +78,8 @@ private:
 	GTPGait::FLoops Loops;
 
 	GTPArms::FGestures Gestures;
+
+	GTPFlinch::FFlinch Blows;
 
 	GTPSeat::FSitting Sitting;
 	FVector SeatAhead = FVector::ForwardVector;

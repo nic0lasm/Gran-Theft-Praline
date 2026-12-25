@@ -461,6 +461,12 @@ feet stay on the ground. Four benches of the town are also known by their height
 one hull is met; the log says once for each mesh what was read ("crowd: bench SM_..."). Expected on a film: feet still, hips on the wood, nobody in the back
 of the bench nor in his neighbour. The line "crowd: benches" counts the benches, their places and who sits.
 
+**Who sits does not sit still** (`GTPSeat::FSettling`, `-CrowdSitLife=0`: he does): every 9 to 16 s he sits another way, over
+1.6 s: upright, leaning on his knees with his hands together, against the back, a leg out, or his feet under the seat. A foot
+that moves leaves the ground, and goes no further than his leg does. In between he looks elsewhere every 3 to 8 s, unless he looks
+at the player or at his phone, and he sways a little. Everything is drawn from his own number, so two on a bench do not do it
+together. He leaves his pose before he gets up. Computed on top of the loop like the seat itself: no animation, near bodies only.
+
 **They stop over a step and turn on their feet** (`-CrowdEase=0`: in one frame, as before): who has to stand goes on for the
 step he was at (0.6 s, about 45 cm, never over a kerb; at once with a gun on him), slows down for the last 70 cm to his place at
 a crossing, and turns at 170 degrees a second at most where he stands, 330 along a corner, 720 when he runs away. While he turns
@@ -496,6 +502,27 @@ dodge count (`UGTPCombatMeleeComponent::Strike`). He stops 8 to 14 s later, when
 after the fifth blow he takes. A heavy blow still puts him on the ground. Hit on a crossing everybody runs. Log lines: "is hit by
 the player", "hits back from".
 
+**A blow is seen on the body** (`GTPFlinch.h`, `-CrowdFlinch=0`: nothing to see, as before): the recorded reactions have no effect on
+these bodies, so somebody hit in the face went on as if nothing had happened until he fell. The back now gives way in the direction of
+the blow, the shoulders turn to the side it came from, the head goes further and a little later, and all of it swings back in half a
+second, on top of whatever he does (sitting, on the phone). A light blow bends him by 11 degrees, a heavy one that leaves him standing
+19, a bullet 13; a bump turns his shoulders, by 9 degrees or, when the hero runs, 17. The feet do not move. Test: `flinch_test.cpp`; log:
+"crowd: bodies that give way". Not seen in the game when written.
+
+**He lets go of what he holds** (`GTPLetGo.h`, `AGTPDroppedThing`, `-CrowdLetGo=0`: the bag stays in his hand): somebody held at gunpoint
+raised one hand, the other still had its shopping bag. Hands up, hands before him, fists up or knocked down, he drops the bag and the
+phone he holds; of those who run about six in ten drop the bag and half the phone. The bag comes down upright and topples over, the phone
+lands flat; no collision. They lie there 45 s at least and go away when nobody looks, 16 at most in the street. He has neither any more
+until he is somebody else. Test: `let_go_test.cpp`; log: "crowd: what they hold falls". Not seen in the game when written.
+
+**Who runs away runs away** (`GTPWalk::FleeHow`, `-CrowdFleeWise=0` as before): on the film some ran up to the hero and right past him.
+The way was chosen once, by the first step of the walkway, and whoever caught the panic ran from the person who had it, towards the
+hero when he stood beyond. They now look 18 m ahead along the streets, both ways, take the way that keeps them furthest from him, look
+again twice a second, turn round only for a clearly better way, and the panic says what it is about. What they run from moves with the
+player when it was where he stood. In a dead end behind him they stand and watch. Worked out by `tools/pedestrians/flee_test.cpp` on the
+walkways of the city: 1.0 % of those who run came up to a hero who stands, none now; 3.4 then 1.2 % when he runs after one of them. Log:
+"crowd: running away". Not seen in the game when written.
+
 **A gun in the player's hand is seen** (`-CrowdGunSeen=0`: only a gun held on somebody, or a shot), on 9 m, by who has the player
 before him and no wall between, nearer sooner: the timid runs, the quiet hurries away, the frozen stares then runs, the bold holds
 his hands out, the curious films. On a film of 24 December people walked past the gun at 1 m. Log: "saw a gun in his hand".
@@ -513,7 +540,12 @@ bodies with colours of its own: hair and clothes changed in one frame, and the s
 the number of each person is known, and his near body takes the same colours: the tone of the skin (3 tiles of the atlas), the
 hair, the cloth of the top and of the bottom (`A_CrowdColor_main`; jeans and shoes stay as made). The far clothes, nearly black
 in the pack, go up to 0.42 for men and 0.46 for women, from
-black by grey blue and brick to beige over navy (`-CrowdLightClothes=0`: 0.28 and 0.34, darker, and green over mauve for men). Whoever comes back finds his own body again when nobody took it. The cut
+black by grey blue and brick to beige over navy (`-CrowdLightClothes=0`: 0.28 and 0.34, darker, and green over mauve for men). The hue goes
+once round with that number, so a quarter of the people came in lilac or pink over bottle green, and the lightest in lime. The hue now
+starts a little earlier and most of the pink ones are passed over (`FKeeper`, `-CrowdFewPinks=0`: neither): about 11 % are left, and the
+lightest wear beige over navy. The engine draws the numbers in the order of the instances, so a number passed over stays with an
+instance of no size, about seven for ten people. The skin comes from the same number, so as many are kept of each: 45 % fair, 30 % between,
+25 % dark, as before (`far_people_test.cpp` allows two points). Whoever comes back finds his own body again when nobody took it. The cut
 of the clothes and of the hair may still change. Two men out of five looked bald: hair loss and the buzz cut, a mere paint, are
 now drawn five times less often (`CrowdScantHairShare`), and the buzz cut takes the short hair painted for the player. Log:
 "crowd: colours".

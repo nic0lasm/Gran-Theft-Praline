@@ -28,6 +28,7 @@
 #include "GTPErrand.h"
 #include "GTPGaze.h"
 #include "GTPHealth.h"
+#include "GTPLetGo.h"
 #include "GTPPersonColours.h"
 #include "GTPWalkFlow.h"
 #include "GTPDriverLook.h"
@@ -174,10 +175,22 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdBenches="), Sitting);
 	// A body that plays one loop at a time cannot be bent onto a seat.
 	bBenches = bLife && bThings && Sitting != 0 && AGTPPedestrian::BlendsLoops();
+	int32 SitLife = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdSitLife="), SitLife);
+	bSitLife = bBenches && SitLife != 0;
 	StreetScan.SetWalkways(bBenches ? &Graph : nullptr);
 	int32 Nature = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdNature="), Nature);
 	bNature = Nature != 0;
+	int32 FleeWise = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdFleeWise="), FleeWise);
+	Settings.bFleeWise = FleeWise != 0;
+	int32 Flinching = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdFlinch="), Flinching);
+	bFlinch = Flinching != 0 && AGTPPedestrian::BlendsLoops();
+	int32 LettingGo = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdLetGo="), LettingGo);
+	bLetGo = LettingGo != 0;
 	int32 HitBack = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdHitBack="), HitBack);
 	bHitBack = bNature && bLife && HitBack != 0;
@@ -193,6 +206,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 LightClothes = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdLightClothes="), LightClothes);
 	bLightClothes = LightClothes != 0;
+	int32 FewPinks = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdFewPinks="), FewPinks);
+	bFewPinks = bColours && FewPinks != 0;
 	int32 Flow = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdFlow="), Flow);
 	bFlow = Flow != 0;
@@ -455,6 +471,7 @@ GTPWalk::FPoint UGTPCrowdSubsystem::Settle(FGTPCrowdWalkerFragment& Person)
 	Person.Aside = GTPStreetThings::FAside();
 	Person.Errand = GTPErrand::FErrand();
 	Person.bNewHere = true;
+	Person.bBagGone = Person.bPhoneGone = false;
 	Person.Act = GTPNature::FAct();
 	if (bLife)
 	{
@@ -569,7 +586,7 @@ UInstancedStaticMeshComponent* UGTPCrowdSubsystem::MakeInstances(const TCHAR* Na
 			// The engine draws one number for each instance from this seed, in their order, and the material takes all his
 			// colours from it: known here, they are given to his near body too (Spawn, GiveColours).
 			Made->InstancingRandomSeed = GTPCrowdLocal::ColourSeed + (Mesh == Cast<UStaticMesh>(FarWomanMesh.ResolveObject()) ? 1 : 0);
-			const GTPPersonColours::FRange Range = GTPPersonColours::RangeOf(Mesh == Cast<UStaticMesh>(FarWomanMesh.ResolveObject()), bLightClothes);
+			const GTPPersonColours::FRange Range = GTPPersonColours::RangeOf(Mesh == Cast<UStaticMesh>(FarWomanMesh.ResolveObject()), bLightClothes, bFewPinks);
 			for (int32 Slot = 0; Slot < Made->GetNumMaterials(); ++Slot)
 			{
 				if (UMaterialInstanceDynamic* Lighter = Made->CreateDynamicMaterialInstance(Slot, Made->GetMaterial(Slot)))
@@ -664,6 +681,11 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 	int32 Placed = 0;
 	// The numbers the engine will draw for the instances of the two far meshes (FInstanceDataHelpers::GenerateInstanceRandomIDs).
 	FRandomStream Drawn[2] = {FRandomStream(Instances ? Instances->InstancingRandomSeed : 1), FRandomStream(WomenInstances ? WomenInstances->InstancingRandomSeed : 2)};
+	const FVector Nowhere(0.f, 0.f, -100000.f);
+	const GTPPersonColours::FRange Worn[2] = {GTPPersonColours::RangeOf(false, bLightClothes, bFewPinks), GTPPersonColours::RangeOf(true, bLightClothes, bFewPinks)};
+	const GTPPersonColours::FKeeper Keeper[2] = {GTPPersonColours::FKeeper(Worn[0]), GTPPersonColours::FKeeper(Worn[1])};
+	FRandomStream Kept(GTPCrowdLocal::ColourSeed + 7);
+	LooksPassedOver = 0;
 	for (int32 Index = 0; Index < CrowdCount; ++Index)
 	{
 		const FMassEntityHandle Entity = EntityManager.CreateEntity(Archetype);
@@ -678,8 +700,16 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 		Look.Scale = Rng.Range(1.f - HeightSpread, 1.f + HeightSpread);
 		// A man or a woman, by a rule of their own: the draws of the walkers stay what they were.
 		Look.FarBody = static_cast<uint8>(bFarPeople && GTPFarPeople::FirstPhase(Index * 7 + 3) < 0.5f ? 1 : 0);
-		Look.InstanceIndex = GetInstances(Look.FarBody)->AddInstance(FTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, -100000.f), BaseScale * Look.Scale), false);
-		Look.Colours = Drawn[Look.FarBody ? 1 : 0].GetFraction();
+		const int32 Sex = Look.FarBody ? 1 : 0;
+		Look.Colours = Drawn[Sex].GetFraction();
+		// The numbers come in the order of the instances: to pass one over, an instance nobody uses takes it, with no size.
+		for (int32 Try = 0; bFarPeople && bFewPinks && Try < 12 && Kept.GetFraction() >= Keeper[Sex].KeptOf(Look.Colours); ++Try)
+		{
+			GetInstances(Look.FarBody)->AddInstance(FTransform(FRotator::ZeroRotator, PlayerLocation, FVector::ZeroVector), false);
+			Look.Colours = Drawn[Sex].GetFraction();
+			++LooksPassedOver;
+		}
+		Look.InstanceIndex = GetInstances(Look.FarBody)->AddInstance(FTransform(FRotator::ZeroRotator, Nowhere, BaseScale * Look.Scale), false);
 		if (FAgentRadiusFragment* Radius = EntityManager.GetFragmentDataPtr<FAgentRadiusFragment>(Entity))
 		{
 			Radius->Radius = ObstacleRadius;
@@ -1064,7 +1094,7 @@ void UGTPCrowdSubsystem::GiveErrands(float Seconds)
 		Somebody.bNew = W->bNewHere && New < NewAtOnce;
 		New += Somebody.bNew ? 1 : 0;
 		NewLeft += W->bNewHere && !Somebody.bNew ? 1 : 0;
-		Somebody.bLoaded = GTPErrand::WaysOf(W->Own).bBag;
+		Somebody.bLoaded = HasBag(*W);
 		W->bNewHere = W->bNewHere && !Somebody.bNew;
 		Who.push_back(W);
 		if (W->Errand.IsOn())
@@ -1098,7 +1128,42 @@ void UGTPCrowdSubsystem::GiveErrands(float Seconds)
 	SlowestErrands = FMath::Max(SlowestErrands, (FPlatformTime::Seconds() - Started) * 1000.0);
 }
 
+bool UGTPCrowdSubsystem::HasBag(const FGTPCrowdWalkerFragment& W)
+{
+	return GTPErrand::WaysOf(W.Own).bBag && !W.bBagGone;
+}
+
+void UGTPCrowdSubsystem::LetGo(AGTPPedestrian* Actor, FGTPCrowdWalkerFragment& W, GTPArms::EGesture Gesture)
+{
+	if (!bLetGo || (!Actor->ShowsBag() && !Actor->ShowsPhone()))
+	{
+		return;
+	}
+	const bool bUp = (W.Walker.Pause > 0.f && W.Walker.PauseKind == GTPWalk::EPause::HandsUp) || Gesture == GTPArms::EGesture::Easy || Gesture == GTPArms::EGesture::Fists;
+	const GTPLetGo::FHands Opens = GTPLetGo::LetsGo(bUp || Actor->IsRagdoll(), W.Walker.FleeTimeLeft > 0.f, W.Own);
+	const bool bPhone = Opens.bPhone && Actor->ShowsPhone();
+	const bool bBag = Opens.bBag && Actor->ShowsBag();
+	// A shot in a crowd: a few each frame.
+	if ((!bPhone && !bBag) || LetGoNow >= 2)
+	{
+		return;
+	}
+	++LetGoNow;
+	Actor->LetGo(bPhone, bBag, static_cast<float>(Actor->IsRagdoll() ? W.Location.Z : Actor->GetActorLocation().Z), Actor->IsRagdoll() ? FVector::ZeroVector : Actor->GetActorForwardVector() * W.Speed * 0.6);
+	W.bPhoneGone |= bPhone;
+	W.bBagGone |= bBag;
+	PhonesLetGo += bPhone ? 1 : 0;
+	BagsLetGo += bBag ? 1 : 0;
+}
+
 GTPArms::EGesture UGTPCrowdSubsystem::GestureOf(const FGTPCrowdWalkerFragment& W, bool& bOutSpeaks) const
+{
+	const GTPArms::EGesture Gesture = GestureWanted(W, bOutSpeaks);
+	const bool bNeedsPhone = Gesture == GTPArms::EGesture::ReadPhone || Gesture == GTPArms::EGesture::Call || Gesture == GTPArms::EGesture::Film;
+	return bNeedsPhone && W.bPhoneGone ? GTPArms::EGesture::None : Gesture;
+}
+
+GTPArms::EGesture UGTPCrowdSubsystem::GestureWanted(const FGTPCrowdWalkerFragment& W, bool& bOutSpeaks) const
 {
 	bOutSpeaks = false;
 	const bool bStops = W.Walker.Pause > 0.f;
@@ -1176,7 +1241,7 @@ void UGTPCrowdSubsystem::TellErrands()
 			bool bSpeaks = false;
 			++Near;
 			NearBusy += bThere ? 1 : 0;
-			NearHands += !bThere && (GestureOf(*W, bSpeaks) != GTPArms::EGesture::None || GTPErrand::WaysOf(W->Own).bBag) ? 1 : 0;
+			NearHands += !bThere && (GestureOf(*W, bSpeaks) != GTPArms::EGesture::None || HasBag(*W)) ? 1 : 0;
 		}
 	}
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: life: %s; %d at a window, %d with their phone, %d talking, %d on their way to it, the others walk; within 30 m of the player %d people, %d at something, %d walking with a bag, a phone or a hand in a pocket; begun since the start: %d windows, %d phones, %d talks (%d people), %d found no place; %.2f ms at most; %d other ways to stand, %d to walk"),
@@ -1188,9 +1253,10 @@ void UGTPCrowdSubsystem::TellErrands()
 		OnWay += Bench.Edge >= 0 ? 1 : 0;
 		BenchPlaces += Bench.Edge >= 0 ? Bench.Places() * ((Bench.Shape.bOpen[0] ? 1 : 0) + (Bench.Shape.bOpen[1] ? 1 : 0)) : 0;
 	}
-	GTP_TRACE(LogGTPCrowd, TEXT("crowd: benches: %s; %d people sit on one now, %d sat down since the start; %d benches around the player, %d by a walkway with %d places, seat %.0f cm high on the first; %d times one was looked at and no seat was read"),
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: benches: %s; %d people sit on one now, %d sat down since the start; %d benches around the player, %d by a walkway with %d places, seat %.0f cm high on the first; %d times one was looked at and no seat was read; they %s"),
 		bBenches ? TEXT("on") : TEXT("off (-CrowdBenches=0, -CrowdLife=0, -CrowdThings=0 or -CrowdGait=0)"), AtKind[4], ErrandTally.Bench, static_cast<int32>(StreetScan.GetBenches().size()), OnWay, BenchPlaces,
-		StreetScan.GetBenches().empty() ? 0.f : StreetScan.GetBenches().front().Shape.Height, StreetScan.GetNoSeat());
+		StreetScan.GetBenches().empty() ? 0.f : StreetScan.GetBenches().front().Shape.Height, StreetScan.GetNoSeat(),
+		bSitLife ? TEXT("move on their seat") : TEXT("sit still (-CrowdSitLife=0)"));
 }
 
 namespace GTPCrowdCars
@@ -2251,14 +2317,14 @@ void UGTPCrowdSubsystem::StepNatures(float DeltaTime)
 			Crimes->OnCrime.AddUObject(this, &UGTPCrowdSubsystem::OnCrime);
 		}
 	}
-	if (bHitBack && !BlowsOf.IsValid())
+	if ((bHitBack || bFlinch) && !BlowsOf.IsValid())
 	{
 		BlowsOf = UGTPCombatSubsystem::Get(this);
 		if (UGTPCombatSubsystem* Combat = BlowsOf.Get())
 		{
-			Combat->OnDamageDealt.AddWeakLambda(this, [this](AActor* Instigator, AActor* Victim, float, GTPDamage::EZone, bool bMelee, float HealthAfter)
+			Combat->OnDamageDealt.AddWeakLambda(this, [this](AActor* Instigator, AActor* Victim, float Damage, GTPDamage::EZone, bool bMelee, float HealthAfter)
 			{
-				OnBlow(Instigator, Victim, bMelee, HealthAfter);
+				OnBlow(Instigator, Victim, Damage, bMelee, HealthAfter);
 			});
 		}
 	}
@@ -2268,6 +2334,7 @@ void UGTPCrowdSubsystem::StepNatures(float DeltaTime)
 	const bool bThere = Pawn && Pawn->IsA<ACharacter>() && !(Health && Health->IsDead());
 	const GTPWalk::FPoint Player{static_cast<float>(PlayerLocation.X), static_cast<float>(PlayerLocation.Y)};
 	UGTPPedestrianSubsystem* Voices = GetWorld() ? GetWorld()->GetSubsystem<UGTPPedestrianSubsystem>() : nullptr;
+	RanUpToPlayer.SetNumZeroed(Entities.Num());
 	for (int32 Index = 0; Index < Entities.Num(); ++Index)
 	{
 		FGTPCrowdWalkerFragment* W = WalkerOf(Index);
@@ -2279,6 +2346,32 @@ void UGTPCrowdSubsystem::StepNatures(float DeltaTime)
 		if (!bThere && W->Act.Do == GTPNature::EDo::Fight)
 		{
 			W->Act.For = FMath::Min(W->Act.For, 0.8f);
+		}
+		if (Settings.bFleeWise)
+		{
+			// Whom they run from does not stay where he was: a shot or a theft was his if he stood there.
+			if (W->Walker.FleeTimeLeft > 0.f && GTPWalk::Distance(W->Walker.Threat, Player) < 500.f)
+			{
+				W->Walker.Threat = Player;
+			}
+			if (W->Act.IsWaiting() && (W->Act.Do == GTPNature::EDo::Run || W->Act.Do == GTPNature::EDo::Hurry) && GTPWalk::Distance(W->Act.At, Player) < 500.f)
+			{
+				W->Act.At = Player;
+			}
+		}
+		if (W->Walker.FleeTimeLeft <= 0.f)
+		{
+			RanUpToPlayer[Index] = 0;
+		}
+		else if (!RanUpToPlayer[Index] && GTPWalk::Distance(At, Player) < 250.f && Graph.IsValidEdge(W->Walker.Edge))
+		{
+			GTPWalk::FPoint Place, Way;
+			GTPWalk::Locate(Graph, W->Walker, Place, Way);
+			if ((Player.X - At.X) * Way.X + (Player.Y - At.Y) * Way.Y > 0.5f * GTPWalk::Distance(At, Player))
+			{
+				RanUpToPlayer[Index] = 1;
+				++RunawaysAtPlayer;
+			}
 		}
 		const GTPNature::EWent Went = GTPNature::Go(Graph, W->Act, W->Walker, At, Player, DeltaTime, Settings);
 		if (Went == GTPNature::EWent::Hits)
@@ -2302,12 +2395,17 @@ void UGTPCrowdSubsystem::StepNatures(float DeltaTime)
 	}
 }
 
-void UGTPCrowdSubsystem::OnBlow(AActor* Instigator, AActor* Victim, bool bMelee, float HealthAfter)
+void UGTPCrowdSubsystem::OnBlow(AActor* Instigator, AActor* Victim, float Damage, bool bMelee, float HealthAfter)
 {
 	// Who falls is his body's business (UpdateNear), and a shot is heard by everybody (OnLoud).
 	const int32 Slot = Victim ? NearActors.IndexOfByKey(Victim) : INDEX_NONE;
 	FGTPCrowdWalkerFragment* W = Slot != INDEX_NONE && NearEntity[Slot] != INDEX_NONE ? WalkerOf(NearEntity[Slot]) : nullptr;
-	if (!W || !bMelee || HealthAfter <= 0.f || !Instigator || Instigator != UGameplayStatics::GetPlayerPawn(GetWorld(), 0) || NearActors[Slot]->IsRagdoll())
+	if (W && bFlinch && HealthAfter > 0.f && Instigator && !NearActors[Slot]->IsRagdoll())
+	{
+		NearActors[Slot]->Flinch(Victim->GetActorLocation() - Instigator->GetActorLocation(), !bMelee ? GTPFlinch::Bullet() : (Damage > 14.f ? GTPFlinch::HeavyBlow() : GTPFlinch::LightBlow()));
+		++Flinches;
+	}
+	if (!W || !bHitBack || !bMelee || HealthAfter <= 0.f || !Instigator || Instigator != UGameplayStatics::GetPlayerPawn(GetWorld(), 0) || NearActors[Slot]->IsRagdoll())
 	{
 		return;
 	}
@@ -2405,6 +2503,11 @@ void UGTPCrowdSubsystem::LookForBump(int32 Slot, FGTPCrowdWalkerFragment& W, con
 	}
 	bTouched = true;
 	const GTPNature::EEvent Event = Closing > 330.f ? GTPNature::EEvent::HardBump : GTPNature::EEvent::Bump;
+	if (bFlinch && NearActors[Slot])
+	{
+		NearActors[Slot]->Flinch(To, GTPFlinch::Bump(Event == GTPNature::EEvent::HardBump));
+		++Flinches;
+	}
 	++Happened[static_cast<int32>(Event)];
 	TellOne(W, Event, GTPWalk::FPoint{static_cast<float>(PlayerLocation.X), static_cast<float>(PlayerLocation.Y)}, Away);
 }
@@ -2464,6 +2567,10 @@ void UGTPCrowdSubsystem::TellNatures() const
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: natures: %s; happened since the start: %d shots, %d crashes, %d run over, %d thefts, %d fights, %d killings, %d bumps, %d hard bumps, %d hit by the player's fists, %d saw a gun in his hand; people ran %d times, hurried off %d, looked %d, filmed %d, called %d, protested %d, crouched %d, hit back %d (%d blows, %d on the player), went on %d; now %d look, %d film, %d call, %d protest, %d with their hands before them, %d crouch, %d fight"),
 		bNature ? TEXT("on") : TEXT("off (-CrowdNature=0)"), Happened[0], Happened[1], Happened[2], Happened[3], Happened[4], Happened[5], Happened[6], Happened[7], Happened[10], Happened[11],
 		DoneAboutIt[1], DoneAboutIt[2], DoneAboutIt[3], DoneAboutIt[4], DoneAboutIt[5], DoneAboutIt[6], DoneAboutIt[8], DoneAboutIt[9], BlowsBack, BlowsBackHit, WentOn, Now[3], Now[4], Now[5], Now[6], Now[7], Now[8], Now[9]);
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: running away: %s; %d ran up to within 2.5 m of the player since the start"),
+		Settings.bFleeWise ? TEXT("they look where the street leads") : TEXT("as before (-CrowdFleeWise=0)"), RunawaysAtPlayer);
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: bodies that give way to a blow or a bump: %s, %d times since the start"), bFlinch ? TEXT("on") : TEXT("off (-CrowdFlinch=0)"), Flinches);
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: what they hold falls when they are afraid: %s; %d bags and %d phones since the start"), bLetGo ? TEXT("on") : TEXT("off (-CrowdLetGo=0)"), BagsLetGo, PhonesLetGo);
 }
 
 void UGTPCrowdSubsystem::OnLoud(const FVector& Where, float Radius, AActor* Cause)
@@ -3109,8 +3216,8 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			TellNatures();
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: notice: %s; somebody turned his head to the player %d times since the start"),
 				bNotice ? TEXT("on") : TEXT("off (-CrowdNotice=0)"), LookedAtPlayer);
-			GTP_TRACE(LogGTPCrowd, TEXT("crowd: colours: %s; %d bodies put in the colours of their person since the start, %d garments dyed, %d times somebody found his own body again"),
-				bColours ? TEXT("the same from afar and near") : TEXT("those of the body (-CrowdColours=0)"), BodiesColoured, GarmentsDyed, SameBodyAgain);
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: colours: %s; %d bodies put in the colours of their person since the start, %d garments dyed, %d times somebody found his own body again; %d outfits passed over (pink, lilac, lime)"),
+				bColours ? TEXT("the same from afar and near") : TEXT("those of the body (-CrowdColours=0)"), BodiesColoured, GarmentsDyed, SameBodyAgain, LooksPassedOver);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: street things: %s; %d known around the player in %d squares, looking for them takes %.2f ms at most; %d people beside their line for one now, %d without a way past; %d drawn within one now (most at once %d)"),
 				bThings ? TEXT("walked round") : TEXT("walked through (-CrowdThings=0)"), static_cast<int32>(StreetScan.GetStore().Num()), static_cast<int32>(StreetScan.GetStore().NumSquares()),
 				StreetScan.GetSlowest(), GoingRoundThing, NoWayPastThing, DrawnInThing, MostDrawnInThing);
@@ -3139,6 +3246,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 	KeepApart(DeltaTime);
 	// Follow the entities: position, and the animation that matches what the person does.
 	int32 ShownGrooms = 0;
+	LetGoNow = 0;
 	for (int32 Slot = 0; Slot < NearActors.Num(); ++Slot)
 	{
 		AGTPPedestrian* Actor = NearActors[Slot];
@@ -3157,6 +3265,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			W->Walker.Down = 1.f;
 			W->Walker.DodgeTimeLeft = 0.f;
 			W->Speed = 0.f;
+			LetGo(Actor, *W, GTPArms::EGesture::None);
 			if (UGTPThreatResponseComponent* Fear = Actor->FindComponentByClass<UGTPThreatResponseComponent>())
 			{
 				Fear->StayDown();
@@ -3251,9 +3360,10 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				const float Turned = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(At.Faces.Y - At.Spot.Y, At.Faces.X - At.Spot.X)));
 				const bool bSits = bBenches && GTPErrand::Sits(At) && FMath::Abs(FMath::FindDeltaAngleDegrees(W->Yaw, Turned)) < 10.f
 					&& FMath::Abs(Room.PushX) + FMath::Abs(Room.PushY) < 4.f;
-				Actor->SetSeat(bSits, At.SeatBack, At.SeatHeight, !At.IsOn());
+				Actor->SetSeat(bSits, At.SeatBack, At.SeatHeight, !At.IsOn(), bSitLife ? W->Own : -1.f);
 				// The hand with the bag does not hit.
-				const bool bBag = GTPErrand::WaysOf(W->Own).bBag;
+				LetGo(Actor, *W, Gesture);
+				const bool bBag = HasBag(*W);
 				Actor->SetGesture(Gesture, W->Own, bSpeaks, bBag, bSits, W->Act.FistOut() * (W->Act.bLeft && !bBag ? -1.f : 1.f));
 			}
 			continue;
@@ -3494,7 +3604,7 @@ void UGTPCrowdSubsystem::SpreadPanic()
 					TellOne(*O, GTPNature::EEvent::Panic, W->Walker.Threat, static_cast<float>(FVector::Dist2D(O->Location, W->Location)));
 					continue;
 				}
-				if (GTPWalk::CatchPanic(Graph, O->Walker, W->Walker.Generation, Source, Settings, ReactionRng))
+				if (GTPWalk::CatchPanic(Graph, O->Walker, W->Walker.Generation, Source, Settings, ReactionRng, &W->Walker.Threat))
 				{
 					const int32 Slot = NearEntity.IndexOfByKey(Other);
 					if (UGTPThreatResponseComponent* Fear = NearActors.IsValidIndex(Slot) && NearActors[Slot] ? NearActors[Slot]->FindComponentByClass<UGTPThreatResponseComponent>() : nullptr)
@@ -3884,7 +3994,7 @@ void UGTPCrowdSubsystem::GiveColours(AGTPPedestrian* Actor, float Look, bool bWo
 	const FName TileName(TEXT("AtlasSelector"));
 	const FName MainName(TEXT("A_CrowdColor_main"));
 	const FName OtherNames[2] = {FName(TEXT("A_CrowdColor_var")), FName(TEXT("A_CrowdColor_pattern"))};
-	const GTPPersonColours::FRange Range = GTPPersonColours::RangeOf(bWoman, bLightClothes);
+	const GTPPersonColours::FRange Range = GTPPersonColours::RangeOf(bWoman, bLightClothes, bFewPinks);
 	const float Melanin = GTPPersonColours::Melanin(Look);
 	const float Redness = GTPPersonColours::Redness(Look);
 	const float Tile = static_cast<float>(GTPPersonColours::SkinTile(Look));

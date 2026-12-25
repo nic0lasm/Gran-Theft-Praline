@@ -497,6 +497,13 @@ a été lu (« crowd: bench SM_... »).
 Attendu sur un film : pieds immobiles, bassin sur le bois, personne dans le dossier ni dans son voisin. La ligne « crowd:
 benches » compte les bancs, leurs places et les gens assis.
 
+**Qui est assis ne reste pas figé** (`GTPSeat::FSettling`, `-CrowdSitLife=0` : il le reste) : toutes les 9 à 16 s il se met
+autrement, en 1,6 s : droit, penché sur ses genoux les mains jointes, contre le dossier, une jambe allongée, ou les pieds sous
+l'assise. Un pied qui bouge quitte le sol, et ne va pas plus loin que sa jambe. Entre-temps il regarde ailleurs toutes les 3 à 8 s,
+sauf s'il regarde le joueur ou son téléphone, et il se balance un peu. Tout est tiré de son propre nombre : deux voisins de banc
+ne bougent pas ensemble. Il quitte sa pose avant de se lever. C'est calculé par-dessus la boucle, comme l'assise : aucune
+animation, corps proches seulement.
+
 **Ils s'arrêtent sur un pas et tournent sur leurs pieds** (`-CrowdEase=0` : en une image, comme avant) : celui qui doit
 s'arrêter finit le pas commencé (0,6 s, 45 cm environ, jamais au-delà d'une bordure ; sur-le-champ sous la menace d'une arme),
 ralentit sur les 70 derniers centimètres avant sa place à un passage, et tourne à 170 degrés par seconde au plus sur place, 330
@@ -535,6 +542,29 @@ tourne vers le joueur, vient à 1 m de lui sans quitter son trottoir, et frappe 
 quand le joueur est à 6 m, en voiture ou à terre, et fuit au cinquième coup reçu. Un coup lourd le met toujours au sol. Frappé sur
 un passage piéton, tout le monde fuit. Lignes de journal : « is hit by the player », « hits back from ».
 
+**Un coup se voit sur le corps** (`GTPFlinch.h`, `-CrowdFlinch=0` : rien à voir, comme avant) : les réactions enregistrées n'ont pas
+d'effet sur ces corps, donc quelqu'un frappé au visage continuait comme si de rien n'était jusqu'à sa chute. Le dos plie maintenant dans
+le sens du coup, les épaules tournent du côté d'où il vient, la tête part plus loin et un peu plus tard, et le tout revient en une
+demi-seconde, par-dessus ce qu'il fait (assis, au téléphone). Un coup léger le plie de 11 degrés, un coup lourd qui le laisse debout de
+19, une balle de 13 ; une bousculade lui tourne les épaules, de 9 degrés ou, si le héros court, de 17. Les pieds ne bougent pas. Test :
+`flinch_test.cpp` ; journal : « crowd: bodies that give way ». Pas vu en jeu à l'écriture.
+
+**Il lâche ce qu'il tient** (`GTPLetGo.h`, `AGTPDroppedThing`, `-CrowdLetGo=0` : le sac reste dans sa main) : quelqu'un tenu en joue
+levait une seule main, l'autre gardait son sac de courses. Les mains en l'air, les mains devant lui, les poings levés ou jeté à terre, il
+lâche le sac et le téléphone qu'il tient ; parmi ceux qui courent, six sur dix environ lâchent le sac et la moitié le téléphone. Le sac
+tombe droit puis bascule, le téléphone arrive à plat ; pas de collision. Ils restent là 45 s au moins et partent quand personne ne
+regarde, 16 au plus dans la rue. Il n'a plus ni l'un ni l'autre jusqu'à ce qu'il devienne quelqu'un d'autre. Test : `let_go_test.cpp` ;
+journal : « crowd: what they hold falls ». Pas vu en jeu à l'écriture.
+
+**Qui fuit s'éloigne** (`GTPWalk::FleeHow`, `-CrowdFleeWise=0` comme avant) : sur le film, certains couraient vers le héros et passaient
+juste à côté de lui. Le sens était choisi une seule fois, sur le premier pas du trottoir, et qui attrapait la panique fuyait la personne
+qui l'avait, donc vers le héros quand il était derrière elle. Ils regardent maintenant 18 m plus loin le long des rues, des deux côtés,
+prennent le chemin qui les garde le plus loin de lui, regardent de nouveau deux fois par seconde, ne font demi-tour que pour un chemin
+nettement meilleur, et la panique dit ce qu'elle fuit. Ce qu'ils fuient suit le joueur quand c'était là où il était. Au fond d'une impasse
+dont il tient l'entrée, ils restent debout et le regardent. Calculé par `tools/pedestrians/flee_test.cpp` sur les trottoirs de la ville :
+1,0 % de ceux qui courent arrivaient sur un héros immobile, plus aucun ; 3,4 puis 1,2 % quand il court après l'un d'eux. Journal :
+« crowd: running away ». Pas vu en jeu à l'écriture.
+
 **L'arme dans la main du joueur se voit** (`-CrowdGunSeen=0` : seulement une arme tenue sur quelqu'un, ou un tir), à 9 m, par qui a
 le joueur devant lui sans mur entre eux, plus tôt de près : le craintif fuit, le calme presse le pas, le figé regarde puis fuit, le
 hardi tend les mains, le curieux filme. Sur un film du 24 décembre, des gens passaient à 1 m de l'arme sans rien faire. Journal :
@@ -554,7 +584,12 @@ graine est maintenant la nôtre : le nombre de chacun est connu, et son corps de
 peau (3 cases de l'atlas), les cheveux, le tissu du haut et du bas (`A_CrowdColor_main` ; jeans et chaussures restent comme ils
 sont). Les habits au loin, presque noirs dans le pack, montent à 0,42 pour les hommes et 0,46 pour les femmes,
 du noir au beige sur bleu marine en passant par le gris bleu et la brique (`-CrowdLightClothes=0` : 0,28 et 0,34, plus sombre,
-et du vert sur du mauve pour les hommes). Qui revient
+et du vert sur du mauve pour les hommes). La teinte fait un tour complet avec ce nombre : un quart des gens était en lilas ou
+en rose sur vert bouteille, et les plus clairs en vert acide. La teinte part maintenant un peu plus tôt et la plupart des roses sont sautés
+(`FKeeper`, `-CrowdFewPinks=0` : ni l'un ni l'autre) : il en reste 11 % environ, et les plus clairs portent du beige sur bleu marine. Le
+moteur tire les nombres dans l'ordre des instances : un nombre sauté reste à une instance de taille nulle, sept pour dix personnes
+environ. La peau vient du même nombre, donc on en garde autant de chaque : 45 % claires, 30 % intermédiaires, 25 % foncées, comme avant
+(`far_people_test.cpp` tolère deux points). Qui revient
 retrouve son corps si personne ne l'a pris. La coupe des habits et des cheveux peut encore changer. Deux hommes sur cinq
 paraissaient chauves : la calvitie et la coupe rase, simple peinture, sortent cinq fois moins souvent (`CrowdScantHairShare`), et
 la coupe rase prend les cheveux courts peints pour le joueur. Journal : « crowd: colours ».
