@@ -12,6 +12,7 @@
 #include "GTPTrafficReactLogic.h"
 #include "GTPTrafficHeld.h"
 #include "GTPTrafficJam.h"
+#include "GTPTrafficRoom.h"
 #include "GTPTrafficLights.h"
 #include "GTPTraffic.generated.h"
 
@@ -737,6 +738,15 @@ public:
 	/** What stands in a lane is gone round on a way planned beforehand, or the lane is given up (GTPGoRound.h); -TrafficGoRound=0: as until 25 December. */
 	bool bGoRound = true;
 	GTPGoRound::FSettings RoundRules;
+	/** No car is put, nor a far one let in unseen, on a lane whose way ahead is full (GTPTrafficRoom.h); -TrafficRoom=0: as until 25 December. */
+	bool bKeepRoom = true;
+	GTPTrafficRoom::FSettings RoomRules;
+	/** The driven and far cars on each lane, for IsLaneFull. */
+	void CountCarsOnLanes(TArray<int32>& Out) const;
+	/** Lane, with the way that follows it, has all the cars it takes. CarsOn: from CountCarsOnLanes. */
+	bool IsLaneFull(int32 Lane, const TArray<int32>& CarsOn) const;
+	/** A far car went elsewhere rather than into a full street (the "traffic cars" line). */
+	void NoteSentElsewhere() { ++FarSentElsewhere; }
 	/** Somebody sets off round What; another one went round it a moment ago. */
 	void NoteGoesRound(const AActor* What);
 	bool WentRoundLately(const AActor* What) const;
@@ -1214,6 +1224,8 @@ private:
 	double HisCarStoodFrom = -1.0;
 	/** Places on a shut lane where no car was put on the road (FindSpawnPoint is const). */
 	mutable int32 PlacesLeftOnShutLanes = 0;
+	mutable int32 PlacesLeftOnFullLanes = 0;
+	int32 FarSentElsewhere = 0;
 	FGTPTrafficLights Lights;
 	TArray<FSignalHead> SignalHeads;
 	/** AI drivers of the cars spawned here (stolen ones stop ticking), for GapAlongLanes. */

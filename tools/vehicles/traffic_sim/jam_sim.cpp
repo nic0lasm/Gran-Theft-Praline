@@ -10,12 +10,17 @@
 //            no-look no-ring no-count no-ends    without one of them
 //            blind       the player's car stops behind whatever is ahead of it, as -DemoRoute drives
 //            stands      the player stops after two minutes and stands there
+//            no-together one lane at a time through a junction; no-room: cars come onto a full way (GTPTrafficRoom.h)
 //            lines       a line every 30 s
+//            foot=X,Y    the player stands there on foot, no car of his on the road (metres; 95,495: the middle of place Bellecour)
+//            far         thirty far cars beside the driven ones, as in the game (AGTPFarTraffic)
 #include "GTPDriveLogic.h"
+#include "GTPTrafficFar.h"
 #include "GTPTrafficGhost.h"
 #include "GTPTrafficHeld.h"
 #include "GTPTrafficJam.h"
 #include "GTPTrafficLights.h"
+#include "GTPTrafficRoom.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -198,13 +203,26 @@ namespace
 	{
 		float Duration = 900.f;
 		bool bLook = true, bRing = true, bCount = true, bEnds = true, bInTurn = true, bBlind = false, bStands = false, bLines = false;
+		/** On foot at FootX, FootY, and the far cars (AGTPFarTraffic). */
+		bool bFoot = false, bFar = false;
+		float FootX = 0.f, FootY = 0.f;
+		/** The rules of GTPTrafficRoom.h. */
+		bool bTogether = true, bRoom = true;
 		unsigned Seed = 1;
 	};
 
 	struct FResult
 	{
 		float Moving = 0.f, MovingLate = 0.f, LongestJam = 0.f, PlayerMetres = 0.f, PlayerStood = 0.f, Within100 = 0.f;
-		int Rings = 0, BackedOff = 0, TakenStuck = 0, Passed = 0, GivenBack = 0, WentFirst = 0;
+		int Rings = 0, BackedOff = 0, TakenStuck = 0, Passed = 0, GivenBack = 0, WentFirst = 0, Swapped = 0, TurnedAway = 0, Empty = 0;
+		float NearMoving = 0.f, OnRoad = 0.f; // cars that move within 100 m of him, and cars on the road, on average
+	};
+
+	/** A far car (FFarCar of AGTPFarTraffic): it slides along the lanes, sees the cars of its own lane and the lights. */
+	struct FFar
+	{
+		int Lane = -1, Index = 0;
+		float Along = 0.f, V = 0.f, X = 0.f, Y = 0.f;
 	};
 
 	/** Metres from the front of a car to the first body within Radius of the line straight ahead (UGTPAIDriverComponent::ProbeAhead). */
@@ -288,6 +306,50 @@ namespace
 		// The last one is the player's car.
 		std::vector<FCar> Cars(static_cast<size_t>(NumCars) + 1);
 		const int Player = NumCars;
+		std::vector<FFar> Fars(Options.bFar ? 30u : 0u);
+
+		// The ways that cross a junction together, and the cars on the way of each lane (GTPTrafficRoom.h).
+		const GTPTrafficRoom::FSettings RoomRules;
+		std::vector<GTPTrafficRoom::FEnds> Ends;
+		for (const FLane& Lane : Lanes)
+		{
+			Ends.push_back(GTPTrafficRoom::EndsOf(Lane.Points));
+		}
+		if (Options.bTogether)
+		{
+			Table.Together = GTPTrafficRoom::FindTogether(Ends, [&Lanes](int Lane) { return Lanes[static_cast<size_t>(Lane)].ToJunction; }, ExitsOf, RoomRules);
+		}
+		auto CarsAhead = [&](int From)
+		{
+			return GTPTrafficRoom::CarsAhead(From,
+				[&](int Lane)
+				{
+					int On = 0;
+					for (int Index = 0; Index < NumCars; ++Index)
+					{
+						On += Cars[static_cast<size_t>(Index)].bOnRoad && Cars[static_cast<size_t>(Index)].Route[0] == Lane ? 1 : 0;
+					}
+					for (const FFar& F : Fars)
+					{
+						On += F.Lane == Lane ? 1 : 0;
+					}
+					return On;
+				},
+				[&](int Lane) { return Lanes[static_cast<size_t>(Lane)].Length; },
+				[&](int Lane)
+				{
+					for (const int Next : Lanes[static_cast<size_t>(Lane)].Next)
+					{
+						if (!bEnds[static_cast<size_t>(Next)])
+						{
+							return Next;
+						}
+					}
+					return -1;
+				},
+				RoomRules);
+		};
+		auto IsFull = [&](int Lane) { return Options.bRoom && GTPTrafficRoom::IsFull(CarsAhead(Lane), RoomRules); };
 		auto Plan = [&](FCar& C)
 		{
 			const bool bPlayer = C.Id == Player + 1;
@@ -343,8 +405,18 @@ namespace
 			Cars[static_cast<size_t>(Index)].Id = Index + 1;
 		}
 		FCar& Hero = Cars[static_cast<size_t>(Player)];
-		Put(Hero, Open[Rng() % Open.size()], 1, 0.f);
-		Hero.bGhost = false;
+		if (Options.bFoot)
+		{
+			// Not a body for the traffic: he stands in the middle of the square, and looks one way.
+			Hero.X = Options.FootX;
+			Hero.Y = Options.FootY;
+			Hero.Yaw = 6.2831853f * static_cast<float>(Rng() % 1000u) / 1000.f;
+		}
+		else
+		{
+			Put(Hero, Open[Rng() % Open.size()], 1, 0.f);
+			Hero.bGhost = false;
+		}
 
 		auto Seen = [&](const FCar& C)
 		{
@@ -352,7 +424,7 @@ namespace
 			const float Ex = Hero.X - 6.f * std::cos(Hero.Yaw), Ey = Hero.Y - 6.f * std::sin(Hero.Yaw);
 			const float Dx = C.X - Ex, Dy = C.Y - Ey, Away = std::hypot(Dx, Dy);
 			const float Cos = Away > 0.1f ? (Dx * std::cos(Hero.Yaw) + Dy * std::sin(Hero.Yaw)) / Away : 1.f;
-			return Cos > 0.5f && (Away < 45.f || std::fabs(-Dx * std::sin(Hero.Yaw) + Dy * std::cos(Hero.Yaw)) < 12.f);
+			return Cos > 0.5f && (Away < (Options.bFoot ? 90.f : 45.f) || std::fabs(-Dx * std::sin(Hero.Yaw) + Dy * std::cos(Hero.Yaw)) < 12.f);
 		};
 		auto PutOnRoad = [&](FCar& C)
 		{
@@ -365,7 +437,7 @@ namespace
 				Place.X = P[static_cast<size_t>(Point)].X;
 				Place.Y = P[static_cast<size_t>(Point)].Y;
 				const float Away = std::hypot(Place.X - Hero.X, Place.Y - Hero.Y);
-				if (Away < MinSpawn || Away > MaxCar || IsShut(Lane) || Seen(Place))
+				if (Away < MinSpawn || Away > MaxCar || IsShut(Lane) || Seen(Place) || IsFull(Lane))
 				{
 					continue;
 				}
@@ -432,6 +504,135 @@ namespace
 			return Most;
 		};
 
+		// The far cars: placed 120 to 250 m from him, and each one that comes within 90 m takes the part of the farthest
+		// driven ghost, which becomes the far car in its place (AGTPFarTraffic::Tick and Promote).
+		std::vector<GTPFar::FLanePath> Paths;
+		for (const FLane& Lane : Lanes)
+		{
+			Paths.push_back(GTPFar::MakeLanePath(Lane.Points));
+		}
+		auto PlaceFar = [&](FFar& F)
+		{
+			F.Lane = -1;
+			for (int Try = 0; Try < 400 && F.Lane < 0; ++Try)
+			{
+				const int Lane = Ring[Rng() % Ring.size()];
+				const std::vector<FGTPDrivePoint>& P = Lanes[static_cast<size_t>(Lane)].Points;
+				const int Point = 1 + static_cast<int>(Rng() % (P.size() - 3));
+				FCar Place;
+				Place.X = P[static_cast<size_t>(Point)].X;
+				Place.Y = P[static_cast<size_t>(Point)].Y;
+				const float Away = std::hypot(Place.X - Hero.X, Place.Y - Hero.Y);
+				bool bFree = Away >= 120.f && Away <= 250.f && !Seen(Place) && !IsFull(Lane);
+				for (const FCar& O : Cars)
+				{
+					bFree = bFree && !(O.bOnRoad && std::hypot(O.X - Place.X, O.Y - Place.Y) < 15.f);
+				}
+				for (const FFar& O : Fars)
+				{
+					bFree = bFree && !(&O != &F && O.Lane >= 0 && std::hypot(O.X - Place.X, O.Y - Place.Y) < 15.f);
+				}
+				if (bFree)
+				{
+					F = {Lane, Point, 0.f, Lanes[static_cast<size_t>(Lane)].Speed * 0.8f, Place.X, Place.Y};
+				}
+			}
+		};
+		auto TickFar = [&]()
+		{
+			std::vector<std::vector<float>> Occupants(Lanes.size());
+			for (const FFar& F : Fars)
+			{
+				if (F.Lane >= 0)
+				{
+					Occupants[static_cast<size_t>(F.Lane)].push_back(GTPFar::DistanceOnLane(Paths[static_cast<size_t>(F.Lane)], F.Index, F.Along));
+				}
+			}
+			for (int Index = 0; Index < NumCars; ++Index)
+			{
+				const FCar& C = Cars[static_cast<size_t>(Index)];
+				if (C.bOnRoad)
+				{
+					Occupants[static_cast<size_t>(C.Route[0])].push_back(GTPFar::DistanceOnLane(Paths[static_cast<size_t>(C.Route[0])], C.Closest, 0.f));
+				}
+			}
+			for (FFar& F : Fars)
+			{
+				if (F.Lane < 0)
+				{
+					if (Rng() % 20u == 0u)
+					{
+						PlaceFar(F);
+					}
+					continue;
+				}
+				const size_t On = static_cast<size_t>(F.Lane);
+				const float At = GTPFar::DistanceOnLane(Paths[On], F.Index, F.Along);
+				const float StopAt = Lights.StopDistance(F.Lane, static_cast<float>(Now), Paths[On].Length - At, F.V, 3.f);
+				F.V = GTPGhost::NextSpeed(F.V, GTPFar::WantSpeed(Lanes[On].Speed, GTPFar::GapAhead(At, Occupants[On]), StopAt, 8.f, 3.f), 2.f, 6.f, Dt);
+				FGTPDrivePoint Moved{F.X, F.Y};
+				float Yaw = 0.f;
+				bool bDeadEnd = false;
+				if (!GTPGhost::Advance(Paths[On].Points, F.Index, F.Along, F.V * Dt, Moved, Yaw) && F.V > 0.f)
+				{
+					std::vector<int> Next = Lanes[On].Next;
+					if (Options.bEnds && !bEnds[On])
+					{
+						Next.erase(std::remove_if(Next.begin(), Next.end(), [&](int L) { return bEnds[static_cast<size_t>(L)]; }), Next.end());
+					}
+					bDeadEnd = Next.empty();
+					F.V = bDeadEnd ? 0.f : F.V;
+					if (!bDeadEnd)
+					{
+						F.Lane = Next[Rng() % Next.size()];
+						F.Index = 0;
+						F.Along = 0.f;
+					}
+				}
+				F.X = Moved.X;
+				F.Y = Moved.Y;
+				const float Away = std::hypot(F.X - Hero.X, F.Y - Hero.Y);
+				bool bSwapped = false;
+				FCar Place;
+				Place.X = F.X;
+				Place.Y = F.Y;
+				const bool bToFull = Away < 90.f && IsFull(F.Lane) && !Seen(Place);
+				Out.TurnedAway += bToFull ? 1 : 0;
+				if (Away < 90.f && !bToFull)
+				{
+					std::vector<float> Distances;
+					std::vector<int> Who;
+					for (int Index = 0; Index < NumCars; ++Index)
+					{
+						const FCar& C = Cars[static_cast<size_t>(Index)];
+						if (C.bOnRoad && C.bGhost)
+						{
+							Distances.push_back(100.f * std::hypot(C.X - Hero.X, C.Y - Hero.Y));
+							Who.push_back(Index);
+						}
+					}
+					const int Pick = GTPFar::PickSwap(Distances, 9000.f, 100.f * Away);
+					if (Pick >= 0)
+					{
+						FCar& C = Cars[static_cast<size_t>(Who[static_cast<size_t>(Pick)])];
+						const FFar Was = F;
+						F = {C.Route[0], std::min(C.Closest, static_cast<int>(Lanes[static_cast<size_t>(C.Route[0])].Points.size()) - 2), 0.f, C.V, C.X, C.Y};
+						Put(C, Was.Lane, std::min(Was.Index, static_cast<int>(Lanes[static_cast<size_t>(Was.Lane)].Points.size()) - 2), Was.V);
+						bSwapped = true;
+						++Out.Swapped;
+					}
+				}
+				if (!bSwapped && (bToFull || Away < 50.f || Away > 250.f || bDeadEnd) && !Seen(Place))
+				{
+					PlaceFar(F);
+				}
+			}
+		};
+		for (FFar& F : Fars)
+		{
+			PlaceFar(F);
+		}
+
 		float NextSpawn = 0.f, NextSample = 10.f, NextRing = 0.f, JamSince = -1.f;
 		int Samples = 0, LateSamples = 0;
 		for (float T = 0.f; T < Options.Duration; T += Dt)
@@ -447,6 +648,7 @@ namespace
 					PutNow += !C.bOnRoad && PutOnRoad(C) ? 1 : 0;
 				}
 			}
+			TickFar();
 			for (int Index = 0; Index <= NumCars; ++Index)
 			{
 				FCar& C = Cars[static_cast<size_t>(Index)];
@@ -611,7 +813,8 @@ namespace
 						C.Junctions.Drop(Table, C.Id, Lane.ToJunction);
 					}
 					C.Go -= Dt;
-					const float StopLine = C.Junctions.Update(Table, C.Id, LightStop >= 0.f || C.NoAsk > 0.f || C.Go > 0.f ? -1 : Lane.ToJunction, End, C.X, C.Y, C.V, S.ComfortDecel, C.Stopped, C.Route[0], false);
+					const float StopLine = C.Junctions.Update(Table, C.Id, LightStop >= 0.f || C.NoAsk > 0.f || C.Go > 0.f ? -1 : Lane.ToJunction, End, C.X, C.Y, C.V, S.ComfortDecel, C.Stopped, C.Route[0], false,
+						C.Route.size() > 1 ? C.Route[1] : -1);
 					if (C.NoAsk > 0.f)
 					{
 						// It lets the others through first: held where it stands, before its junction.
@@ -834,13 +1037,14 @@ namespace
 			if (T >= NextSample)
 			{
 				NextSample += 10.f;
-				int Moving = 0, OnRoad = 0, Within = 0;
+				int Moving = 0, OnRoad = 0, Within = 0, NearMoving = 0;
 				int Why[LimitCount] = {};
 				for (int Index = 0; Index < NumCars; ++Index)
 				{
 					const FCar& C = Cars[static_cast<size_t>(Index)];
 					OnRoad += C.bOnRoad ? 1 : 0;
 					Moving += C.bOnRoad && std::fabs(C.V) > 1.f ? 1 : 0;
+					NearMoving += C.bOnRoad && std::fabs(C.V) > 1.f && std::hypot(C.X - Hero.X, C.Y - Hero.Y) < 100.f ? 1 : 0;
 					Within += C.bOnRoad && std::hypot(C.X - Hero.X, C.Y - Hero.Y) < 100.f ? 1 : 0;
 					Why[C.Limit] += C.bOnRoad && std::fabs(C.V) <= 1.f ? 1 : 0;
 				}
@@ -850,6 +1054,9 @@ namespace
 					++Samples;
 					Out.Moving += Share;
 					Out.Within100 += static_cast<float>(Within);
+					Out.NearMoving += static_cast<float>(NearMoving);
+					Out.OnRoad += static_cast<float>(OnRoad);
+					Out.Empty += Moving == 0 ? 1 : 0;
 					if (T > Options.Duration * 0.5f)
 					{
 						++LateSamples;
@@ -867,6 +1074,8 @@ namespace
 		}
 		Out.Moving /= static_cast<float>(std::max(1, Samples));
 		Out.Within100 /= static_cast<float>(std::max(1, Samples));
+		Out.NearMoving /= static_cast<float>(std::max(1, Samples));
+		Out.OnRoad /= static_cast<float>(std::max(1, Samples));
 		Out.MovingLate /= static_cast<float>(std::max(1, LateSamples));
 		return Out;
 	}
@@ -880,8 +1089,8 @@ namespace
 	FSummary RunAll(const std::vector<FLane>& Lanes, FOptions Options, int Runs, const char* Name, bool bEach)
 	{
 		FSummary Sum;
-		int Rings = 0, First = 0, Given = 0, Back = 0, Taken = 0, Passed = 0;
-		float Metres = 0.f, Stood = 0.f, Within = 0.f;
+		int Rings = 0, First = 0, Given = 0, Back = 0, Taken = 0, Passed = 0, Swapped = 0, Away = 0, Empty = 0;
+		float Metres = 0.f, Stood = 0.f, Within = 0.f, NearMoving = 0.f, OnRoad = 0.f;
 		for (int Index = 1; Index <= Runs; ++Index)
 		{
 			Options.Seed = static_cast<unsigned>(Index);
@@ -904,10 +1113,16 @@ namespace
 			Passed += R.Passed;
 			Metres += R.PlayerMetres / static_cast<float>(Runs);
 			Within += R.Within100 / static_cast<float>(Runs);
+			NearMoving += R.NearMoving / static_cast<float>(Runs);
+			OnRoad += R.OnRoad / static_cast<float>(Runs);
+			Swapped += R.Swapped;
+			Away += R.TurnedAway;
+			Empty += R.Empty;
 			Stood = std::max(Stood, R.PlayerStood);
 		}
 		std::printf("%s, %d runs of %.0f s: moving %.0f %% (second half %.0f %%), a jam of a minute or more in %.0f runs, longest %.0f s; within 100 m %.1f; player %.0f m, stood %.0f s at most, three minutes or more in %d runs; "
 			"rings %d, went first %d, given back %d, backed off %d, passed %d, taken away stuck %d\n", Name, Runs, Options.Duration, Sum.Moving, Sum.Late, Sum.Jams, Sum.WorstJam, Within, Metres, Stood, Sum.HeldUp, Rings, First, Given, Back, Passed, Taken);
+		std::printf("  cars on the road %.1f, moving within 100 m %.1f, samples with none moving %d; far cars swapped %d, sent elsewhere rather than into a full street %d\n", OnRoad, NearMoving, Empty, Swapped, Away);
 		return Sum;
 	}
 }
@@ -944,6 +1159,10 @@ int main(int Argc, char** Argv)
 		Options.bBlind = Options.bBlind || std::strcmp(Argv[Index], "blind") == 0;
 		Options.bStands = Options.bStands || std::strcmp(Argv[Index], "stands") == 0;
 		Options.bLines = Options.bLines || std::strcmp(Argv[Index], "lines") == 0;
+		Options.bTogether = Options.bTogether && !bBefore && std::strcmp(Argv[Index], "no-together") != 0;
+		Options.bRoom = Options.bRoom && !bBefore && std::strcmp(Argv[Index], "no-room") != 0;
+		Options.bFar = Options.bFar || std::strcmp(Argv[Index], "far") == 0;
+		Options.bFoot = Options.bFoot || std::sscanf(Argv[Index], "foot=%f,%f", &Options.FootX, &Options.FootY) == 2;
 	}
 	if (bCheck)
 	{
@@ -952,7 +1171,7 @@ int main(int Argc, char** Argv)
 		Options = FOptions();
 		Options.Duration = 600.f;
 		const FSummary Now = RunAll(Lanes, Options, 10, "the rules of now", false);
-		Options.bLook = Options.bRing = Options.bCount = Options.bEnds = Options.bInTurn = false;
+		Options.bLook = Options.bRing = Options.bCount = Options.bEnds = Options.bInTurn = Options.bTogether = Options.bRoom = false;
 		const FSummary Before = RunAll(Lanes, Options, 10, "without them", false);
 		const bool bBetter = Now.Moving >= 1.15f * Before.Moving && Before.HeldUp >= 4 && Now.HeldUp * 4 <= Before.HeldUp;
 		std::printf(bBetter ? "PASS\n" : "FAIL\n");

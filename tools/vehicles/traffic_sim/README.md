@@ -53,7 +53,8 @@ g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPra
     tools/vehicles/traffic_sim/jam_sim.cpp -o /tmp/jam_sim
 /tmp/jam_sim check                       # no file: a grid of streets, PASS or FAIL
 /tmp/jam_sim lanes.csv 900 32            # the rules of now, 32 runs of 15 minutes
-/tmp/jam_sim lanes.csv 900 32 before     # without them; no-look, no-ring, no-count, no-ends leave one out
+/tmp/jam_sim lanes.csv 900 32 before     # without them; no-look, no-ring, no-count, no-ends, no-together, no-room leave one out
+/tmp/jam_sim lanes.csv 600 12 foot=95,495 far    # the player on foot in the middle of place Bellecour, with the far cars
 ```
 
 See [vehicles.md](../../../docs/gameplay/vehicles.md), 8.12.

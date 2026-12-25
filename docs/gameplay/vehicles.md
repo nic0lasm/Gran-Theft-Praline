@@ -799,6 +799,23 @@ Driving among the cars for eight minutes ended in a jam that never cleared: 74 %
 
 On the real lanes, 32 runs of 15 minutes: the player held up for three minutes or more in 3 runs against 32, cars moving 50 % against 30, jams of a minute or more in 2 runs against 9. The model has no walls, no parked cars and no people. Not seen in the game when written. `-TrafficUnjam=0` goes back. Log: "traffic jam: N cars wait for each other...", and the end of the "traffic cars" line.
 
+**The player on foot (25/12).** Ten minutes on foot in the middle of place Bellecour: 15 to 25 % of the cars moving, up to
+28 stopped of 28, no stop at the head of a queue over 35 s. Two causes, read in the log and found again in the model
+(24 % moving, the same lane 192 full):
+
+- Every way round the square goes through the same four junctions in a row, and a junction belonged to one lane at a time.
+  The two lanes of rue de la Barre, side by side for the same way, took turns as if they crossed. Lanes that go on side by
+  side now cross together (`GTPTrafficRoom.h`). `-TrafficTogether=0`: one lane at a time.
+- A car that got out at the end of the queue became a far car, and a far car that came in behind the queue took its part:
+  197 times in the ten minutes. As many came in as got out. A way that has a car every 20 m over 130 m is full: no car is
+  put there, and a far car that reaches one goes elsewhere when the player does not see it. `-TrafficRoom=0`: as before.
+
+In the model, 12 runs of 10 minutes: 57 % moving instead of 24, 11.8 cars moving within 100 m of him instead of 6, never all
+stopped, still 28 on the road. With the player driving, 16 runs of 15 minutes: 50 % instead of 45. The model has no walls, no
+parked cars and no people. Tried there and left out: a driver who takes the emptier of two lanes at a junction. Not compiled nor
+seen in the game when written. The end of the "traffic cars" line counts the three: places left empty on full ways, far cars sent
+elsewhere, cars that crossed side by side.
+
 ### 8.13 Inside the car (24/12)
 
 Seen in the game: with V, the hero's chest hid the road. Two causes: he stood in the seat, through the floor, with the
