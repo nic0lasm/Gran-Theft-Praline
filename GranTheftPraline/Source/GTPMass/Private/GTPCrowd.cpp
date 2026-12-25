@@ -159,6 +159,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdPoses="), PoseRules.Whole);
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdLevels="), CostRules.Pixels);
 	bLevels = CostRules.Pixels > 0.f;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdHairWithin="), CostRules.HairWithin);
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: hair in locks: %s"), CostRules.HairWithin > 0.f
+		? *FString::Printf(TEXT("within %.0f m of the camera, a cap of hair further"), CostRules.HairWithin / 100.f) : TEXT("as far from the player as before (-CrowdHairWithin=0)"));
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: levels of detail: %s"), bLevels
 		? *FString::Printf(TEXT("from %.0f m on, the lightest whose outline is off by less than %.2f pixel"), CostRules.From / 100.f, CostRules.Pixels) : TEXT("by the engine's own sizes (-CrowdLevels=0)"));
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: the street the player looks at: %s"), bPassBy ? TEXT("people are sent through it when it is empty") : TEXT("left as it is (-CrowdPassBy=0 or -CrowdUnseen=0)"));
@@ -3479,7 +3482,8 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				GTPPersonCost::LevelAt(CostRules, Actor->GetFaceTriangles(), SeenFrom, PixelsAtMetre, Actor->GetFaceLevel(), AGTPPedestrian::FaceNearLevel, CostRules.FaceCoarsest, CostRules.FaceSkin, CostRules.FaceRound));
 		}
 		// A groom only near the player (its tick is its cost); further away the far hair mesh and the painted scalp.
-		ShownGrooms += Actor->SetHairNear(!bAtCamera && bGrooms && PlayerDistance <= CrowdGroomDistance * Care) ? 1 : 0;
+		ShownGrooms += Actor->SetHairNear(!bAtCamera && bGrooms && PlayerDistance <= CrowdGroomDistance * Care
+			&& GTPPersonCost::IsWithin(CostRules, CostRules.HairWithin, SeenFrom, PixelsAtMetre, Actor->IsHairNear())) ? 1 : 0;
 		if (bNearReduceAnimRate)
 		{
 			Actor->SetAnimInterval(NearPoses[static_cast<std::size_t>(Slot)].Every);

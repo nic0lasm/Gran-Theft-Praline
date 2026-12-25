@@ -404,6 +404,15 @@ UMeshComponent* AGTPPedestrian::SetGroom(UObject* Groom, UObject* Binding, bool 
 	Part->SetCanEverAffectNavigation(false);
 	Part->bReceivesDecals = false;
 	Part->SetCastShadow(false);
+	// Bodies are not among what rays meet (r.RayTracing.Geometry.SkeletalMeshes=0): their hair alone floated there, and
+	// was built anew at every image. -CrowdHairRays=1: as before.
+	static const bool bRays = []()
+	{
+		int32 Asked = 0;
+		FParse::Value(FCommandLine::Get(), TEXT("CrowdHairRays="), Asked);
+		return Asked != 0;
+	}();
+	Part->bVisibleInRayTracing = bRays;
 	// City Sample's grooms follow the skin of the face on their four finest levels only ("Skinning"); on the others
 	// ("Rigid", from about ten metres) the engine draws the hair where the component is. Hung from the face itself, as
 	// it was, the hair stayed where the head is in the reference pose, behind the head of somebody who leans forward.

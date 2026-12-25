@@ -29,6 +29,9 @@ struct FSettings
 	/** No coarser than this: the level those further than 20 m had already. */
 	int Coarsest = 2;
 	int FaceCoarsest = 5;
+	/** Hair in locks within this (cm), a cap of hair further: on a screen of ReferencePixels at one metre. 0: no limit here. */
+	float HairWithin = 1000.f;
+	float ReferencePixels = 11.85f;
 };
 
 /** The size of one centimetre at one metre, in pixels: a screen of that many pixels, seen with that angle (degrees). */
@@ -64,5 +67,10 @@ inline int LevelAt(const FSettings& S, const std::vector<int>& Triangles, float 
 		Level = Off < (Each <= Now ? S.Pixels : S.Pixels / S.Keep) ? Each : Level;
 	}
 	return Level;
+}
+/** Is this near enough for that limit (cm)? A sight, or a finer screen, brings him nearer; Keep: not on and off at the edge. */
+inline bool IsWithin(const FSettings& S, float Limit, float Distance, float PixelsAtMetre, bool bWas)
+{
+	return Limit <= 0.f || Distance * S.ReferencePixels / std::max(1.f, PixelsAtMetre) < Limit * (bWas ? S.Keep : 1.f);
 }
 } // namespace GTPPersonCost

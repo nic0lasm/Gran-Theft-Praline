@@ -123,6 +123,7 @@ public:
 	 * the groom shows.
 	 */
 	bool SetHairNear(bool bNear);
+	bool IsHairNear() const { return bHairNear; }
 
 	/**
 	 * The levels he is drawn at, no finer than these (GTPPersonCost.h): Least for the body and what he wears, Face for his

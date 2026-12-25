@@ -63,9 +63,28 @@ static void TestLevels()
 	Check(LevelAt(S, Face, 1500.f, Pixels, 3, 3, S.FaceCoarsest, S.FaceSkin, S.FaceRound) > 3, "and lighter further", 4.0);
 }
 
+static void TestWithin()
+{
+	const FSettings S;
+	const float Pixels = PixelsAtOneMetre(1920.f, 78.f);
+	Check(IsWithin(S, S.HairWithin, 900.f, Pixels, false) && !IsWithin(S, S.HairWithin, 1200.f, Pixels, true), "locks of hair within ten metres", 0.0);
+	int Changes = 0;
+	bool bWas = true;
+	for (int Image = 0; Image < 600; ++Image)
+	{
+		const bool bNow = IsWithin(S, S.HairWithin, 1010.f + 50.f * std::sin(static_cast<float>(Image) * 0.1f), Pixels, bWas);
+		Changes += bNow != bWas ? 1 : 0;
+		bWas = bNow;
+	}
+	Check(Changes == 0, "not on and off at the edge", Changes);
+	Check(IsWithin(S, S.HairWithin, 2000.f, PixelsAtOneMetre(1920.f, 35.f), false), "a sight brings them back", 0.0);
+	Check(IsWithin(S, 0.f, 9000.f, Pixels, false), "no limit asked for", 0.0);
+}
+
 int main()
 {
 	TestLevels();
+	TestWithin();
 	std::printf(Failures == 0 ? "all good\n" : "%d failed\n", Failures);
 	return Failures == 0 ? 0 : 1;
 }
