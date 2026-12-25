@@ -3633,6 +3633,7 @@ void UGTPCrowdSubsystem::SharePoses(float DeltaTime)
 	}
 	PoseShare.Give(PoseRules, NearPoses, Care);
 	const float Poses = GTPPoseShare::PosesAnImage(NearPoses, DeltaTime);
+	PosesNow = Poses;
 	PosesSum += Poses;
 	MostPoses = FMath::Max(MostPoses, Poses);
 	SlowFrames += DeltaTime > 1.f / 58.f ? 1 : 0;

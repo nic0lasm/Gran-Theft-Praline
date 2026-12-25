@@ -219,6 +219,12 @@ jobs:
           /tmp/pose_share_test
           printf '#include "GTPPoseShare.h"\nint main() { return 0; }\n' > /tmp/hdr_pose_share.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_pose_share.cpp
+      - name: The flight played again and again is the same each time
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/flee_scene_test.cpp -o /tmp/flee_scene_test
+          /tmp/flee_scene_test
+          printf '#include "GTPFleeScene.h"\nint main() { return 0; }\n' > /tmp/hdr_flee_scene.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_flee_scene.cpp
       - name: The camera keeps its distance when the player runs along a front
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/character/camera_shoulder_test.cpp -o /tmp/camera_shoulder_test

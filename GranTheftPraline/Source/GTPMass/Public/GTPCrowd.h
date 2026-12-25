@@ -521,6 +521,8 @@ protected:
 private:
 	/** -PunchTest makes somebody stand in front of the hero (GTPPunchTest.h). */
 	friend class UGTPPunchTestSubsystem;
+	/** -FleeTest puts the same people around him again and again (GTPFleeTest.h). */
+	friend class UGTPFleeTestSubsystem;
 
 	void Spawn(UWorld& InWorld);
 	bool PlaceAroundPlayer(GTPWalk::FWalker& Walker, GTPWalk::FRng& Rng, float Least = 0.f);
@@ -955,6 +957,8 @@ private:
 	GTPPoseShare::FSettings PoseRules;
 	GTPPoseShare::FShare PoseShare;
 	std::vector<GTPPoseShare::FPerson> NearPoses;
+	/** Bodies posed anew in the last image. */
+	float PosesNow = 0.f;
 	double PosesSum = 0.0;
 	int32 PosesFrames = 0;
 	int32 SlowFrames = 0;

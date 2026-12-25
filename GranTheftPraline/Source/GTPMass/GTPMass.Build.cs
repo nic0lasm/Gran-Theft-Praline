@@ -26,7 +26,9 @@ public class GTPMass : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"Json",
-			"AssetRegistry"
+			"AssetRegistry",
+			// GGameThreadTime, for -FleeTest.
+			"RenderCore"
 		});
 		if (Target.bBuildEditor)
 		{
