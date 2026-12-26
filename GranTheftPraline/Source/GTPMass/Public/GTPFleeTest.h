@@ -57,6 +57,10 @@ private:
 	void Tell(const UGTPCrowdSubsystem& Crowd);
 	void Finish(APlayerController* PC, UGTPCrowdSubsystem* Crowd);
 	void Leave();
+	/** What the machine and the game have worked until now; zeros where the system does not say. */
+	static GTPFleeScene::FWork WorkSoFar();
+	/** The same work once a flight, while all stand. */
+	void TimeSameWork();
 
 	GTPFleeScene::FSettings Scene;
 	GTPFleeScene::FRun Run;
@@ -88,6 +92,14 @@ private:
 	/** How far he ran in each flight (cm). */
 	TArray<float> Ran;
 	double LastImage = 0.0;
+	/** How busy the machine is with anything else, or it is the machine that is measured. */
+	GTPFleeScene::FWork WorkAtStart;
+	/** Shares of the flights counted (%), and what the same work took before each (ms). */
+	std::vector<float> Others;
+	std::vector<float> SameWorkMs;
+	std::vector<uint32> SameWorkTable;
+	uint32 SameWorkSaid = 0;
+	bool bSameWorkDone = false;
 	double LeaveStart = 0.0;
 	double CaptureEnd = 0.0;
 

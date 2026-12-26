@@ -418,6 +418,13 @@ Log: "FleeTest: he runs from ... to ...", a line a flight, then "FleeTest: done:
 
 **One shadow a person beyond 9 m, not four (`-CrowdShadowsWithin=<cm>`, 900; 0: as before).** Up to 20 m from the player each garment was drawn again in the shadow maps on top of the body under it. Beyond 9 m from the camera only the body, the face and a skirt are: the shadow is a centimetre or two thinner. To be checked first on a film, because it was not seen: that the bodies of City Sample are whole under their clothes (a shadow with a hole at the chest or the legs says they are not, and this one is then to be put at 0). Not compiled nor seen when written.
 
+**A quiet machine first.** On 26 December the game thread of the flight went from 11.0 to 13.7 ms between two versions, and it was not the
+version: the walking of the whole crowd, the same code on the same people, took 0.24 ms a frame in every log until then, 0.33 for that hour, and
+0.24 again half an hour later with the same build. Something else kept the PC busy. The test now says so itself, "FleeTest: the machine:
+quiet" or "BUSY ELSEWHERE, measure again": what the other programs took of the processor during the flights (over 4 %, one processor of 24, is
+too much), and what a calculation that never changes took before each flight. Two launches are compared only when that one took as long in
+both. For older logs, read "all the walking ... ms a frame".
+
 **The walkways must lead somewhere.** They stopped 60 m from the generated houses, in the middle of most side streets: at the end
 of rue Simon Maupin (the "rue des Archers" of the films) nobody could come round the corner, and all that was left hidden was
 further than the way allowed: 0 people sent in 74 s. `pedestrians.py --join 140` follows such a street to the next one (rue

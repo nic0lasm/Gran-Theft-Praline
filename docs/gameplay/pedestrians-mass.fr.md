@@ -451,6 +451,14 @@ Journal : « FleeTest: he runs from ... to ... », une ligne par fuite, puis « 
 
 **Une ombre par personne au-delà de 9 m, et non quatre (`-CrowdShadowsWithin=<cm>`, 900 ; 0 : comme avant).** Jusqu'à 20 m du joueur, chaque vêtement était redessiné dans les ombres en plus du corps qu'il couvre. Au-delà de 9 m de la caméra, seuls le corps, le visage et une jupe le sont : l'ombre est plus fine d'un centimètre ou deux. À vérifier d'abord sur film, car cela n'a pas été vu : que les corps de City Sample sont entiers sous les vêtements (une ombre trouée au torse ou aux jambes dirait que non, et il faudrait alors mettre ce réglage à 0). Ni compilé ni vu à l'écriture.
 
+**D'abord une machine au calme.** Le 26 décembre, le fil de jeu de la fuite est passé de 11,0 à 13,7 ms entre deux versions, et la version
+n'y était pour rien : la marche de toute la foule, le même code pour les mêmes gens, prenait 0,24 ms par image dans tous les journaux
+jusque-là, 0,33 pendant cette heure, et de nouveau 0,24 une demi-heure plus tard avec la même version. Autre chose occupait le PC. L'essai le
+dit maintenant lui-même, « FleeTest: the machine: quiet » ou « BUSY ELSEWHERE, measure again » : ce que les autres programmes ont pris du
+processeur pendant les fuites (au-delà de 4 %, un processeur sur 24, c'est trop), et ce qu'un calcul toujours identique a pris avant chaque
+fuite. Deux lancements ne se comparent que si ce calcul a duré autant dans les deux. Pour les journaux plus anciens, lire « all the walking
+... ms a frame ».
+
 **Les trottoirs doivent mener quelque part.** Ils s'arrêtaient à 60 m des maisons générées, au milieu de la plupart des rues de
 côté : au bout de la rue Simon Maupin (la « rue des Archers » des films), personne ne pouvait tourner le coin, et tout ce qui
 restait caché était plus loin que le chemin permis : 0 personne envoyée en 74 s. `pedestrians.py --join 140` suit une telle rue

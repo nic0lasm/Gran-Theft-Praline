@@ -22,6 +22,11 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "RenderCore.h"
 #include "RHI.h"
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
+
+#include <algorithm>
 
 DEFINE_LOG_CATEGORY_STATIC(LogGTPFleeTest, Log, All);
 
@@ -268,8 +273,36 @@ int32 UGTPFleeTestSubsystem::CountRunners(UGTPCrowdSubsystem& Crowd, const FVect
 	return Count;
 }
 
+GTPFleeScene::FWork UGTPFleeTestSubsystem::WorkSoFar()
+{
+	GTPFleeScene::FWork Out;
+#if PLATFORM_WINDOWS
+	const auto Seconds = [](const ::FILETIME& Of)
+	{
+		return static_cast<double>((static_cast<uint64>(Of.dwHighDateTime) << 32) | static_cast<uint64>(Of.dwLowDateTime)) * 1.0e-7;
+	};
+	::FILETIME Idle = {}, Kernel = {}, User = {}, Born = {}, Ended = {}, GameKernel = {}, GameUser = {};
+	if (::GetSystemTimes(&Idle, &Kernel, &User) && ::GetProcessTimes(::GetCurrentProcess(), &Born, &Ended, &GameKernel, &GameUser))
+	{
+		// The kernel's time has the idle time in it.
+		Out.Whole = Seconds(Kernel) + Seconds(User);
+		Out.Idle = Seconds(Idle);
+		Out.Game = Seconds(GameKernel) + Seconds(GameUser);
+	}
+#endif
+	return Out;
+}
+
+void UGTPFleeTestSubsystem::TimeSameWork()
+{
+	const double From = FPlatformTime::Seconds();
+	SameWorkSaid += GTPFleeScene::SameWork(SameWorkTable);
+	SameWorkMs.push_back(static_cast<float>((FPlatformTime::Seconds() - From) * 1000.0));
+}
+
 void UGTPFleeTestSubsystem::EndFlight()
 {
+	const float Elsewhere = GTPFleeScene::OthersShare(WorkAtStart, WorkSoFar());
 	if (Flights == 0)
 	{
 		// The first one, for nothing: bodies, sounds and shaders are there from now on.
@@ -277,6 +310,7 @@ void UGTPFleeTestSubsystem::EndFlight()
 		Images.clear();
 		Ran.Reset();
 		FlightStarts.Reset();
+		SameWorkMs.clear();
 		CardVertices = CardDraws = CardShadowTriangles = CardShadowDraws = CardGrooms = 0.0;
 		for (double& Level : CardLevels)
 		{
@@ -286,9 +320,11 @@ void UGTPFleeTestSubsystem::EndFlight()
 	}
 	else
 	{
+		Others.push_back(Elsewhere);
 		const GTPFleeScene::FCount C = GTPFleeScene::Count(Images, static_cast<std::size_t>(FlightStarts.Last()));
-		GTP_TRACE(LogGTPFleeTest, TEXT("FleeTest: flight %d of %d: %d images in %.1f s; %.1f bodies posed an image (most %.1f); median %.2f ms, 99th centile %.2f ms, %.1f %% of the images under 58 a second; graphics card median %.2f ms; %.1f people ran within 30 m of him, he ran %.1f m"),
-			Flights, Wanted, C.Images, C.Seconds, C.Poses, C.MostPoses, C.Median, C.Worst99, C.SlowShare, C.CardMedian, C.Runners, Ran.Last() / 100.f);
+		GTP_TRACE(LogGTPFleeTest, TEXT("FleeTest: flight %d of %d: %d images in %.1f s; %.1f bodies posed an image (most %.1f); median %.2f ms, 99th centile %.2f ms, %.1f %% of the images under 58 a second; graphics card median %.2f ms; %.1f people ran within 30 m of him, he ran %.1f m; other programs took %.1f %% of the processor, the same work %.2f ms"),
+			Flights, Wanted, C.Images, C.Seconds, C.Poses, C.MostPoses, C.Median, C.Worst99, C.SlowShare, C.CardMedian, C.Runners, Ran.Last() / 100.f,
+			Elsewhere, SameWorkMs.empty() ? 0.f : SameWorkMs.back());
 	}
 	++Flights;
 }
@@ -296,11 +332,11 @@ void UGTPFleeTestSubsystem::EndFlight()
 void UGTPFleeTestSubsystem::Tell(const UGTPCrowdSubsystem& Crowd)
 {
 	const GTPFleeScene::FCount C = GTPFleeScene::Count(Images);
-	float Least = Ran.Num() > 0 ? Ran[0] : 0.f, Most = Least;
+	float Least = Ran.Num() > 0 ? Ran[0] : 0.f, Furthest = Least;
 	for (const float Way : Ran)
 	{
 		Least = FMath::Min(Least, Way);
-		Most = FMath::Max(Most, Way);
+		Furthest = FMath::Max(Furthest, Way);
 	}
 	FString Why;
 	if (C.Runners < GTPFleeTestLocal::FewestRunners)
@@ -311,14 +347,20 @@ void UGTPFleeTestSubsystem::Tell(const UGTPCrowdSubsystem& Crowd)
 	{
 		Why = TEXT("something held him");
 	}
-	else if (Most - Least > GTPFleeTestLocal::SameWay)
+	else if (Furthest - Least > GTPFleeTestLocal::SameWay)
 	{
 		Why = TEXT("he did not run as far each time");
 	}
 	GTP_TRACE(LogGTPFleeTest, TEXT("FleeTest: %s: %s: %d flights, %d images in %.1f s; %.1f bodies posed an image (most %.1f); median %.2f ms, 99th centile %.2f ms, %.1f %% of the images under 58 a second (%d); game thread median %.2f ms, 99th centile %.2f ms; graphics card median %.2f ms, 99th centile %.2f ms; %.1f people of %d ran within 30 m of him, he ran %.1f to %.1f m"),
 		Why.IsEmpty() ? TEXT("done") : *FString::Printf(TEXT("VOID (%s)"), *Why),
 		Crowd.PoseRules.Whole > 0 ? *FString::Printf(TEXT("-CrowdPoses=%d"), Crowd.PoseRules.Whole) : TEXT("-CrowdPoses=0"),
-		Ran.Num(), C.Images, C.Seconds, C.Poses, C.MostPoses, C.Median, C.Worst99, C.SlowShare, C.Slow, C.GameMedian, C.Game99, C.CardMedian, C.Card99, C.Runners, Actors, Least / 100.f, Most / 100.f);
+		Ran.Num(), C.Images, C.Seconds, C.Poses, C.MostPoses, C.Median, C.Worst99, C.SlowShare, C.Slow, C.GameMedian, C.Game99, C.CardMedian, C.Card99, C.Runners, Actors, Least / 100.f, Furthest / 100.f);
+	std::sort(Others.begin(), Others.end());
+	std::sort(SameWorkMs.begin(), SameWorkMs.end());
+	const float Most = Others.empty() ? 0.f : Others.back();
+	GTP_TRACE(LogGTPFleeTest, TEXT("FleeTest: the machine: %s: other programs took %.1f %% of the processor (most in a flight %.1f), the same work took %.2f ms (most %.2f): compare it between two launches before their images (%u)"),
+		Most > GTPFleeScene::OthersMatter ? TEXT("BUSY ELSEWHERE, measure again") : TEXT("quiet"),
+		GTPFleeScene::Centile(Others, 0.5), Most, GTPFleeScene::Centile(SameWorkMs, 0.5), SameWorkMs.empty() ? 0.f : SameWorkMs.back(), SameWorkSaid);
 	const double Of = FMath::Max(1, CardReadings);
 	GTP_TRACE(LogGTPFleeTest, TEXT("FleeTest: the people on the card: %.0f thousand vertices posed, %.0f draws; in the shadows %.0f thousand triangles, %.0f draws; %.1f grooms; bodies at level 0 %.1f, 1 %.1f, 2 %.1f, coarser %.1f"),
 		CardVertices / Of / 1000.0, CardDraws / Of, CardShadowTriangles / Of / 1000.0, CardShadowDraws / Of, CardGrooms / Of,
@@ -461,8 +503,15 @@ void UGTPFleeTestSubsystem::Tick(float DeltaTime)
 	if (Stage == EStage::Stands)
 	{
 		Hold(*Crowd);
+		if (!bSameWorkDone && Since >= 0.5 * GTPFleeTestLocal::StandsFor)
+		{
+			bSameWorkDone = true;
+			TimeSameWork();
+		}
 		if (Since >= GTPFleeTestLocal::StandsFor)
 		{
+			bSameWorkDone = false;
+			WorkAtStart = WorkSoFar();
 			Frighten(*Crowd);
 			FlightStarts.Add(static_cast<int32>(Images.size()));
 			Ran.Add(0.f);
