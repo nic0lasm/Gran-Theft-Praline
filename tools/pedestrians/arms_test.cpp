@@ -23,7 +23,7 @@ int main()
 	const FVec Head{3.f, 0.f, 160.f}, Hips{0.f, 0.f, 95.f};
 	float Bend = 0.f, LengthOff = 0.f, Missed = 0.f, Jump = 0.f, InBody = 0.f, Backwards = 0.f;
 	int Same = 0;
-	for (const EGesture Gesture : {EGesture::ReadPhone, EGesture::Call, EGesture::Pocket, EGesture::Pockets, EGesture::Talk, EGesture::Film, EGesture::Protest, EGesture::Easy, EGesture::Fists, EGesture::None})
+	for (const EGesture Gesture : {EGesture::ReadPhone, EGesture::Call, EGesture::Pocket, EGesture::Pockets, EGesture::Talk, EGesture::Film, EGesture::Protest, EGesture::Easy, EGesture::Fists, EGesture::HandsUp, EGesture::None})
 	{
 		for (const bool bSpeaks : {false, true})
 		{
@@ -57,7 +57,7 @@ int main()
 						const bool bChest = Bent.Wrist.A < 11.f && std::fabs(Bent.Wrist.R) < 15.f && Bent.Wrist.U > 100.f && Bent.Wrist.U < 145.f;
 						InBody += bChest ? 1.f : 0.f;
 						// An elbow bent the wrong way is before the line from the shoulder to the wrist, above it.
-						Backwards += Gesture != EGesture::Call && Bent.Elbow.U > Shoulder.U ? 1.f : 0.f;
+						Backwards += Gesture != EGesture::Call && Gesture != EGesture::HandsUp && Bent.Elbow.U > Shoulder.U ? 1.f : 0.f;
 						Was[Side] = Bent.Wrist;
 					}
 				}
@@ -70,6 +70,38 @@ int main()
 	Check(Bend < 65.f, "no wrist bent further than one goes (degrees)", Bend);
 	Check(InBody == 0.f, "no wrist in the chest (frames)", InBody);
 	Check(Backwards == 0.f, "no elbow over its shoulder (frames)", Backwards);
+
+	// Held at gunpoint: both hands higher than the head for whoever looks (-GTARun reads it), the upper arms never up along
+	// the neck, nor so low that he looks as if he shrugged, and the forearms upright.
+	{
+		float Lowest = 1.e9f, Highest = 0.f, Lean = 0.f, Before = 1.e9f, Apart = 1.e9f, Shake = 0.f;
+		for (float Own = 0.f; Own < 1.f; Own += 0.07f)
+		{
+			FVec Last;
+			for (int Frame = 0; Frame < 600; ++Frame)
+			{
+				const FPose Pose = PoseOf(EGesture::HandsUp, static_cast<float>(Frame) / 60.f, Own);
+				for (int Side = 0; Side < 2; ++Side)
+				{
+					const FVec Shoulder{0.f, Side == 0 ? -17.f : 17.f, 142.f};
+					const FBent Bent = Reach(Shoulder, Shoulder + Pose.Arms[Side].Wrist, Upper, Fore, Pose.Arms[Side].Elbow);
+					const float Over = std::asin(Unit(Bent.Elbow - Shoulder).U) * 57.3f;
+					Lowest = std::min(Lowest, Over);
+					Highest = std::max(Highest, Over);
+					Lean = std::max(Lean, std::acos(Unit(Bent.Wrist - Bent.Elbow).U) * 57.3f);
+					Before = std::min(Before, Bent.Wrist.U - Head.U);
+					Apart = std::min(Apart, std::fabs(Bent.Wrist.R));
+					Shake = Side == 1 && Frame > 0 ? std::max(Shake, Length(Bent.Wrist - Last) * 60.f) : Shake;
+					Last = Side == 1 ? Bent.Wrist : Last;
+				}
+			}
+		}
+		Check(Lowest > -15.f && Highest < 25.f, "hands up: the elbows stay about as high as the shoulders (degrees over them)", Highest);
+		Check(Lean < 25.f, "...the forearms upright (degrees off)", Lean);
+		Check(Before > 5.f, "...the wrists higher than the bone of the head (cm)", Before);
+		Check(Apart > 25.f, "...and clear of the ears (cm from the middle)", Apart);
+		Check(Shake > 1.f && Shake < 12.f, "...they tremble, they do not wave (cm/s)", Shake);
+	}
 
 	// A fist that goes out: further than the other, near the middle, level with the shoulders, and it does not jump.
 	{
