@@ -63,9 +63,13 @@ class Night(unittest.TestCase):
 
     def test_the_middle_of_the_streets_can_be_seen(self):
         rows = [r for r in n.lit([], n.ring()) if r["kind"] == "glow"]
-        self.assertLessEqual(len(n.hung()), 30)
+        self.assertLessEqual(len(n.hung()), 40)
         for x, y in ((8725, 52000), (10650, 47000), (11805, 44000), (14885, 36000), (4130, 52000), (4455, 42000), (7065, 47895)):
             self.assertTrue(3.0 < n.lux(rows, x, y, n.STREET_CM) < 10.0, (x, y, n.lux(rows, x, y, n.STREET_CM)))
+        for name in ("zola-north", "gasparin-north", "archers-west"):
+            for (xa, ya), (xb, yb) in zip(n.STREETS[name], n.STREETS[name][1:]):
+                for k in (0.3, 0.7):
+                    self.assertTrue(2.0 < n.lux(rows, xa + (xb - xa) * k, ya + (yb - ya) * k, -40.0) < 10.0, name)
         for x, y in n.hung():
             self.assertFalse(n.inside(n.ring(), x, y))
 

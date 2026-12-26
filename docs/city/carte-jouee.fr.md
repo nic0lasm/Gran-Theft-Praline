@@ -120,12 +120,13 @@ rien : liaisons, bouts de moins de 15 m, morceaux isolés de moins de 100 m. Ell
 Hors de l'éditeur aussi, après l'étape 5 : `python tools/city/square_night.py <projet>/Content/Environment/Data/NightLights.csv`
 éclaire la place la nuit (lampadaires comptés pour leurs cinq lanternes, projecteurs autour de Louis XIV, lueur au centre) et
 le milieu des rues de la République et Édouard-Herriot, jusque-là noir entre deux rangées de vitrines : 25 lueurs sans mât, à
-9 m, tous les 20 m, là où pendent les vraies lanternes. Les projecteurs sont 1,5 m au-dessus du haut du socle (6,95 m) et tournés
+9 m, tous les 20 m, là où pendent les vraies lanternes, et 12 autres dans les rues qui partent de la rue des Archers vers le nord
+et vers l'ouest, où rien n'était allumé : aux carrefours, le héros vu de dos était une ombre noire. Les projecteurs sont 1,5 m au-dessus du haut du socle (6,95 m) et tournés
 vers le cavalier : il garde sa lumière, la pierre blanche en reçoit douze fois moins (1,6 lux en moyenne au lieu de 20).
 Rue Gasparin, rue Émile-Zola et rue des Archers, elles aussi noires, il ajoute les 15 lanternes accrochées aux façades, chacune à la place et à
 la hauteur relevées sur les photos de rue (OpenStreetMap n'en a aucune), les 5 petites de l'hôtel Globe et Cecil, et 67 vitrines allumées devant les façades
 photographiées : 0,3 lumière par mètre de rue au plus, contre 0,35 rue des Archers entre la rue Édouard-Herriot et la rue de la République. Le jeu n'allume toujours que les plus proches.
-Attendu : 103 lampes, 60 lueurs, 4 projecteurs, 67 vitrines, environ 3,5 lux au milieu de la place, 5 au milieu de la rue de la
+Attendu : 103 lampes, 72 lueurs, 4 projecteurs, 67 vitrines, environ 3,5 lux au milieu de la place, 5 au milieu de la rue de la
 République, 4 rue Gasparin et 3 rue Émile-Zola. Aucune ombre portée de plus. À relancer si l'étape 5 est refaite ; `--undo` rend le fichier.
 
 ## Le contrôle des murs

@@ -11,6 +11,7 @@ each lit as one lantern when the post carries five. Run after unreal/place_squar
            None casts a shadow: the budget of shadowed lights stays with the lamps;
   streets  the same, 9 m up along the middle of rue de la République, of rue Édouard-Herriot and of the street
            between them, where the real lanterns hang: the shop windows light the pavements, and the middle was black;
+           and along the streets that leave rue des Archers north and west, where nothing was lit at all;
   walls    rue Gasparin, rue Émile-Zola and the west of rue des Archers, all black: the lanterns on the fronts, each where the street pictures show
            it, the five small ones of a hotel, and the shop windows whose lights are on there, in front of the photographed fronts.
 The rows added or changed carry a last column, "by", that --undo reads; the game ignores it.
@@ -39,6 +40,11 @@ STREETS = {                                 # the middle of the street, from the
     "herriot": [(3300.0, 54850.0), (4040.0, 53000.0), (4130.0, 52000.0), (4320.0, 51200.0), (4160.0, 47300.0),
                 (4430.0, 46500.0), (4500.0, 43000.0), (4455.0, 39500.0), (4580.0, 31200.0)],
     "between": [(5100.0, 47480.0), (7065.0, 47895.0), (9200.0, 48340.0)],
+    # past rue des Archers no front is photographed and nothing was lit: whoever stood at a crossing was a black shape
+    "zola-north": [(-4430.0, 38900.0), (-3200.0, 31500.0)],
+    "gasparin-north": [(-10.0, 39100.0), (620.0, 31600.0)],
+    "archers-west": [(-4450.0, 38400.0), (-6000.0, 38200.0), (-9000.0, 37650.0), (-10400.0, 37400.0)],
+    "archers-gasparin": [(-300.0, 39250.0), (1700.0, 39550.0)],
 }
 # The lanterns on brackets of rue Gasparin, rue Émile-Zola and rue des Archers: x, y and height in cm. OpenStreetMap has none of them.
 # Each was read on two to eight street pictures whose place is known, and the lines of sight cross within 25 cm. The
