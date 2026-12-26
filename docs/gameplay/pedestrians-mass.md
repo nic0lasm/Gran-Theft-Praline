@@ -469,6 +469,18 @@ made of, how long it takes to wake one, and how far an upper lid goes when it sh
 `CrowdSameSize`, `CrowdBuilds` and `CrowdOwnWalks` can also be set in `DefaultGame.ini`, section `[GTPCrowdSwitches]`; the
 command line wins.
 
+**The same hair at the end of the street and under one's nose (`GTPCrowdHair.h`, `-CrowdSameHair=0`: as before).** Past
+twenty-five metres everybody had the same short paint on the skull, and near by the hair of whichever body was free: a
+bun came to somebody, a ponytail to somebody else. A person now has a style of his own, drawn from his number, and City
+Sample's own far hair over his far mesh up to 90 m (`CrowdFarHairMetres`): one instanced mesh for each style and each of
+three shades, moved by the five numbers of the far body. He is given a free body with his style, else with the same
+outline (short, long, tied, bun, bare), else of the nearest one; a wrong outline counts more than another build. When it
+is not his own he keeps the new one from then on. In the model, two dozen people within 25 m: his own style 92 times in a
+hundred (21 before), the same outline 96; with every body taken 69 and 84; the build stays right 79 times in a hundred.
+Files first: `tools/pedestrians/far_hair_files.txt` (0.5 MB). Not covered: from afar the bald still have painted hair, it is
+in the far material. Log: `crowd: same hair of the start` (meshes missing) and `crowd: same hair` every 10 s. Not compiled
+nor seen when written.
+
 **The walkways must lead somewhere.** They stopped 60 m from the generated houses, in the middle of most side streets: at the end
 of rue Simon Maupin (the "rue des Archers" of the films) nobody could come round the corner, and all that was left hidden was
 further than the way allowed: 0 people sent in 74 s. `pedestrians.py --join 140` follows such a street to the next one (rue
@@ -648,8 +660,9 @@ far material could be told. Neither compiled nor seen in the game when written.
 
 **Winter clothes** (`GTPWinterClothes.h`, `-CrowdWinter=0`: the four wardrobes). Even with four wardrobes a colour is never stronger than 0.4 in
 the far material, and the trousers always have the opposite hue of the top. A copy of that material reads two colours of the instance
-instead, a coat and trousers, after the five numbers that say what he does. They come from a list for December: about six coats in ten
-are dark (black, charcoal, navy), a third neutral (grey, camel, khaki, brown, off-white), one in twenty is red, blue or mustard; the
+instead, a coat and trousers, after the five numbers that say what he does. They come from a list for December: more than half of the
+coats are dark (black, charcoal, navy), four in ten neutral (grey, camel, khaki, brown, off-white; more light grey, camel and beige since
+the film of 2026-12-26, where the whole looked dark), one in twenty is red, blue or mustard; the
 trousers are jeans, black or grey, seldom beige. The same person always wears the same, near and far; the skin and the hair are drawn as
 before, and no longer hang on the clothes, so nobody has to be passed over. Two far meshes are enough again instead of eight. The near
 jeans stay as City Sample made them. The copy is Epic content, out of Git: `tools/pedestrians/make_far_clothes.py`, an editor script, makes

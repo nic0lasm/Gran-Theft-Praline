@@ -509,6 +509,19 @@ avec ce dont le premier est fait, le temps pour en réveiller un, et de combien 
 `-CrowdFacesMost=N` ; `-CrowdFaces=0` : aucun. Ces deux-là, `CrowdHeads`, `CrowdSameSize`, `CrowdBuilds` et `CrowdOwnWalks` se
 règlent aussi dans `DefaultGame.ini`, section `[GTPCrowdSwitches]` ; la ligne de lancement garde la priorité.
 
+**La même coiffure au bout de la rue et sous le nez (`GTPCrowdHair.h`, `-CrowdSameHair=0` : comme avant).** Passé
+vingt-cinq mètres, tout le monde avait la même peinture courte sur le crâne, et de près les cheveux du corps libre : un
+chignon venait à l'un, une queue de cheval à l'autre. Chacun a maintenant sa coiffure, tirée de son numéro, et les
+cheveux lointains de City Sample sur son maillage lointain jusqu'à 90 m (`CrowdFarHairMetres`) : un maillage instancié par
+coiffure et par teinte, trois teintes, animé par les cinq nombres du corps lointain. On lui donne un corps libre qui a sa
+coiffure, sinon la même silhouette (court, long, attaché, chignon, nu), sinon la plus proche ; une mauvaise silhouette
+compte plus qu'une autre corpulence. Si ce n'est pas la sienne, il garde ensuite la nouvelle. Dans le modèle, avec deux
+douzaines de personnes à moins de 25 m : sa propre coiffure 92 fois sur cent (21 avant), la même silhouette 96 ; tous les
+corps pris, 69 et 84 ; la corpulence reste juste 79 fois sur cent. Les fichiers d'abord :
+`tools/pedestrians/far_hair_files.txt` (0,5 Mo). Non couvert : de loin les chauves ont encore des cheveux peints, ils sont
+dans le matériau lointain. Journal : `crowd: same hair of the start` (maillages manquants) et `crowd: same hair` toutes
+les 10 s. Ni compilé ni vu au moment d'écrire.
+
 **Les trottoirs doivent mener quelque part.** Ils s'arrêtaient à 60 m des maisons générées, au milieu de la plupart des rues de
 côté : au bout de la rue Simon Maupin (la « rue des Archers » des films), personne ne pouvait tourner le coin, et tout ce qui
 restait caché était plus loin que le chemin permis : 0 personne envoyée en 74 s. `pedestrians.py --join 140` suit une telle rue
@@ -704,8 +717,8 @@ paires au lieu de 20), avec autant de chaque peau. Huit corps lointains au lieu 
 **Habits d'hiver** (`GTPWinterClothes.h`, `-CrowdWinter=0` : les quatre garde-robes). Même avec quatre garde-robes, une couleur ne dépasse
 jamais 0,4 dans la matière lointaine, et le pantalon a toujours la teinte opposée du haut. Une copie de cette matière lit à la place deux
 couleurs de l'instance, un manteau et un pantalon, après les cinq nombres qui disent ce que la personne fait. Elles viennent d'une liste
-pour décembre : environ six manteaux sur dix sont sombres (noir, anthracite, marine), un tiers neutres (gris, camel, kaki, brun, blanc
-cassé), un sur vingt est rouge, bleu ou moutarde ; les pantalons sont des jeans, noirs ou gris, rarement beiges. La même personne porte
+pour décembre : plus de la moitié des manteaux sont sombres (noir, anthracite, marine), quatre sur dix neutres (gris, camel, kaki, brun,
+blanc cassé ; plus de gris clair, de camel et de beige depuis le film du 26/12/2026, où l'ensemble tirait vers le sombre), un sur vingt est rouge, bleu ou moutarde ; les pantalons sont des jeans, noirs ou gris, rarement beiges. La même personne porte
 toujours la même chose, de près comme de loin ; la peau et les cheveux sont tirés comme avant et ne dépendent plus des habits : plus
 personne n'est écarté. Deux corps lointains suffisent de nouveau, au lieu de huit. Les jeans proches restent ceux de City Sample. La copie
 est un contenu d'Epic, hors de Git : `tools/pedestrians/make_far_clothes.py`, un script d'éditeur, la fabrique dans

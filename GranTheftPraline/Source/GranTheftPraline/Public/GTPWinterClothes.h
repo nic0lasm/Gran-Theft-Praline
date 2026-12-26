@@ -44,16 +44,16 @@ struct FCloth
 
 constexpr int NumTops = 15;
 constexpr FCloth Tops[NumTops] = {
-	{{0.012f, 0.012f, 0.013f}, EKind::Dark, 260, 270},          // black
-	{{0.034f, 0.035f, 0.038f}, EKind::Dark, 145, 95},           // charcoal
-	{{0.010f, 0.017f, 0.044f}, EKind::Dark, 185, 120},          // navy
+	{{0.012f, 0.012f, 0.013f}, EKind::Dark, 240, 265},          // black
+	{{0.034f, 0.035f, 0.038f}, EKind::Dark, 125, 90},           // charcoal
+	{{0.010f, 0.017f, 0.044f}, EKind::Dark, 170, 105},          // navy
 	{{0.125f, 0.127f, 0.133f}, EKind::Neutral, 85, 80},         // grey
-	{{0.300f, 0.295f, 0.285f}, EKind::Neutral, 20, 40},         // light grey
-	{{0.290f, 0.165f, 0.075f}, EKind::Neutral, 40, 100, true},  // camel
-	{{0.400f, 0.315f, 0.215f}, EKind::Neutral, 25, 65, true},   // beige
+	{{0.300f, 0.295f, 0.285f}, EKind::Neutral, 40, 50},         // light grey
+	{{0.290f, 0.165f, 0.075f}, EKind::Neutral, 55, 105, true},  // camel
+	{{0.400f, 0.315f, 0.215f}, EKind::Neutral, 40, 72, true},   // beige
 	{{0.085f, 0.080f, 0.040f}, EKind::Neutral, 80, 45, true},   // khaki
 	{{0.065f, 0.034f, 0.018f}, EKind::Neutral, 60, 45, true},   // brown
-	{{0.540f, 0.500f, 0.420f}, EKind::Neutral, 15, 40},         // off-white
+	{{0.540f, 0.500f, 0.420f}, EKind::Neutral, 20, 43},         // off-white
 	{{0.070f, 0.009f, 0.014f}, EKind::Dark, 20, 35},            // burgundy
 	{{0.012f, 0.044f, 0.025f}, EKind::Dark, 15, 15},            // bottle green
 	{{0.270f, 0.016f, 0.016f}, EKind::Vivid, 15, 28},           // red

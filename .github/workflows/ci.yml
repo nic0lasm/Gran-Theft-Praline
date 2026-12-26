@@ -251,6 +251,12 @@ jobs:
           /tmp/bone_hang_test
           printf '#include "GTPBoneHang.h"\nint main() { return 0; }\n' > /tmp/hdr_bone_hang.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_bone_hang.cpp
+      - name: Passers-by have the same hair from afar and near
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/crowd_hair_test.cpp -o /tmp/crowd_hair_test
+          /tmp/crowd_hair_test
+          printf '#include "GTPCrowdHair.h"\nint main() { return 0; }\n' > /tmp/hdr_crowd_hair.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_crowd_hair.cpp
       - name: A passer-by further off is lighter, by less than a pixel
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/person_cost_test.cpp -o /tmp/person_cost_test

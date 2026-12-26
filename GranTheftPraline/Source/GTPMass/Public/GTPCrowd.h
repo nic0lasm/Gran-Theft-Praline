@@ -5,6 +5,7 @@
 #include "MassProcessor.h"
 #include "MassEntityQuery.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "GTPCrowdHair.h"
 #include "GTPFarPeople.h"
 #include "GTPBodySpace.h"
 #include "GTPErrand.h"
@@ -96,6 +97,11 @@ struct GTPMASS_API FGTPCrowdLookFragment : public FMassFragment
 	GTPFarPeople::FPlayback FarPlayback;
 	/** Drawn as a full character this frame (the instance is hidden). */
 	bool bNear = false;
+	/** His hair (GTPCrowdHair.h): which of the crowd's styles for his sex, its shade, and its instance over his far mesh. */
+	uint8 Hair = GTPCrowdHair::None;
+	uint8 HairShade = 0;
+	bool bHairShown = false;
+	int32 HairInstance = INDEX_NONE;
 };
 
 /** Tag of every crowd entity. */
@@ -171,6 +177,15 @@ public:
 		return FarInstances.IsValidIndex(Index) ? FarInstances[Index].Get() : nullptr;
 	}
 
+	/** The far hair he wears, one mesh for each style and shade; null: painted on the skull only. */
+	UInstancedStaticMeshComponent* GetFarHair(const FGTPCrowdLookFragment& Look) const
+	{
+		const int32 Index = Look.HairInstance == INDEX_NONE ? INDEX_NONE : FarHairIndex(Look.FarBody, Look.Hair, Look.HairShade);
+		return FarHairInstances.IsValidIndex(Index) ? FarHairInstances[Index].Get() : nullptr;
+	}
+	/** Further than this from the player nobody sees what hair somebody has. */
+	float GetFarHairWithin() const { return FarHairWithin; }
+
 	/** Distant people are dressed and walk (false: one still stand-in for everybody). */
 	bool HasFarPeople() const { return bFarPeople; }
 	GTPFarPeople::FClip GetFarIdle() const { return {static_cast<float>(FarIdleFirstFrame), static_cast<float>(FarIdleFrames)}; }
@@ -181,7 +196,7 @@ public:
 	float GetFarWalkSpeed() const { return FarWalkSpeed; }
 
 	/** From the representation processor, once a frame: distant people drawn walking and standing, and those whose loop was changed. */
-	void ReportFar(int32 Walking, int32 Standing, int32 Changed);
+	void ReportFar(int32 Walking, int32 Standing, int32 Changed, int32 HairShown);
 
 	/**
 	 * Puts somebody on a walkway between the spawn distances from the player, on the ground; false when there is no
@@ -585,6 +600,39 @@ private:
 	/** Which heads of the pack the crowd can wear, men then women: those in the project, with hair made for them. */
 	void FindHeads();
 	void GiveHair(AGTPPedestrian* Actor, bool bFemale);
+	/** The same hair from afar and near (GTPCrowdHair.h, -CrowdSameHair=0: a paint on the skull from afar, any hair near). */
+	bool bSameHair = true;
+	float FarHairWithin = 9000.f;
+	/** A style somebody can be given: its place in HairStyles (INDEX_NONE: bald) and how often. */
+	struct FHairChoice
+	{
+		int32 Style = INDEX_NONE;
+		float Weight = 1.f;
+		GTPCrowdHair::EShape Shape = GTPCrowdHair::EShape::Bare;
+	};
+	TArray<FHairChoice> HairChoices[2];
+	static constexpr int32 MostHairChoices = 16;
+	static int32 FarHairIndex(int32 Sex, int32 Hair, int32 Shade)
+	{
+		return Hair >= 0 && Hair < MostHairChoices ? (Sex * MostHairChoices + Hair) * GTPCrowdHair::NumShades + Shade : INDEX_NONE;
+	}
+	/** The styles of each sex and the far meshes City Sample has of them; false: none, all is as before. */
+	bool FindSameHair();
+	/** Drawn is between 0 and 1: which of the styles of that sex, GTPCrowdHair::None without any. */
+	int32 DrawHair(int32 Sex, float Drawn) const;
+	/** From now on he wears this hair from afar. */
+	void WearFarHair(FGTPCrowdLookFragment& Look, int32 Hair);
+	int32 HairMisfit(int32 Sex, int32 Wants, int32 Has) const;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> FarHairInstances;
+	/** Of each of these meshes, the instances nobody wears any more. */
+	TArray<TArray<int32>> FarHairFree;
+	/** Of each near body, its hair; and the one for the next body dressed (None: drawn). */
+	TArray<int32> NearHair;
+	int32 NextHair = GTPCrowdHair::None;
+	int32 HairAsAfar = 0;
+	int32 HairSameShape = 0;
+	int32 HairOther = 0;
 	/** Skin, hair and clothes in the colours his far mesh has (GTPPersonColours.h, -CrowdColours=0: those of the body). */
 	void GiveColours(AGTPPedestrian* Actor, float Look, bool bWoman, int32 Wardrobe, const GTPWinterClothes::FOutfit& Outfit);
 	bool bColours = true;
@@ -861,6 +909,7 @@ private:
 	int32 FarWalkingNow = 0;
 	int32 FarStandingNow = 0;
 	int32 FarChanges = 0;
+	int32 FarHairNow = 0;
 
 	FMassArchetypeHandle Archetype;
 	TArray<FMassEntityHandle> Entities;
