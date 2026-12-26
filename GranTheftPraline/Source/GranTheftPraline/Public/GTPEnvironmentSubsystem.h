@@ -5,6 +5,7 @@
 #include "GTPSolarPosition.h"
 #include "GTPCarSignalLogic.h"
 #include "GTPPictureLens.h"
+#include "GTPRainDrops.h"
 #include "GTPEnvironmentSubsystem.generated.h"
 
 class AActor;
@@ -16,6 +17,7 @@ class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UMaterialParameterCollection;
 class UPostProcessComponent;
+class UPrimitiveComponent;
 class USkyLightComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
@@ -308,6 +310,9 @@ private:
 	void ApplyParameters();
 	void UpdateNightLights();
 	void UpdateRain();
+	/** The rain as falling lines (GTPRainDrops.h); false: its material is missing, or -RainLines=0. */
+	bool MakeRainDrops(USceneComponent& Root);
+	void MoveRainDrops(const FVector& Eye, float Rain);
 
 	const FGTPWeatherPreset* FindPreset(FName Name) const;
 	FGTPWeatherPreset BlendedWeather() const;
@@ -445,6 +450,52 @@ private:
 
 	UPROPERTY(Config)
 	FVector RainScale = FVector(24.0, 24.0, 16.0);
+
+	/**
+	 * Rain as falling lines, drawn in place of that layer: material (the second one is drawn after the upscaler, -RainLate=1),
+	 * lines in a storm (-RainDrops=N), box that follows the camera (cm), speed of the fall (cm/s).
+	 */
+	UPROPERTY(Config)
+	TSoftObjectPtr<UMaterialInterface> RainDropMaterial;
+
+	UPROPERTY(Config)
+	TSoftObjectPtr<UMaterialInterface> RainDropLateMaterial;
+
+	UPROPERTY(Config)
+	int32 RainDropCount = 22000;
+
+	UPROPERTY(Config)
+	FVector RainBoxCm = FVector(2400.0, 2400.0, 1600.0);
+
+	UPROPERTY(Config)
+	FVector RainFallCmS = FVector(-70.0, 40.0, -850.0);
+
+	/** Length of a line: what the drop falls in that time (s), up to a limit (cm). */
+	UPROPERTY(Config)
+	float RainShutterSeconds = 0.03f;
+
+	UPROPERTY(Config)
+	float RainLongestCm = 55.f;
+
+	/** Width of a drop (cm), opacity in the middle of a near one (-RainStrength=X), no drop closer than that (cm; in the car). */
+	UPROPERTY(Config)
+	float RainThickCm = 0.3f;
+
+	UPROPERTY(Config)
+	float RainStrength = 0.6f;
+
+	UPROPERTY(Config)
+	float RainNearestCm = 100.f;
+
+	UPROPERTY(Config)
+	float RainNearestInCarCm = 180.f;
+
+	/** Light of the sky in a drop, in shares of the middle grey, by day and by night (the lamps come on top). */
+	UPROPERTY(Config)
+	float RainSkyDay = 0.5f;
+
+	UPROPERTY(Config)
+	float RainSkyNight = 0.05f;
 
 	/** 2D cloud dome (fallback of the volumetric clouds): mesh, unlit material, scale, brightness. */
 	UPROPERTY(Config)
@@ -606,6 +657,15 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> RainLayer;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UPrimitiveComponent> RainLines;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> RainLinesLook;
+
+	GTPRainDrops::FVec RainEye;
+	GTPRainDrops::FVec RainEyeSpeed;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> CloudDome;

@@ -167,8 +167,22 @@ hours, weighted for a Lyon autumn.
   use. Until then, `GTP_ENV_WET=on` adds the same nodes to the
   existing materials (`M_City_Ground`, `M_City_Shell`, `M_City_Kit`,
   `M_Master_Surface`, `M_Sign_Fascia`), once per material.
-- **Rain**: a lit translucent cylinder of 24 m around the camera, two layers
-  of scrolling streaks, opacity × `RainIntensity`, depth fade.
+- **Rain**: 22,000 falling lines (`GTPRainDrops.h`, material `M_RainDrops`), one
+  thin quad a drop, placed by the graphics card in a box of 24 × 24 × 16 m that
+  follows the camera. A drop falls in the world, leans when the player drives,
+  is one to three pixels wide wherever it is, and fades before it changes side
+  of the box; none within 1 m of the camera (1.8 m inside a car). Its light is
+  added to the picture (sky, plus the street lamps), so that it never darkens
+  what is behind. The number of lines follows the rain of the state.
+  The first rain was a lit translucent cylinder with a texture whose texel was
+  about 10 cm wide: streaks 10 to 30 cm wide, grey, soft as flakes. It comes back
+  with `-RainLines=0`, or by itself when `M_RainDrops` is missing (run
+  `setup-environment-win.ps1` or `-mac.sh`). `-RainDrops=N`, `-RainStrength=X`
+  (0.6); `-RainLate=1` draws the lines after the upscaler, if it trails them.
+  Log: "rain: ...". Rules and shader bodies are run by
+  `tools/environment/rain_drops_test.cpp`, which also draws a picture.
+  Written on 26/12/2026, neither compiled nor seen in the game at that date.
+  Known limit: it also rains under a porch or an awning, as before.
 - **Saone mist**: six local fog volumes along the Presqu'ile quays
   (`RiverFogCentres`, about 50 m accuracy, to be refitted on the extended
   map), weighted by the state plus the morning mist (5 to 10 am, peak at

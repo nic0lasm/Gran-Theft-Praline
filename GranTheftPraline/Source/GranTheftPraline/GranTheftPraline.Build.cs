@@ -31,7 +31,8 @@ public class GranTheftPraline : ModuleRules
 			"AudioExtensions",
 			"DeveloperSettings",
 			"AssetRegistry",
-			"AudioMixer"
+			"AudioMixer",
+			"ProceduralMeshComponent"
 		});
 
 		// Editor-only tools called from the editor's Python (GTPAnimGraphTools: the player's upper-body layer).

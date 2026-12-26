@@ -175,9 +175,24 @@ Six états qui se fondent en 60 s ; la météo automatique en tire un toutes les
   En attendant, `GTP_ENV_WET=on` applique les mêmes nœuds aux matériaux
   existants (`M_City_Ground`, `M_City_Shell`, `M_City_Kit`,
   `M_Master_Surface`, `M_Sign_Fascia`), une seule fois par matériau.
-- **Pluie** : cylindre translucide éclairé de 24 m autour de la caméra, deux
-  couches de traînées qui défilent, opacité × `RainIntensity`, fondu de
-  profondeur.
+- **Pluie** : 22 000 traits qui tombent (`GTPRainDrops.h`, matériau
+  `M_RainDrops`), un rectangle fin par goutte, placé par la carte graphique dans
+  une boîte de 24 × 24 × 16 m qui suit la caméra. Une goutte tombe dans le monde,
+  s'incline quand le joueur roule, fait un à trois pixels de large où qu'elle
+  soit, et s'efface avant de changer de côté de la boîte ; aucune à moins de 1 m
+  de la caméra (1,8 m dans une voiture). Sa lumière s'ajoute à l'image (ciel, plus
+  les réverbères) : elle n'assombrit jamais ce qui est derrière. Le nombre de
+  traits suit la pluie de l'état.
+  La première pluie était un cylindre translucide éclairé, avec une texture dont
+  un texel faisait environ 10 cm de large : des traînées de 10 à 30 cm de large,
+  grises, floues comme des flocons. Elle revient avec `-RainLines=0`, ou toute
+  seule si `M_RainDrops` manque (lancer `setup-environment-win.ps1` ou
+  `-mac.sh`). `-RainDrops=N`, `-RainStrength=X` (0,6) ; `-RainLate=1` dessine les
+  traits après la mise à l'échelle, si elle les fait traîner. Journal :
+  « rain: ... ». Règles et corps des shaders passent dans
+  `tools/environment/rain_drops_test.cpp`, qui dessine aussi une image.
+  Écrit le 26/12/2026, ni compilé ni vu en jeu à cette date. Limite connue : il
+  pleut aussi sous un porche ou un store, comme avant.
 - **Brume de Saône** : six volumes de brouillard locaux le long des quais
   de la Presqu'île (`RiverFogCentres`, précision ≈ 50 m, à recaler sur la
   map étendue), au poids de l'état plus la brume du matin (5 h – 10 h,

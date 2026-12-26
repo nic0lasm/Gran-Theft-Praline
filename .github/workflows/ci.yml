@@ -451,6 +451,12 @@ jobs:
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/environment/car_signals_test.cpp -o car_signals_test
           ./car_signals_test
+      - name: Rain lines outside Unreal (rules and shader bodies)
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/environment/rain_drops_test.cpp -o rain_drops_test
+          ./rain_drops_test
+          printf '#include "GTPRainDrops.h"\nint main() { return 0; }\n' > /tmp/hdr.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr.cpp
       - name: Lens rules of the picture outside Unreal
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/environment/picture_lens_test.cpp -o picture_lens_test

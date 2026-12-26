@@ -31,6 +31,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "ProceduralMeshComponent.h"
 
 
 DEFINE_LOG_CATEGORY_STATIC(LogGTPEnvironment, Log, All);
@@ -480,7 +481,11 @@ void UGTPEnvironmentSubsystem::CreateOwnComponents(UWorld& World)
 			*ParameterCollection.ToString());
 	}
 
-	// Rain layer: a two-sided translucent cylinder that follows the camera.
+	// Rain: falling lines round the camera, else the first layer, a two-sided translucent cylinder that follows it.
+	if (MakeRainDrops(*Root))
+	{
+		return;
+	}
 	UStaticMesh* Mesh = RainMesh.LoadSynchronous();
 	UMaterialInterface* Material = RainMaterial.LoadSynchronous();
 	if (Mesh && Material)
@@ -1409,6 +1414,96 @@ void UGTPEnvironmentSubsystem::ApplyParameters()
 		* FMath::Lerp(1.f, 0.45f, NightFactor));  // night clouds sit below middle grey
 }
 
+bool UGTPEnvironmentSubsystem::MakeRainDrops(USceneComponent& Root)
+{
+	int32 LinesSwitch = 1;
+	int32 LateSwitch = 0;
+	int32 Lines = RainDropCount;
+	FParse::Value(FCommandLine::Get(), TEXT("RainLines="), LinesSwitch);
+	FParse::Value(FCommandLine::Get(), TEXT("RainLate="), LateSwitch);
+	FParse::Value(FCommandLine::Get(), TEXT("RainDrops="), Lines);
+	FParse::Value(FCommandLine::Get(), TEXT("RainStrength="), RainStrength);
+	Lines = FMath::Clamp(Lines, 0, 100000);
+	const TSoftObjectPtr<UMaterialInterface>& Wanted = LateSwitch != 0 ? RainDropLateMaterial : RainDropMaterial;
+	UMaterialInterface* DropMaterial = LinesSwitch != 0 && Lines > 0 ? Wanted.LoadSynchronous() : nullptr;
+	if (!DropMaterial)
+	{
+		GTP_TRACE(LogGTPEnvironment, TEXT("rain: the first layer, %s"), LinesSwitch != 0
+			? *FString::Printf(TEXT("%s is missing (run setup-environment-win.ps1)"), *Wanted.ToString()) : TEXT("asked for (-RainLines=0)"));
+		return false;
+	}
+	// One quad a drop: its corner in the first coordinates, its own four numbers in the next two. The card places it.
+	TArray<FVector> Places;
+	TArray<int32> Triangles;
+	TArray<FVector2D> Corners;
+	TArray<FVector2D> SeedsXY;
+	TArray<FVector2D> SeedsZPick;
+	Places.Reserve(Lines * 4);
+	Triangles.Reserve(Lines * 6);
+	Corners.Reserve(Lines * 4);
+	SeedsXY.Reserve(Lines * 4);
+	SeedsZPick.Reserve(Lines * 4);
+	GTPRainDrops::FSeeds Seeds;
+	for (int32 LineIndex = 0; LineIndex < Lines; ++LineIndex)
+	{
+		const float SeedX = Seeds.Next();
+		const float SeedY = Seeds.Next();
+		const float SeedZ = Seeds.Next();
+		const float Pick = Seeds.Next();
+		const int32 First = Places.Num();
+		for (int32 CornerIndex = 0; CornerIndex < 4; ++CornerIndex)
+		{
+			// Somewhere in the box, for the engine to know how large the whole is.
+			Places.Add(FVector(SeedX - 0.5, SeedY - 0.5, SeedZ - 0.5) * RainBoxCm);
+			Corners.Add(FVector2D(CornerIndex & 1, CornerIndex >> 1));
+			SeedsXY.Add(FVector2D(SeedX, SeedY));
+			SeedsZPick.Add(FVector2D(SeedZ, Pick));
+		}
+		Triangles.Append({First, First + 1, First + 2, First + 2, First + 1, First + 3});
+	}
+	UProceduralMeshComponent* Drops = NewObject<UProceduralMeshComponent>(Holder, TEXT("RainLines"));
+	Drops->SetMobility(EComponentMobility::Movable);
+	Drops->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Drops->SetCastShadow(false);
+	Drops->bReceivesDecals = false;
+	Drops->SetVisibleInRayTracing(false);
+	Drops->SetVisibility(false);
+	Drops->SetupAttachment(&Root);
+	Drops->RegisterComponent();
+	Drops->CreateMeshSection(0, Places, Triangles, TArray<FVector>(), Corners, SeedsXY, SeedsZPick, TArray<FVector2D>(),
+		TArray<FColor>(), TArray<FProcMeshTangent>(), false);
+	RainLinesLook = UMaterialInstanceDynamic::Create(DropMaterial, this);
+	RainLinesLook->SetVectorParameterValue(TEXT("Box"), FLinearColor(static_cast<float>(RainBoxCm.X), static_cast<float>(RainBoxCm.Y), static_cast<float>(RainBoxCm.Z)));
+	RainLinesLook->SetScalarParameterValue(TEXT("Thick"), RainThickCm);
+	RainLinesLook->SetScalarParameterValue(TEXT("Strength"), RainStrength);
+	Drops->SetMaterial(0, RainLinesLook);
+	RainLines = Drops;
+	GTP_TRACE(LogGTPEnvironment, TEXT("rain: %d lines in a storm, %s, strength %.2f"), Lines, *Wanted.ToString(), RainStrength);
+	return true;
+}
+
+void UGTPEnvironmentSubsystem::MoveRainDrops(const FVector& Eye, float Rain)
+{
+	const UWorld* World = GetWorld();
+	if (!World || !RainLines || !RainLinesLook)
+	{
+		return;
+	}
+	const GTPRainDrops::FVec EyeNow = {Eye.X, Eye.Y, Eye.Z};
+	const GTPRainDrops::FVec Fall = {RainFallCmS.X, RainFallCmS.Y, RainFallCmS.Z};
+	RainEyeSpeed = GTPRainDrops::CameraSpeed(RainEyeSpeed, RainEye, EyeNow, World->GetDeltaSeconds());
+	RainEye = EyeNow;
+	const GTPRainDrops::FVec Shift = GTPRainDrops::Phase(Fall, World->GetTimeSeconds(), EyeNow, {RainBoxCm.X, RainBoxCm.Y, RainBoxCm.Z});
+	const GTPRainDrops::FVec Streak = GTPRainDrops::Streak(Fall, RainEyeSpeed, RainShutterSeconds, RainLongestCm);
+	const AGTPVehicle* Car = Cast<AGTPVehicle>(UGameplayStatics::GetPlayerPawn(World, 0));
+	RainLines->SetWorldLocation(Eye);
+	RainLinesLook->SetVectorParameterValue(TEXT("Phase"), FLinearColor(static_cast<float>(Shift.X), static_cast<float>(Shift.Y), static_cast<float>(Shift.Z)));
+	RainLinesLook->SetVectorParameterValue(TEXT("Line"), FLinearColor(static_cast<float>(Streak.X), static_cast<float>(Streak.Y), static_cast<float>(Streak.Z)));
+	RainLinesLook->SetScalarParameterValue(TEXT("Amount"), Rain);
+	RainLinesLook->SetScalarParameterValue(TEXT("Nearest"), FMath::Max(1.f, Car && Car->IsInteriorView() ? RainNearestInCarCm : RainNearestCm));
+	RainLinesLook->SetScalarParameterValue(TEXT("SkyGlow"), GTPRainDrops::SkyGlow(ExposureTarget, NightFactor, RainSkyDay, RainSkyNight));
+}
+
 void UGTPEnvironmentSubsystem::UpdateRain()
 {
 	if (CloudDome)
@@ -1418,20 +1513,29 @@ void UGTPEnvironmentSubsystem::UpdateRain()
 			CloudDome->SetWorldLocation(Camera->GetCameraLocation());
 		}
 	}
-	if (!RainLayer)
+	UPrimitiveComponent* Shown = RainLines ? RainLines.Get() : static_cast<UPrimitiveComponent*>(RainLayer.Get());
+	if (!Shown)
 	{
 		return;
 	}
-	const bool bRaining = BlendedWeather().Rain > 0.02f;
-	if (RainLayer->IsVisible() != bRaining)
+	const float Rain = BlendedWeather().Rain;
+	const bool bRaining = Rain > 0.02f;
+	if (Shown->IsVisible() != bRaining)
 	{
-		RainLayer->SetVisibility(bRaining);
+		Shown->SetVisibility(bRaining);
 	}
 	if (bRaining)
 	{
 		if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(GetWorld(), 0))
 		{
-			RainLayer->SetWorldLocation(Camera->GetCameraLocation());
+			if (RainLines)
+			{
+				MoveRainDrops(Camera->GetCameraLocation(), Rain);
+			}
+			else
+			{
+				Shown->SetWorldLocation(Camera->GetCameraLocation());
+			}
 		}
 	}
 }
