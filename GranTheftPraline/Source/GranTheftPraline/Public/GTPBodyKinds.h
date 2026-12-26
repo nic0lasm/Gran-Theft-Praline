@@ -134,4 +134,64 @@ inline FSize NearSizeOf(const FSize& Size, EBuild Wants, EBuild Has)
 	const FSize Its = FarSizeOf(FSize(), Has);
 	return {His.Side / Its.Side, His.Front / Its.Front, His.Up};
 }
+
+/** A walk City Sample recorded for one sex and one build. */
+struct FWalk
+{
+	bool bWoman = false;
+	EBuild Build = EBuild::Normal;
+	/** Under the pack's Anims/Loco. */
+	const char* Clip = "";
+	/** What it goes when it is played as it is (cm/s), as probe_bodies.py read it. */
+	float Speed = 0.f;
+};
+/**
+ * Two are not what their name says. The strong men's own VarE slips 5 cm a step, the normal men's 1.7 on the same body: they
+ * borrow it. The strong women's VarA stays on the spot, the same steps as the two others otherwise: the crowd moves the
+ * bodies itself, so it is given the speed of those.
+ */
+constexpr int NumWalks = 19;
+constexpr FWalk Walks[NumWalks] = {
+	{false, EBuild::Normal, "MTN_N_Walk_F", 140.f},
+	{false, EBuild::Normal, "MTN_Set/MTN_N_Walk_F_VarB", 137.f},
+	{false, EBuild::Normal, "MTN_Set/MTN_N_Walk_F_VarE", 147.f},
+	{false, EBuild::Normal, "MTN_Set/MTN_N_Walk_F_VarF", 140.f},
+	{false, EBuild::Strong, "MTO_Set/MTO_N_Walk_F_VarB", 137.f},
+	{false, EBuild::Strong, "MTN_Set/MTN_N_Walk_F_VarE", 147.f},
+	{false, EBuild::Strong, "MTO_Set/MTO_N_Walk_F_VarF", 140.f},
+	{false, EBuild::Thin, "MTU_Set/MTU_N_Walk_F_VarB", 137.f},
+	{false, EBuild::Thin, "MTU_Set/MTU_N_Walk_F_VarE", 147.f},
+	{false, EBuild::Thin, "MTU_Set/MTU_N_Walk_F_VarF", 140.f},
+	{true, EBuild::Normal, "FTN_Set/FTN_N_Walk_F", 140.f},
+	{true, EBuild::Normal, "FTN_Set/FTN_N_Walk_F_VarA", 140.f},
+	{true, EBuild::Normal, "FTN_Set/FTN_N_Walk_F_VarB", 141.f},
+	{true, EBuild::Strong, "FTO_Set/FTO_N_Walk_F", 140.f},
+	{true, EBuild::Strong, "FTO_Set/FTO_N_Walk_F_VarA", 140.f},
+	{true, EBuild::Strong, "FTO_Set/FTO_N_Walk_F_VarB", 141.f},
+	{true, EBuild::Thin, "FTU_Set/FTU_N_Walk_F", 140.f},
+	{true, EBuild::Thin, "FTU_Set/FTU_N_Walk_F_VarA", 140.f},
+	{true, EBuild::Thin, "FTU_Set/FTU_N_Walk_F_VarB", 141.f},
+};
+
+/**
+ * The walk of the body number Nth of its sex and build, among those There (a flag for each of Walks); -1: none of his own,
+ * he walks as everybody did until now.
+ */
+inline int WalkOfBody(int Nth, bool bWoman, EBuild Build, const bool (&There)[NumWalks])
+{
+	int Count = 0;
+	for (int I = 0; I < NumWalks; ++I)
+	{
+		Count += There[I] && Walks[I].bWoman == bWoman && Walks[I].Build == Build ? 1 : 0;
+	}
+	int Left = Count > 0 && Nth >= 0 ? Nth % Count : -1;
+	for (int I = 0; I < NumWalks && Left >= 0; ++I)
+	{
+		if (There[I] && Walks[I].bWoman == bWoman && Walks[I].Build == Build && Left-- == 0)
+		{
+			return I;
+		}
+	}
+	return -1;
+}
 } // namespace GTPBodyKinds
