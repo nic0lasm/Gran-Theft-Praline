@@ -1014,7 +1014,7 @@ GTPSiren::FOutput UGTPAIDriverComponent::UpdateSirenRoom(const AGTPVehicle* Vehi
 	Me.EndY = static_cast<float>(Lane.Points.Last().Y) * CmToM;
 	Me.ToEnd = ToLaneEnd;
 	Me.FromStart = static_cast<float>(FVector::Dist2D(Location, Lane.Points[0])) * CmToM;
-	Me.bJunction = Lane.ToJunction >= 0;
+	Me.bJunction = Lane.ToJunction >= 0 && !Lane.bInside;
 	// A ghost slides on its path: it never leaves it for the kerb.
 	KerbLookLeft -= DeltaTime;
 	if (bGhost)
@@ -1762,9 +1762,11 @@ void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	const GTPTrafficStop::ELimit BehindWhat = Limit;
 	const bool bBehindSomething = BehindWhat == GTPTrafficStop::ELimit::CarAhead || BehindWhat == GTPTrafficStop::ELimit::PersonAhead
 		|| BehindWhat == GTPTrafficStop::ELimit::OtherAhead || BehindWhat == GTPTrafficStop::ELimit::Queue;
-	const float StopLine = bIgnoreSignals ? -1.f : Junctions.Update(Network->GetJunctionTable(), static_cast<int>(Vehicle->GetUniqueID()), LightStop >= 0.f || LetGoLeft > 0.f || GoFirstLeft > 0.f ? -1 : Lane.ToJunction,
+	// On a link inside the crossroads it is in it already: it keeps the junction, and no line stops it there.
+	const float AskedLine = bIgnoreSignals ? -1.f : Junctions.Update(Network->GetJunctionTable(), static_cast<int>(Vehicle->GetUniqueID()), LightStop >= 0.f || LetGoLeft > 0.f || GoFirstLeft > 0.f ? -1 : Lane.ToJunction,
 		{static_cast<float>(LaneEnd.X) * CmToM, static_cast<float>(LaneEnd.Y) * CmToM}, X, Y, Speed, Settings.ComfortDecel, StoppedTime, Route[0],
-		Network->bQueueGivesJunctionBack && bBehindSomething, Route.Num() > 1 ? Route[1] : INDEX_NONE);
+		Network->bQueueGivesJunctionBack && bBehindSomething && !Lane.bInside, Route.Num() > 1 ? Route[1] : INDEX_NONE);
+	const float StopLine = Lane.bInside ? -1.f : AskedLine;
 	if (StopLine >= 0.f && (Obstacle < 0.f || StopLine < Obstacle))
 	{
 		Obstacle = StopLine;
@@ -2159,6 +2161,7 @@ bool AGTPTrafficNetwork::ReadLanesCsv(const FString& Path, TArray<FGTPTrafficLan
 		if (Fields.Num() >= 9)
 		{
 			Lane.ToJunction = FCString::Atoi(*Fields[8].TrimEnd());
+			Lane.bInside = GTPTrafficRoom::IsInside(FCString::Atoi(*Fields[7]), Lane.ToJunction, Lane.LengthCm() * CmToM, GTPTrafficRoom::FSettings());
 		}
 		OutLanes.Add(MoveTemp(Lane));
 	}
@@ -2835,6 +2838,16 @@ void AGTPTrafficNetwork::BeginPlay()
 			Parked->Build(AGTPParkedCars::ParkingFileFor(UGameplayStatics::GetCurrentLevelName(this, true)));
 		}
 	}
+	int32 InsideSwitch = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("TrafficInside="), InsideSwitch);
+	int32 LinksInside = 0;
+	for (FGTPTrafficLane& Lane : Lanes)
+	{
+		Lane.bInside = Lane.bInside && InsideSwitch != 0;
+		LinksInside += Lane.bInside ? 1 : 0;
+	}
+	GTP_TRACE(LogGTPTraffic, TEXT("traffic: %s"), InsideSwitch != 0 ? *FString::Printf(TEXT("no light inside a crossroads (%d short links)"), LinksInside)
+		: TEXT("the light of a crossroads stops cars in the middle of it too (-TrafficInside=0)"));
 	int32 LightsFlag = bTrafficLights ? 1 : 0;
 	FParse::Value(FCommandLine::Get(), TEXT("TrafficLights="), LightsFlag);
 	bTrafficLights = LightsFlag != 0;
@@ -4439,7 +4452,7 @@ void AGTPTrafficNetwork::BuildLights()
 	for (int32 Index = 0; Index < Lanes.Num(); ++Index)
 	{
 		const TArray<FVector>& Points = Lanes[Index].Points;
-		if (Points.Num() >= 2 && Lanes[Index].ToJunction >= 0)
+		if (Points.Num() >= 2 && Lanes[Index].ToJunction >= 0 && !Lanes[Index].bInside)
 		{
 			const FVector Dir = Points.Last() - Points[Points.Num() - 2];
 			// Lane points are Unreal cm (Y = -north); the lights only compare headings, any frame works.

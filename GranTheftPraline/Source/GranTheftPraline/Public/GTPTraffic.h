@@ -61,6 +61,10 @@ struct FGTPTrafficLane
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Traffic")
 	int32 ToJunction = -1;
 
+	/** A short link inside that junction (GTPTrafficRoom::IsInside): no light and no line at its end. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Traffic")
+	bool bInside = false;
+
 	/** This lane's share of its road's carriageway (m), from the lanes file; 0 when unknown. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Traffic")
 	float WidthM = 0.f;

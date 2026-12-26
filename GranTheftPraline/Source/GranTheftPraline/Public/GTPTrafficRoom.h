@@ -14,6 +14,11 @@
 // So the ways that keep side by side cross together (FindTogether), and nobody is put, nor let in unseen, on a lane whose
 // way ahead is full (CarsAhead, IsFull). In the model 24 % of the cars moving, then 57 %, as many cars on the road.
 // Tried there: a driver who takes the emptier lane of the two at a junction; nothing gained once those two are in.
+//
+// Drive of 26 December, place des Cordeliers: four cars waited 21 to 46 s for each other in the middle of the crossroads.
+// Nine lanes of the map are links of 5 to 15 m inside one junction, and the light of that junction was applied again at
+// their end: who came in at the end of the green stopped for the red in the middle, gave the junction back, and the other
+// streets came in against him. Such a lane (IsInside) has no light and no line, and keeps the junction for its car.
 #pragma once
 
 #include <algorithm>
@@ -35,7 +40,15 @@ struct FSettings
 	float LookMetres = 130.f;
 	/** A way with a car for less than this many metres is full. */
 	float MetresPerCar = 20.f;
+	/** A lane that leaves a junction and comes to the same one is a link inside it up to this length (metres). */
+	float LongestInside = 16.f;
 };
+
+/** Is the lane a link inside a crossroads: from junction From to junction To, this long? */
+inline bool IsInside(int From, int To, float LengthMetres, const FSettings& Rules)
+{
+	return From >= 0 && From == To && LengthMetres <= Rules.LongestInside;
+}
 
 /** The ends of a lane (metres) and the way it points at each. */
 struct FEnds

@@ -41,7 +41,8 @@ namespace
 		std::vector<FGTPDrivePoint> Points; // metres
 		std::vector<int> Next;
 		float Speed = 8.3f;
-		int ToJunction = -1;
+		int ToJunction = -1, FromJunction = -1;
+		bool bInside = false;
 		float Length = 0.f;
 	};
 
@@ -120,6 +121,7 @@ namespace
 					L.Next.push_back(std::stoi(N));
 				}
 			}
+			L.FromJunction = std::stoi(F[7]);
 			L.ToJunction = std::stoi(F[8]);
 			Lanes.push_back(L);
 		}
@@ -275,7 +277,7 @@ namespace
 		{
 			const FLane& Lane = Lanes[static_cast<size_t>(Index)];
 			const std::vector<FGTPDrivePoint>& P = Lane.Points;
-			if (P.size() >= 2)
+			if (P.size() >= 2 && !Lane.bInside)
 			{
 				Lights.AddApproach(Index, Lane.ToJunction, std::atan2(P.back().Y - P[P.size() - 2].Y, P.back().X - P[P.size() - 2].X));
 			}
@@ -813,8 +815,9 @@ namespace
 						C.Junctions.Drop(Table, C.Id, Lane.ToJunction);
 					}
 					C.Go -= Dt;
-					const float StopLine = C.Junctions.Update(Table, C.Id, LightStop >= 0.f || C.NoAsk > 0.f || C.Go > 0.f ? -1 : Lane.ToJunction, End, C.X, C.Y, C.V, S.ComfortDecel, C.Stopped, C.Route[0], false,
+					const float AskedLine = C.Junctions.Update(Table, C.Id, LightStop >= 0.f || C.NoAsk > 0.f || C.Go > 0.f ? -1 : Lane.ToJunction, End, C.X, C.Y, C.V, S.ComfortDecel, C.Stopped, C.Route[0], false,
 						C.Route.size() > 1 ? C.Route[1] : -1);
+					const float StopLine = Lane.bInside ? -1.f : AskedLine;
 					if (C.NoAsk > 0.f)
 					{
 						// It lets the others through first: held where it stands, before its junction.
@@ -1131,7 +1134,7 @@ int main(int Argc, char** Argv)
 {
 	if (Argc < 2)
 	{
-		std::fprintf(stderr, "usage: jam_sim lanes.csv|grid|check [seconds] [runs] [before] [no-look] [no-ring] [no-count] [no-ends] [no-turn] [blind] [stands] [lines]\n");
+		std::fprintf(stderr, "usage: jam_sim lanes.csv|grid|check [seconds] [runs] [before] [no-look] [no-ring] [no-count] [no-ends] [no-turn] [no-together] [no-room] [no-inside] [blind] [stands] [lines]\n");
 		return 2;
 	}
 	const bool bCheck = std::strcmp(Argv[1], "check") == 0;
@@ -1144,6 +1147,7 @@ int main(int Argc, char** Argv)
 	for (FLane& Lane : Lanes)
 	{
 		Lane.Length = LengthOf(Lane.Points, 0, 1 << 20);
+		Lane.bInside = GTPTrafficRoom::IsInside(Lane.FromJunction, Lane.ToJunction, Lane.Length, GTPTrafficRoom::FSettings());
 	}
 	FOptions Options;
 	Options.Duration = Argc > 2 ? static_cast<float>(std::atof(Argv[2])) : 900.f;
@@ -1161,6 +1165,13 @@ int main(int Argc, char** Argv)
 		Options.bLines = Options.bLines || std::strcmp(Argv[Index], "lines") == 0;
 		Options.bTogether = Options.bTogether && !bBefore && std::strcmp(Argv[Index], "no-together") != 0;
 		Options.bRoom = Options.bRoom && !bBefore && std::strcmp(Argv[Index], "no-room") != 0;
+		if (bBefore || std::strcmp(Argv[Index], "no-inside") == 0)
+		{
+			for (FLane& Lane : Lanes)
+			{
+				Lane.bInside = false;
+			}
+		}
 		Options.bFar = Options.bFar || std::strcmp(Argv[Index], "far") == 0;
 		Options.bFoot = Options.bFoot || std::sscanf(Argv[Index], "foot=%f,%f", &Options.FootX, &Options.FootY) == 2;
 	}

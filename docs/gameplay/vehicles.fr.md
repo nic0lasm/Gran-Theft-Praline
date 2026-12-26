@@ -880,6 +880,19 @@ modèle n'a ni murs, ni voitures garées, ni passants. Essayé et écarté : un 
 carrefour. Ni compilé ni vu en jeu à l'écriture. La fin de la ligne « traffic cars » compte les trois : places laissées vides
 sur les chemins pleins, voitures lointaines envoyées ailleurs, voitures passées côte à côte.
 
+**Un feu rouge au milieu d'un carrefour (26/12).** Conduite d'essai, place des Cordeliers : quatre voitures se sont attendues 21
+à 46 s au milieu du carrefour. Neuf voies de la carte sont des liaisons de 5 à 15 m qui partent d'un carrefour et arrivent au même.
+Le feu de ce carrefour s'appliquait de nouveau à leur bout : une voiture entrée à la fin du vert s'arrêtait au rouge en plein
+milieu, rendait le carrefour, et les autres rues entraient contre elle. Une telle liaison n'a plus ni feu ni ligne, et sa voiture
+garde le carrefour jusqu'à sa sortie (`GTPTrafficRoom::IsInside`). `-TrafficInside=0` : comme avant.
+
+Dans le modèle, 16 essais de 15 minutes à pied à chaque endroit : aux Cordeliers, 26 arrêts de plus de 30 s dans le carrefour au
+lieu de 170, 66 % des voitures en mouvement au lieu de 59 ; rue Ferrandière (370, -235 m), 64 % au lieu de 31. À pied à
+Bellecour, rien ne change. Joueur au volant, 32 essais : 58 % en mouvement au lieu de 54, un quart de longs arrêts en moins ; mais
+sa propre voiture est restée trois minutes ou plus dans trois essais au lieu de deux, une fois 758 s. Cela ne vient pas des
+liaisons : lui et une voiture qui tournait étaient nez à nez à un autre coin, et le joueur du modèle ne recule jamais. Ni compilé
+ni vu en jeu à l'écriture. Journal : « traffic: no light inside a crossroads (9 short links) ».
+
 **Doubler la voiture du joueur (25/12).** Dix minutes au volant : sept contournements de ce qui est arrêté, cinq
 abandonnés à mi-chemin. Dans le journal, sa voiture était repartie entre-temps dans quatre des cinq abandons, au pas dans une file ou
 pour de bon. La voiture à côté de lui gardait son plan, le trouvait là où elle comptait se rabattre, restait 4 s dans l'autre

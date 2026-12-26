@@ -816,6 +816,19 @@ parked cars and no people. Tried there and left out: a driver who takes the empt
 seen in the game when written. The end of the "traffic cars" line counts the three: places left empty on full ways, far cars sent
 elsewhere, cars that crossed side by side.
 
+**A red light in the middle of a crossroads (26/12).** Test drive, place des Cordeliers: four cars waited 21 to 46 s for each
+other in the middle of the crossroads. Nine lanes of the map are links of 5 to 15 m that leave a junction and come to the same
+one. The light of that junction was applied again at their end: a car that came in at the end of the green stopped for the red in
+the middle, gave the junction back, and the other streets came in against it. Such a link now has no light and no line, and its
+car keeps the junction until it is out (`GTPTrafficRoom::IsInside`). `-TrafficInside=0`: as before.
+
+In the model, 16 runs of 15 minutes on foot at each place: at Cordeliers, stops of over 30 s in the crossroads 26 instead of
+170, 66 % of the cars moving instead of 59; at rue Ferrandière (370, -235 m), 64 % moving instead of 31. On foot at
+Bellecour nothing changes. With the player driving, 32 runs: 58 % moving instead of 54, long stops down by a quarter; but his
+own car stood three minutes or more in three runs instead of two, once for 758 s. That one is not the links' doing: he
+and a car that turned stood nose to nose at another corner, and the model's player never reverses. Not compiled nor seen in the
+game when written. Log: "traffic: no light inside a crossroads (9 short links)".
+
 **Going round the player's car (25/12).** Ten minutes at the wheel: seven moves round something that stands, five given up
 half way. In the log, his car had set off meanwhile in four of the five that were given up, at walking pace in a queue or for
 good. The car beside him held to its plan, found him where it meant to come back, stood 4 s in the other lane, then made the
