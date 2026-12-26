@@ -823,7 +823,7 @@ the middle, gave the junction back, and the other streets came in against it. Su
 car keeps the junction until it is out (`GTPTrafficRoom::IsInside`). `-TrafficInside=0`: as before.
 
 In the model, 16 runs of 15 minutes on foot at each place: at Cordeliers, stops of over 30 s in the crossroads 26 instead of
-170, 66 % of the cars moving instead of 59; at rue Ferrandière (370, -235 m), 64 % moving instead of 31. On foot at
+170, 66 % of the cars moving instead of 59; on quai Jean Moulin (370, -235 m), 64 % moving instead of 31. On foot at
 Bellecour nothing changes. With the player driving, 32 runs: 58 % moving instead of 54, long stops down by a quarter; but his
 own car stood three minutes or more in three runs instead of two, once for 758 s. That one is not the links' doing: he
 and a car that turned stood nose to nose at another corner, and the model's player never reverses. Not compiled nor seen in the

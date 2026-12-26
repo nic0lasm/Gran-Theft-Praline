@@ -887,7 +887,7 @@ milieu, rendait le carrefour, et les autres rues entraient contre elle. Une tell
 garde le carrefour jusqu'à sa sortie (`GTPTrafficRoom::IsInside`). `-TrafficInside=0` : comme avant.
 
 Dans le modèle, 16 essais de 15 minutes à pied à chaque endroit : aux Cordeliers, 26 arrêts de plus de 30 s dans le carrefour au
-lieu de 170, 66 % des voitures en mouvement au lieu de 59 ; rue Ferrandière (370, -235 m), 64 % au lieu de 31. À pied à
+lieu de 170, 66 % des voitures en mouvement au lieu de 59 ; quai Jean Moulin (370, -235 m), 64 % au lieu de 31. À pied à
 Bellecour, rien ne change. Joueur au volant, 32 essais : 58 % en mouvement au lieu de 54, un quart de longs arrêts en moins ; mais
 sa propre voiture est restée trois minutes ou plus dans trois essais au lieu de deux, une fois 758 s. Cela ne vient pas des
 liaisons : lui et une voiture qui tournait étaient nez à nez à un autre coin, et le joueur du modèle ne recule jamais. Ni compilé
