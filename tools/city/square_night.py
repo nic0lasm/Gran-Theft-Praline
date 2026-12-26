@@ -41,7 +41,7 @@ STREETS = {                                 # the middle of the street, from the
     "between": [(5100.0, 47480.0), (7065.0, 47895.0), (9200.0, 48340.0)],
 }
 # The lanterns on brackets of rue Gasparin, rue Émile-Zola and rue des Archers: x, y and height in cm. OpenStreetMap has none of them.
-# Each was read on two to five street pictures whose place is known, and the lines of sight cross within 25 cm. The
+# Each was read on two to eight street pictures whose place is known, and the lines of sight cross within 25 cm. The
 # drawn fronts stand up to 1.5 m further out than the real ones: a lantern less than 90 cm out of them is moved there.
 LANTERNS = [(-1705.0, 52428.0, 840.0), (-605.0, 51110.0, 935.0), (-1447.0, 49471.0, 850.0), (-377.0, 48488.0, 830.0),
             (-1246.0, 46283.0, 915.0), (-6433.0, 50765.0, 735.0), (-5899.0, 47812.0, 820.0), (-5418.0, 45420.0, 810.0),
@@ -73,6 +73,7 @@ WINDOWS = {
 # As the shops of build_night_lights.py: 60 cm out of the front, 2.6 m up, turned down, 1,500 lm for 3 m of window.
 PANEL_OUT_M, PANEL_UP_M, PANEL_DOWN_DEG, FRONT_OUT_M = 0.6, 2.6, -25.0, 0.22
 WINDOW_LM_BY_M, WINDOW_LM = 500.0, (1200.0, 3000.0)
+WINDOW_SHARE = {"rue-emile-zola-nord": 0.45}  # under 8 m wide, windows face to face: at full power twice as light as the other streets
 WINDOW = dict(height_cm=150.0, kelvin=4000.0, radius_cm=1000.0)
 MARK = "square_night"
 
@@ -168,12 +169,12 @@ def windows():
             share = u / front["L"]
             along = u + front["shift"][0] + (front["shift"][1] - front["shift"][0]) * share
             away = FRONT_OUT_M + front["gap"][0] + (front["gap"][1] - front["gap"][0]) * share + PANEL_OUT_M
+            power = min(max(WINDOW_LM_BY_M * (u1 - u0), WINDOW_LM[0]), WINDOW_LM[1]) * WINDOW_SHARE.get(name, 1.0)
             out.append(dict(WINDOW, kind="shop", x=round(100 * (xa + tx * along - tz * away), 1),
                             y=round(100 * (za + tz * along + tx * away), 1),
                             z=round(100 * (front.get("ground", block["ground"]) + PANEL_UP_M), 1),
                             yaw=round(math.degrees(math.atan2(tx, -tz)), 1), pitch=PANEL_DOWN_DEG,
-                            width_cm=round(80 * (u1 - u0), 1),
-                            lumens=round(min(max(WINDOW_LM_BY_M * (u1 - u0), WINDOW_LM[0]), WINDOW_LM[1]), 1)))
+                            width_cm=round(80 * (u1 - u0), 1), lumens=round(power, 1)))
     return out
 
 
