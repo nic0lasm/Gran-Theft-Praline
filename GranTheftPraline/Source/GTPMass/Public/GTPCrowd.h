@@ -17,6 +17,7 @@
 #include "GTPPoseShare.h"
 #include "GTPWalkFlow.h"
 #include "GTPGait.h"
+#include "GTPFootHold.h"
 #include "GTPShopWindows.h"
 #include "GTPStreetScan.h"
 #include "GTPWalkLogic.h"
@@ -777,6 +778,12 @@ private:
 		float Turns = 0.f;
 		/** Each foot from landing to leaving. */
 		GTPGait::FPlanted Planted[2];
+		/** Those of the few nearest are kept where they landed: he is one of them, and was looked at in this frame. */
+		GTPFootHold::FHold Hold[2];
+		bool bMayHold = false;
+		bool bLooked = false;
+		/** How far his body is turned from the way he walks towards the way he goes (degrees). */
+		float Lean = 0.f;
 		/** And his head. */
 		GTPGaze::FGaze Gaze;
 		/** The player stands against him since the last frame. */
@@ -790,6 +797,7 @@ private:
 	 * -CrowdFacesMost=N: how many at once). Each costs a pose of its own and what City Sample's face rig makes of it.
 	 */
 	void LiveFaces(float DeltaTime);
+	void TellWake(const AGTPPedestrian& Actor, double Game, double Whole, bool bAhead);
 	GTPFaceLife::FRules FaceRules;
 	TArray<GTPFaceLife::FLife> NearFaces;
 	TArray<float> FaceAway;
@@ -798,6 +806,22 @@ private:
 	int32 MostFaces = 0;
 	int32 FacesWoken = 0;
 	double SlowestWake = 0.0;
+	/** One wakes at a time (CrowdFacesReady=0: all in the frame they are chosen). */
+	GTPFaceLife::FTurns FaceTurns;
+	TArray<bool> FaceHad;
+	/** What their first poses cost (ms), and how many of the frames that made one were under 58 a second. */
+	double WakeSum = 0.0;
+	double WakeWhole = 0.0;
+	double SlowestWhole = 0.0;
+	int32 WakesTimed = 0;
+	int32 SlowWakes = 0;
+	int32 WokenAgo = 99;
+	bool bFaceSaid = false;
+	/** Of the bodies in turn, how many have made their first pose ahead, and what that cost (ms). */
+	int32 FacesPrepared = 0;
+	int32 AheadTimed = 0;
+	double AheadSum = 0.0;
+	double SlowestAhead = 0.0;
 	/** Where the lid of the last living face was while open, and how far from there it was seen shut (cm). */
 	FVector LidOpen = FVector::ZeroVector;
 	int32 LidOf = INDEX_NONE;
@@ -824,6 +848,21 @@ private:
 	double StepSeconds = 0.0;
 	int32 StepCount = 0;
 	int32 StepsSlipped = 0;
+	/** How many people nearest to the player have the foot that is down kept where it landed (CrowdFeetHeld=N, 0: nobody). */
+	int32 FeetHeld = 8;
+	/** People turned towards the way they really go (CrowdWayLean=0: always along their walkway, moved aside like a crab). */
+	bool bWayLean = true;
+	/** Of those held: how many now, how far their feet slip and would have, a step. */
+	int32 HeldNow = 0;
+	double HeldSlip = 0.0;
+	double HeldAlone = 0.0;
+	int32 HeldSteps = 0;
+	int32 HeldAloneSteps = 0;
+	int32 HeldSlipped = 0;
+	/** The turn of the bodies who walk (degrees). */
+	double LeanSum = 0.0;
+	double LeanMost = 0.0;
+	int32 LeanCount = 0;
 	/** Between where the shoulders of those who walk look and where they go (degrees), for the log. */
 	double LookSum = 0.0;
 	int32 LookCount = 0;
@@ -831,7 +870,7 @@ private:
 	void ReadShoulders(const AGTPPedestrian& Actor, const FVector& Way);
 	/** The loop, the length and the pace of the steps of a near character who stands, walks or runs, at the speed he is drawn at. */
 	void MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPCrowdWalkerFragment& W, const FVector& Drawn, float PlayerDistance, float DeltaTime);
-	void ReadFeet(FLegs& Legs, GTPGait::FTrim* Trim, const AGTPPedestrian& Actor, GTPGait::FFootSpeed& Feet, const TCHAR* What, float DeltaTime);
+	void ReadFeet(FLegs& Legs, GTPGait::FTrim* Trim, AGTPPedestrian& Actor, GTPGait::FFootSpeed& Feet, const TCHAR* What, bool bHolds, float DeltaTime);
 
 	/** Ten times a second: who walks looks ahead, slows down behind the others or walks past them (GTPWalkFlow.h, -CrowdFlow=0). */
 	void LetPass(float Seconds);

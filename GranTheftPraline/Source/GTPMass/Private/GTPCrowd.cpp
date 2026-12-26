@@ -68,6 +68,9 @@
 #include "MassTrafficFragments.h"
 #endif
 
+#include <algorithm>
+#include <vector>
+
 DEFINE_LOG_CATEGORY_STATIC(LogGTPCrowd, Log, All);
 
 namespace GTPCrowdLocal
@@ -243,6 +246,11 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	bHeads = AllHeads != 0;
 	GTPCrowdSwitch::Read(TEXT("CrowdFacesMost"), FaceRules.Most);
 	FaceRules.Most = FMath::Clamp(FaceRules.Most, 0, 24);
+	GTPCrowdSwitch::Read(TEXT("CrowdFeetHeld"), FeetHeld);
+	FeetHeld = FMath::Clamp(FeetHeld, 0, 24);
+	int32 WayLean = 1;
+	GTPCrowdSwitch::Read(TEXT("CrowdWayLean"), WayLean);
+	bWayLean = WayLean != 0;
 	int32 SameSize = 1;
 	GTPCrowdSwitch::Read(TEXT("CrowdSameSize"), SameSize);
 	bSameSize = SameSize != 0;
@@ -3534,6 +3542,11 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				SlipSum = SlipAlong = SlipAcross = StepSeconds = 0.0;
 				StepCount = StepsSlipped = 0;
 			}
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: feet held: %s; %d people now of %d at most; their feet slip %.1f cm a step (%.0f %% over 10 cm, %d steps), left alone they would %.1f; bodies turned the way they go: %s, %.1f degrees on average, %.0f at most"),
+				FeetHeld > 0 ? TEXT("on") : TEXT("off (CrowdFeetHeld=0)"), HeldNow, FeetHeld, HeldSteps > 0 ? HeldSlip / HeldSteps : 0.0, HeldSteps > 0 ? 100.0 * HeldSlipped / HeldSteps : 0.0, HeldSteps,
+				HeldAloneSteps > 0 ? HeldAlone / HeldAloneSteps : 0.0, bWayLean ? TEXT("on") : TEXT("off (CrowdWayLean=0)"), LeanCount > 0 ? LeanSum / LeanCount : 0.0, LeanMost);
+			HeldSlip = HeldAlone = LeanSum = LeanMost = 0.0;
+			HeldSteps = HeldAloneSteps = HeldSlipped = LeanCount = 0;
 			TellErrands();
 			TellNatures();
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: notice: %s; somebody turned his head to the player %d times since the start"),
@@ -3546,8 +3559,11 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				bSameHair ? TEXT("on") : TEXT("off (CrowdSameHair=0, or see the line crowd: same hair of the start)"), HairAsAfar, HairSameShape, HairOther, FarHairNow, FarHairWithin / 100.f);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: hair on the head: for the width of the bodies it was up to %.1f cm off, put right unless CrowdHairOnHead=0"), HairWasOff);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: faces: %s; %d live now, %d at most of %d, within %.0f m; woken %d times, %.2f ms the slowest; an upper lid went %.2f cm when it shut%s"),
-				AGTPPedestrian::FacesLive() ? TEXT("on") : TEXT("off (-CrowdFaces=0)"), FacesNow, MostFaces, FaceRules.Most, FaceRules.Within / 100.f, FacesWoken, 1000.0 * SlowestWake, LidMoved,
+				AGTPPedestrian::FacesLive() ? TEXT("on") : TEXT("off (-CrowdFaces=0)"), FacesNow, MostFaces, FaceRules.Most, FaceRules.Within / 100.f, FacesWoken, SlowestWake, LidMoved,
 				FacesWoken > 20 && LidMoved < 0.2 ? TEXT(": THE FACES DO NOT ANSWER") : TEXT(""));
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: faces waking: %s; the first pose takes %.2f ms of the game thread on average (%.2f at most), it is there after %.2f (%.2f at most); %d of the %d frames that made one were under 58 a second; %d faces made one at the start, there after %.2f ms (%.2f at most)"),
+				AGTPPedestrian::FacesReady() ? TEXT("prepared, one at a time") : TEXT("all at once (CrowdFacesReady=0)"), WakesTimed > 0 ? WakeSum / WakesTimed : 0.0, SlowestWake,
+				WakesTimed > 0 ? WakeWhole / WakesTimed : 0.0, SlowestWhole, SlowWakes, WakesTimed, AheadTimed, AheadTimed > 0 ? AheadSum / AheadTimed : 0.0, SlowestAhead);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: street things: %s; %d known around the player in %d squares, looking for them takes %.2f ms at most; %d people beside their line for one now, %d without a way past; %d drawn within one now (most at once %d)"),
 				bThings ? TEXT("walked round") : TEXT("walked through (-CrowdThings=0)"), static_cast<int32>(StreetScan.GetStore().Num()), static_cast<int32>(StreetScan.GetStore().NumSquares()),
 				StreetScan.GetSlowest(), GoingRoundThing, NoWayPastThing, DrawnInThing, MostDrawnInThing);
@@ -3660,7 +3676,23 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 		{
 			LookForBump(Slot, *W, Drawn);
 		}
-		Actor->SetActorLocationAndRotation(Drawn, FRotator(0.f, W->Yaw, 0.f), false, nullptr, ETeleportType::None);
+		FLegs& Own = NearLegs[Slot];
+		if (bWayLean && Own.bPlaced && DeltaTime > UE_KINDA_SMALL_NUMBER)
+		{
+			// Let past or on his way back to his line he goes a little aside: he looks where he goes, he is not a crab.
+			const double Heading = FMath::DegreesToRadians(static_cast<double>(W->Yaw));
+			const FVector Went = (Drawn - Own.Place) / DeltaTime;
+			const bool bGoes = Own.bWalks && Went.Size2D() < 700.0;
+			Own.Lean = GTPFootHold::TurnTowards(Own.Lean, bGoes ? static_cast<float>(Went.X * FMath::Cos(Heading) + Went.Y * FMath::Sin(Heading)) : 0.f,
+				bGoes ? static_cast<float>(Went.Y * FMath::Cos(Heading) - Went.X * FMath::Sin(Heading)) : 0.f, DeltaTime);
+			if (bGoes)
+			{
+				LeanSum += FMath::Abs(Own.Lean);
+				LeanMost = FMath::Max(LeanMost, static_cast<double>(FMath::Abs(Own.Lean)));
+				++LeanCount;
+			}
+		}
+		Actor->SetActorLocationAndRotation(Drawn, FRotator(0.f, W->Yaw + Own.Lean, 0.f), false, nullptr, ETeleportType::None);
 		// The economy of the legacy pedestrians and of the AI cars, which the near characters of the crowd never had:
 		// beyond NearDetailDistance no shadow and a coarser level, and a pose refreshed less often with distance (the
 		// garments and the face follow the body's pose, so they are refreshed at the body's rate).
@@ -3687,7 +3719,18 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 		}
 		if (AGTPPedestrian::BlendsLoops())
 		{
+			Own.bLooked = false;
 			MoveLegs(Slot, Actor, *W, Drawn, PlayerDistance, DeltaTime);
+			for (int32 Side = 0; Side < 2 && !Own.bLooked; ++Side)
+			{
+				// He stands, runs or is not one of those held: his feet go back to where the loops have them.
+				Own.Hold[Side].Forget();
+				if (Own.Hold[Side].IsOff())
+				{
+					Own.Hold[Side].Let(DeltaTime);
+					Actor->HoldFoot(Side, FVector(Own.Hold[Side].GetX(), Own.Hold[Side].GetY(), 0.0));
+				}
+			}
 			bool bSpeaks = false;
 			const GTPArms::EGesture Gesture = bLife ? GestureOf(*W, bSpeaks) : GTPArms::EGesture::None;
 			if (bNotice)
@@ -3750,7 +3793,15 @@ void UGTPCrowdSubsystem::LiveFaces(float DeltaTime)
 		const float Away = bMay ? GTPWalk::Distance(At, Sight.Eye) : -1.f;
 		FaceAway[Slot] = bMay && (Away < 200.f || GTPWalk::IsLookedAt(Sight, At)) ? Away : -1.f;
 	}
+	const bool bTurns = AGTPPedestrian::FacesReady();
+	FaceHad = FaceAlive;
 	FacesNow = GTPFaceLife::Choose(FaceRules, FaceAway, FaceAlive, Count);
+	if (bTurns)
+	{
+		FacesNow = FaceTurns.Let(DeltaTime, FaceAway, FaceHad, FaceAlive, Count);
+	}
+	// The frame that made a first pose is the one after it was asked for, and its length is known in the one after that.
+	SlowWakes += ++WokenAgo == 2 && DeltaTime > 1.f / 58.f ? 1 : 0;
 	MostFaces = FMath::Max(MostFaces, FacesNow);
 	for (int32 Slot = 0; Slot < Count; ++Slot)
 	{
@@ -3759,6 +3810,11 @@ void UGTPCrowdSubsystem::LiveFaces(float DeltaTime)
 		{
 			continue;
 		}
+		double WakeGame = 0.0, WakeAll = 0.0;
+		if (Actor->TakeFaceCost(WakeGame, WakeAll))
+		{
+			TellWake(*Actor, WakeGame, WakeAll, !FaceAlive[Slot]);
+		}
 		if (FaceAlive[Slot] != Actor->IsFaceAlive())
 		{
 			const double Began = FPlatformTime::Seconds();
@@ -3766,10 +3822,11 @@ void UGTPCrowdSubsystem::LiveFaces(float DeltaTime)
 			if (bLives)
 			{
 				++FacesWoken;
-				SlowestWake = FMath::Max(SlowestWake, FPlatformTime::Seconds() - Began);
-				if (FacesWoken == 1)
+				WokenAgo = 0;
+				if (!bTurns)
 				{
-					GTP_TRACE(LogGTPCrowd, TEXT("crowd: faces: the first that lives: %s"), *Actor->SayFace());
+					const double Took = 1000.0 * (FPlatformTime::Seconds() - Began);
+					TellWake(*Actor, Took, Took, false);
 				}
 			}
 			if (LidOf == Slot)
@@ -3807,9 +3864,40 @@ void UGTPCrowdSubsystem::LiveFaces(float DeltaTime)
 		NearFaces[Slot].Advance(DeltaTime, Asked);
 		Actor->SetFace(NearFaces[Slot].Get());
 	}
+	// The bodies are dressed once, at the start: each face makes one pose then, a body a frame, and the rig is ready long
+	// before anybody comes near. The next frame finds it awake for nobody and puts it back to sleep, above.
+	if (bTurns && FacesPrepared < Count)
+	{
+		AGTPPedestrian* Next = NearActors[FacesPrepared++];
+		if (Next && !Next->IsFaceAlive())
+		{
+			Next->SetFaceAlive(true);
+		}
+	}
 }
 
-void UGTPCrowdSubsystem::ReadFeet(FLegs& Legs, GTPGait::FTrim* Trim, const AGTPPedestrian& Actor, GTPGait::FFootSpeed& Feet, const TCHAR* What, float DeltaTime)
+void UGTPCrowdSubsystem::TellWake(const AGTPPedestrian& Actor, double Game, double Whole, bool bAhead)
+{
+	if (!bFaceSaid)
+	{
+		bFaceSaid = true;
+		GTP_TRACE(LogGTPCrowd, TEXT("crowd: faces: the first that lives: %s"), *Actor.SayFace());
+	}
+	if (bAhead)
+	{
+		++AheadTimed;
+		AheadSum += Whole;
+		SlowestAhead = FMath::Max(SlowestAhead, Whole);
+		return;
+	}
+	++WakesTimed;
+	WakeSum += Game;
+	WakeWhole += Whole;
+	SlowestWake = FMath::Max(SlowestWake, Game);
+	SlowestWhole = FMath::Max(SlowestWhole, Whole);
+}
+
+void UGTPCrowdSubsystem::ReadFeet(FLegs& Legs, GTPGait::FTrim* Trim, AGTPPedestrian& Actor, GTPGait::FFootSpeed& Feet, const TCHAR* What, bool bHolds, float DeltaTime)
 {
 	static const FName Bones[2] = {FName(TEXT("foot_l")), FName(TEXT("foot_r"))};
 	const USkeletalMeshComponent* Body = Actor.GetBody();
@@ -3823,13 +3911,33 @@ void UGTPCrowdSubsystem::ReadFeet(FLegs& Legs, GTPGait::FTrim* Trim, const AGTPP
 	const float Tall = FMath::Max(static_cast<float>(Actor.GetActorScale3D().Z), 0.5f);
 	static const FName Balls[2] = {FName(TEXT("ball_l")), FName(TEXT("ball_r"))};
 	const bool bBalls = Body->GetBoneIndex(Balls[0]) != INDEX_NONE && Body->GetBoneIndex(Balls[1]) != INDEX_NONE;
+	const bool bHeld = bHolds && bBalls;
+	Legs.bLooked = bHeld;
+	HeldNow += bHeld ? 1 : 0;
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
+		// What this pose had of it: the loop is read without.
+		const FVector Had = bHeld ? Actor.GetFootOff(Side) : FVector::ZeroVector;
 		if (bBalls)
 		{
 			// As it is seen: the body is where it is drawn in this frame, and so is the pose.
 			const FVector Ball = Body->GetSocketLocation(Balls[Side]);
 			GTPGait::FPlanted::FStep Step;
+			if (bHeld)
+			{
+				GTPFootHold::FHold& Hold = Legs.Hold[Side];
+				if (Hold.Look(static_cast<float>(Ball.X), static_cast<float>(Ball.Y), static_cast<float>(Had.X), static_cast<float>(Had.Y), static_cast<float>(Ball.Z - Root.Z) / Tall,
+					static_cast<float>(Forward.X), static_cast<float>(Forward.Y), Legs.Speed, DeltaTime, Step))
+				{
+					HeldAlone += FMath::Sqrt(FMath::Square(Step.Along) + FMath::Square(Step.Across));
+					++HeldAloneSteps;
+					if (Trim && Feet.IsKnown())
+					{
+						Trim->Step(Legs.Speed * Step.Seconds - Step.Along, Legs.Speed * Step.Seconds);
+					}
+				}
+				Actor.HoldFoot(Side, FVector(Hold.GetX(), Hold.GetY(), 0.0));
+			}
 			if (Legs.Planted[Side].Look(static_cast<float>(Ball.X), static_cast<float>(Ball.Y), static_cast<float>(Ball.Z - Root.Z) / Tall,
 				static_cast<float>(Forward.X), static_cast<float>(Forward.Y), Legs.Speed, DeltaTime, Step))
 			{
@@ -3840,14 +3948,17 @@ void UGTPCrowdSubsystem::ReadFeet(FLegs& Legs, GTPGait::FTrim* Trim, const AGTPP
 				StepSeconds += Step.Seconds;
 				StepsSlipped += Slip > 10.0 ? 1 : 0;
 				++StepCount;
-				if (Trim && Feet.IsKnown())
+				HeldSlip += bHeld ? Slip : 0.0;
+				HeldSteps += bHeld ? 1 : 0;
+				HeldSlipped += bHeld && Slip > 10.0 ? 1 : 0;
+				if (Trim && !bHeld && Feet.IsKnown())
 				{
 					// What his feet went back under him during the step, against what he went over the ground.
 					Trim->Step(Legs.Speed * Step.Seconds - Step.Along, Legs.Speed * Step.Seconds);
 				}
 			}
 		}
-		const FVector Foot = Body->GetSocketLocation(Bones[Side]) - Root;
+		const FVector Foot = Body->GetSocketLocation(Bones[Side]) - Root - Had;
 		const float Ahead = static_cast<float>(FVector::DotProduct(Foot, Forward)) / Tall;
 		const float Height = static_cast<float>(Foot.Z) / Tall;
 		if (Legs.bFeet && DeltaTime > 0.f)
@@ -3911,7 +4022,8 @@ void UGTPCrowdSubsystem::MoveHead(FLegs& Legs, AGTPPedestrian* Actor, const FGTP
 	const bool bBusy = bReads || W.Walker.FleeTimeLeft > 0.f || W.Walker.DodgeTimeLeft > 0.f || W.Walker.Down > 0.f
 		|| (W.Walker.Pause > 0.f && (W.Walker.PauseKind == GTPWalk::EPause::HandsUp || W.Walker.PauseKind == GTPWalk::EPause::Gawk));
 	LookedAtPlayer += GTPGaze::Step(Legs.Gaze, Seen, Legs.bWalks || W.Errand.IsOn(), bBusy, ReactionRng.Next(), DeltaTime, GTPGaze::FSettings()) ? 1 : 0;
-	Actor->TurnHead(Legs.Gaze.Yaw);
+	// The body is turned a little already: the head has that much less to do.
+	Actor->TurnHead(Legs.Gaze.Yaw - Legs.Lean);
 }
 
 UGTPCrowdSubsystem::FCardCost UGTPCrowdSubsystem::CountCard() const
@@ -3959,6 +4071,27 @@ void UGTPCrowdSubsystem::SharePoses(float DeltaTime)
 		Pose.bInPicture = GTPWalk::IsLookedAt(Sight, At) || GTPWalk::Distance(At, Sight.Eye) < 200.f;
 	}
 	PoseShare.Give(PoseRules, NearPoses, Care);
+	// The nearest of those in the picture: their feet are looked at.
+	HeldNow = 0;
+	std::vector<float> Far;
+	for (const GTPPoseShare::FPerson& Pose : NearPoses)
+	{
+		if (Pose.bInPicture)
+		{
+			Far.push_back(Pose.Distance);
+		}
+	}
+	float Within = FeetHeld > 0 ? NearRadius * 2.f : -1.f;
+	if (FeetHeld > 0 && static_cast<int32>(Far.size()) > FeetHeld)
+	{
+		std::nth_element(Far.begin(), Far.begin() + (FeetHeld - 1), Far.end());
+		Within = Far[static_cast<std::size_t>(FeetHeld - 1)];
+	}
+	for (int32 Slot = 0; Slot < NearActors.Num(); ++Slot)
+	{
+		const GTPPoseShare::FPerson& Pose = NearPoses[static_cast<std::size_t>(Slot)];
+		NearLegs[Slot].bMayHold = Pose.bInPicture && Pose.Distance <= Within;
+	}
 	const float Poses = GTPPoseShare::PosesAnImage(NearPoses, DeltaTime);
 	PosesNow = Poses;
 	PosesSum += Poses;
@@ -4032,7 +4165,7 @@ void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPC
 	// Read where the pose is made anew every frame, and once he is at his pace.
 	if (bSame && PlayerDistance < 1400.f && Actor->GetAnimInterval() <= 0.f && Actor->GetBody() && Actor->GetBody()->WasRecentlyRendered(0.1f) && FMath::Abs(Stride.Rate - Legs.Rate) < 0.05f)
 	{
-		ReadFeet(Legs, bRuns ? nullptr : &NearTrim[Slot], *Actor, Feet, bRuns ? TEXT("run") : TEXT("walk"), DeltaTime);
+		ReadFeet(Legs, bRuns ? nullptr : &NearTrim[Slot], *Actor, Feet, bRuns ? TEXT("run") : TEXT("walk"), Legs.bMayHold && !bRuns, DeltaTime);
 	}
 	else
 	{

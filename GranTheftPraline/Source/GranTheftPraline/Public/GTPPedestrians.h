@@ -61,6 +61,10 @@ public:
 	/** Turns the head on top of the loop, to the right when positive (degrees). No effect without BlendsLoops. */
 	void TurnHead(float Degrees);
 
+	/** From the next pose on, a foot (0 left, 1 right) this far from where the loops have it, in the street (GTPFootHold.h); and how far it is now. */
+	void HoldFoot(int32 Side, const FVector& Off);
+	FVector GetFootOff(int32 Side) const;
+
 	/**
 	 * What he does with his hands on top of the loop (GTPArms.h), with what he holds for it: a phone in the right hand,
 	 * a shopping bag in the left one. Own: a number between 0 and 1 that is the person's. Blow: how far a
@@ -114,6 +118,10 @@ public:
 	bool IsFaceAlive() const { return bFaceAlive; }
 	void SetFace(const GTPFaceLife::FFace& Look);
 	static bool FacesLive();
+	/** All a living face needs is made with the body, its first pose on the animation threads (CrowdFacesReady=0: all when it wakes). */
+	static bool FacesReady();
+	/** What the last first pose of his face cost (ms), once: of the game thread, and until it was there. */
+	bool TakeFaceCost(double& Game, double& Whole);
 	/** What a living face is made of at its level, for the log. */
 	FString SayFace() const;
 	/** Where the upper lid is from the head (cm), to know from the log whether it shuts; false when it cannot be read. */

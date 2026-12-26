@@ -509,6 +509,26 @@ avec ce dont le premier est fait, le temps pour en réveiller un, et de combien 
 `-CrowdFacesMost=N` ; `-CrowdFaces=0` : aucun. Ces deux-là, `CrowdHeads`, `CrowdSameSize`, `CrowdBuilds` et `CrowdOwnWalks` se
 règlent aussi dans `DefaultGame.ini`, section `[GTPCrowdSwitches]` ; la ligne de lancement garde la priorité.
 
+**Un visage s'éveille sans qu'on le remarque.** Chaque premier réveil coûtait 11 à 22 ms du fil du jeu dans une seule image (films
+du 26/12, 59 images de plus sous 58 par seconde dans une fuite d'une minute) : l'instance et le rig de City Sample étaient
+fabriqués à ce moment-là, une deuxième fois, et la première pose calculée tout de suite sur le fil du jeu. Tout est
+maintenant fabriqué avec le corps, au démarrage ; chaque visage y calcule une pose, un corps par image, donc le rig est
+prêt ; et un visage qui s'éveille calcule sa première pose dans son propre tour, sur les fils d'animation
+(`UGTPFaceMesh`). Un seul à la fois, un par demi-seconde au plus, le plus proche d'abord (`GTPFaceLife::FTurns`).
+Journal : `crowd: faces waking: ...`, avec le temps d'une première pose et le nombre d'images lentes parmi celles qui en ont
+fait une. `CrowdFacesReady=0` : comme avant.
+
+**Le pied posé reste où il s'est posé (`GTPFootHold.h`, vérifié par `tools/pedestrians/foot_hold_test.cpp`).** Un pied glissait de 4 à
+5 cm par pas en moyenne dans les films du 26/12, dont les trois quarts en travers de sa marche, et à peine moins avec les
+marches propres à chacun : la plupart des pas étaient nets et un sur huit glissait de plus de 10 cm. Ce sont ceux de
+quelqu'un qu'on déplace pendant que sa boucle marche tout droit : il laisse passer, revient sur sa ligne, prend un virage.
+Deux choses maintenant. Le corps se tourne vers là où il va vraiment, de 35 degrés au plus, et la tête continue à regarder
+le long du trottoir (`CrowdWayLean=0` : comme avant). Et pour les 8 personnes les plus proches dans l'image, la jambe se
+plie pour que la plante du pied reste où elle s'est posée, jusqu'à 16 cm de là où la boucle la met ; elle y revient en
+l'air (`CrowdFeetHeld=N`, 0 : personne). Ce qu'il faut à la pose n'est connu qu'une image plus tard, donc sa vitesse est
+reportée ; dans l'essai, un pied qui glisse de 15 cm est tenu à 2 près. Journal : `crowd: feet held: ...`, avec le glissement
+des pieds tenus et celui qu'ils auraient eu.
+
 **La même coiffure au bout de la rue et sous le nez (`GTPCrowdHair.h`, `-CrowdSameHair=0` : comme avant).** Passé
 vingt-cinq mètres, tout le monde avait la même peinture courte sur le crâne, et de près les cheveux du corps libre : un
 chignon venait à l'un, une queue de cheval à l'autre. Chacun a maintenant sa coiffure, tirée de son numéro, et les

@@ -239,6 +239,12 @@ jobs:
           /tmp/face_life_test
           printf '#include "GTPFaceLife.h"\nint main() { return 0; }\n' > /tmp/hdr_face_life.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_face_life.cpp
+      - name: The foot that is down stays where it landed
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/foot_hold_test.cpp -o /tmp/foot_hold_test
+          /tmp/foot_hold_test
+          printf '#include "GTPFootHold.h"\nint main() { return 0; }\n' > /tmp/hdr_foot_hold.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_foot_hold.cpp
       - name: The heads go round and one in four is strong, one in five thin
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/body_kinds_test.cpp -o /tmp/body_kinds_test

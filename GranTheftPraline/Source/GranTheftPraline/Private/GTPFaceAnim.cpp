@@ -6,7 +6,9 @@
 #include "BoneContainer.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "HAL/PlatformTime.h"
 #include "ReferenceSkeleton.h"
+#include "UObject/ObjectKey.h"
 
 /** Reads the body on the game thread, once it has its pose, and makes the face's on the animation threads. */
 struct FGTPFaceAnimProxy : public FAnimInstanceProxy
@@ -43,24 +45,10 @@ protected:
 		{
 			SharedOwn = OwnMesh;
 			SharedBody = BodyMesh;
-			Shared.Reset();
-			const FReferenceSkeleton& OwnBones = OwnMesh->GetRefSkeleton();
-			const FReferenceSkeleton& BodyBones = BodyMesh->GetRefSkeleton();
-			for (int32 Bone = 0; Bone < OwnBones.GetNum(); ++Bone)
-			{
-				FShared One;
-				One.Own = Bone;
-				One.Body = BodyBones.FindBoneIndex(OwnBones.GetBoneName(Bone));
-				const int32 Parent = OwnBones.GetParentIndex(Bone);
-				One.BodyParent = Parent != INDEX_NONE ? BodyBones.FindBoneIndex(OwnBones.GetBoneName(Parent)) : INDEX_NONE;
-				if (One.Body != INDEX_NONE && (Parent == INDEX_NONE || One.BodyParent != INDEX_NONE))
-				{
-					Shared.Add(One);
-				}
-			}
+			Shared = SharedBy(*OwnMesh, *BodyMesh);
 		}
 		const TArray<FTransform>& At = Body->GetComponentSpaceTransforms();
-		for (const FShared& One : Shared)
+		for (const FShared& One : *Shared)
 		{
 			if (At.IsValidIndex(One.Body) && (One.BodyParent == INDEX_NONE || At.IsValidIndex(One.BodyParent)))
 			{
@@ -118,9 +106,36 @@ protected:
 	}
 
 private:
+	/** Looked for by name, 900 bones: once for each face and body, whoever wears them. On the game thread. */
+	static TSharedPtr<const TArray<FShared>> SharedBy(const USkeletalMesh& OwnMesh, const USkeletalMesh& BodyMesh)
+	{
+		static TMap<TPair<FObjectKey, FObjectKey>, TSharedPtr<const TArray<FShared>>> Known;
+		TSharedPtr<const TArray<FShared>>& Found = Known.FindOrAdd(TPair<FObjectKey, FObjectKey>(FObjectKey(&OwnMesh), FObjectKey(&BodyMesh)));
+		if (!Found.IsValid())
+		{
+			TArray<FShared> All;
+			const FReferenceSkeleton& OwnBones = OwnMesh.GetRefSkeleton();
+			const FReferenceSkeleton& BodyBones = BodyMesh.GetRefSkeleton();
+			for (int32 Bone = 0; Bone < OwnBones.GetNum(); ++Bone)
+			{
+				FShared One;
+				One.Own = Bone;
+				One.Body = BodyBones.FindBoneIndex(OwnBones.GetBoneName(Bone));
+				const int32 Parent = OwnBones.GetParentIndex(Bone);
+				One.BodyParent = Parent != INDEX_NONE ? BodyBones.FindBoneIndex(OwnBones.GetBoneName(Parent)) : INDEX_NONE;
+				if (One.Body != INDEX_NONE && (Parent == INDEX_NONE || One.BodyParent != INDEX_NONE))
+				{
+					All.Add(One);
+				}
+			}
+			Found = MakeShared<TArray<FShared>>(MoveTemp(All));
+		}
+		return Found;
+	}
+
 	GTPFaceLife::FFace Face;
 	TArray<TPair<int32, FTransform>> Places;
-	TArray<FShared> Shared;
+	TSharedPtr<const TArray<FShared>> Shared;
 	/** What Shared was worked out for; only compared. */
 	const void* SharedOwn = nullptr;
 	const void* SharedBody = nullptr;
@@ -129,4 +144,61 @@ private:
 FAnimInstanceProxy* UGTPFaceAnim::CreateAnimInstanceProxy()
 {
 	return new FGTPFaceAnimProxy(this);
+}
+
+void UGTPFaceMesh::LetGo()
+{
+	bLetGo = true;
+	SetComponentTickEnabled(true);
+}
+
+void UGTPFaceMesh::Follow(USkinnedMeshComponent* Body)
+{
+	bLetGo = bFirst = false;
+	SetComponentTickEnabled(false);
+	if (LeaderPoseComponent != Body)
+	{
+		SetLeaderPoseComponent(Body, true);
+	}
+}
+
+bool UGTPFaceMesh::TakeCost(FCost& Out)
+{
+	if (!bCost)
+	{
+		return false;
+	}
+	bCost = false;
+	Out = Cost;
+	return true;
+}
+
+void UGTPFaceMesh::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	if (!bLetGo)
+	{
+		Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+		return;
+	}
+	bLetGo = false;
+	bFirst = true;
+	Began = FPlatformTime::Seconds();
+	SetLeaderPoseComponent(nullptr);
+	// Whatever was drawn lately: from here on it has no pose but its own.
+	const EVisibilityBasedAnimTickOption Usual = VisibilityBasedAnimTickOption;
+	VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	VisibilityBasedAnimTickOption = Usual;
+	Cost.Game = 1000.0 * (FPlatformTime::Seconds() - Began);
+}
+
+void UGTPFaceMesh::FinalizeBoneTransform()
+{
+	Super::FinalizeBoneTransform();
+	if (bFirst)
+	{
+		bFirst = false;
+		bCost = true;
+		Cost.Whole = 1000.0 * (FPlatformTime::Seconds() - Began);
+	}
 }

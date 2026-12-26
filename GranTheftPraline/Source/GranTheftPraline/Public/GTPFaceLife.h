@@ -237,4 +237,40 @@ inline int Choose(const FRules& Rules, const TAway& Away, TAlive& Alive, int Cou
 	}
 	return Chosen;
 }
+
+/**
+ * One face wakes at a time, and the next one Between later (s): each costs a while, and three people who come near together
+ * cost it in the same frame. Alive: what is, for who had one (Had), and what Choose gave; the nearest of the new ones is let
+ * through, the others stay as they were until their turn. Those who go back to sleep do not wait. What lives after it.
+ */
+class FTurns
+{
+public:
+	float Between = 0.5f;
+
+	template <typename TAway, typename THad, typename TAlive>
+	int Let(float Dt, const TAway& Away, const THad& Had, TAlive& Alive, int Count)
+	{
+		Since = std::min(Since + Dt, 60.f);
+		int First = -1, Living = 0;
+		for (int I = 0; I < Count; ++I)
+		{
+			First = Alive[I] && !Had[I] && (First < 0 || Away[I] < Away[First]) ? I : First;
+		}
+		const bool bNow = First >= 0 && Since >= Between;
+		for (int I = 0; I < Count; ++I)
+		{
+			if (Alive[I] && !Had[I] && !(bNow && I == First))
+			{
+				Alive[I] = false;
+			}
+			Living += Alive[I] ? 1 : 0;
+		}
+		Since = bNow ? 0.f : Since;
+		return Living;
+	}
+
+private:
+	float Since = 60.f;
+};
 } // namespace GTPFaceLife

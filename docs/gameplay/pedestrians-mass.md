@@ -469,6 +469,24 @@ made of, how long it takes to wake one, and how far an upper lid goes when it sh
 `CrowdSameSize`, `CrowdBuilds` and `CrowdOwnWalks` can also be set in `DefaultGame.ini`, section `[GTPCrowdSwitches]`; the
 command line wins.
 
+**A face wakes without being noticed.** Each first waking cost 11 to 22 ms of the game thread in one frame (films of 26/12, 59 more
+frames under 58 a second in a flight of a minute): the instance and City Sample's rig were made then, a second time, and the
+first pose was made at once on the game thread. All of it is made with the body now, at the start; each face makes one pose
+then, a body a frame, so the rig is warm; and a face that wakes makes its first pose in its own tick, on the animation
+threads (`UGTPFaceMesh`). One wakes at a time, every half second at most, the nearest first (`GTPFaceLife::FTurns`). Log:
+`crowd: faces waking: ...`, with the time of a first pose and how many of the frames that made one were slow.
+`CrowdFacesReady=0`: as before.
+
+**The foot that is down stays where it landed (`GTPFootHold.h`, tested by `tools/pedestrians/foot_hold_test.cpp`).** A foot slipped 4
+to 5 cm a step on average in the films of 26/12, three quarters of it across the way he goes, hardly less with the walks of
+their own: most steps were clean and one in eight slipped by over 10 cm. Those belong to whoever is moved while his loop
+walks straight on: let past, on his way back to his line, round a corner. Two things now. The body turns towards the way it
+really goes, up to 35 degrees, and the head keeps looking along the walkway (`CrowdWayLean=0`: as before). And for the 8
+people nearest in the picture the leg bends so that the ball of the foot stays where it landed, up to 16 cm from where the
+loop has it; it comes back in the air (`CrowdFeetHeld=N`, 0: nobody). What the pose of a frame needs is known one frame
+late, so the rate it goes at is carried over; in the test a foot that slips 15 cm is held within 2. Log: `crowd: feet held: ...`, with
+the slip of the held feet and what it would have been.
+
 **The same hair at the end of the street and under one's nose (`GTPCrowdHair.h`, `-CrowdSameHair=0`: as before).** Past
 twenty-five metres everybody had the same short paint on the skull, and near by the hair of whichever body was free: a
 bun came to somebody, a ponytail to somebody else. A person now has a style of his own, drawn from his number, and City
