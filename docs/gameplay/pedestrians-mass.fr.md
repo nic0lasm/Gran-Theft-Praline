@@ -85,6 +85,13 @@ Depuis le candidat 64 la foule porte les cheveux de City Sample, montés comme C
 - **Plus loin, le maillage de cheveux lointain** de la coiffure sur la tête : un maillage statique est fixé à l'os `head`,
   remis en place par l'inverse de la pose de référence de cet os ; un maillage squelettique suit la pose du corps comme un
   vêtement.
+  **L'inverse seul n'est juste que sur un corps aussi large que haut** (`GTPBoneHang.h`, `-CrowdHairOnHead=0`). Le moteur
+  multiplie les échelles axe par axe, chacune dans son repère, et le premier axe de l'os de la tête pointe vers le haut :
+  le chemin de la tête aux pieds prenait la largeur du corps, la tête sa hauteur. Quelqu'un de 8 % plus étroit portait
+  ses cheveux 13 cm au-dessus du crâne, comme un chignon ; quelqu'un de 4 % plus large 6 cm trop bas, un bandeau sur les
+  yeux, dès dix mètres (film du 26/12/2026). La place est maintenant calculée pour la taille du corps, à nouveau chaque
+  fois qu'elle change (`SetSize`), pour le groom aussi. Journal : `crowd: hair on the head: for the width of the bodies
+  it was up to N cm off`. Ni compilé ni vu au moment d'écrire.
 - **Sous les deux, peint sur le visage** : sur chaque matériau du visage qui a le `HairAttributeMap` du matériau de tête,
   une instance dynamique prend la texture précalculée de la coiffure, des sourcils précalculés (`EyebrowsAttributeMap`)
   et `ShowBakedGroomTextures` (seulement une texture du même genre que celle qu'elle remplace, virtuelle ou non).

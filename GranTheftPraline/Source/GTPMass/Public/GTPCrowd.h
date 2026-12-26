@@ -607,6 +607,8 @@ private:
 	int32 GarmentsDyed = 0;
 	int32 BodiesColoured = 0;
 	int32 SameBodyAgain = 0;
+	/** How far from the head (cm) the hair of the bodies would be for their width (GTPBoneHang.h), the most since the start. */
+	float HairWasOff = 0.f;
 	/** Who had each near body last: whoever comes back finds his own face again, if nobody took it meanwhile. */
 	TArray<int32> NearLast;
 	TArray<double> NearFreeSince;

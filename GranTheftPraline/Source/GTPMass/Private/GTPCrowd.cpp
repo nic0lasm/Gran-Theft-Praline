@@ -3392,7 +3392,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				// The body looks along +Y as the far mesh does, and the engine multiplies the scales axis by axis, each in its own
 				// space: the first number of the actor is the width of the body.
 				const GTPBodyKinds::FSize Size = GTPBodyKinds::NearSizeOf(Far->Size, Far->Build, NearBuild[Free]);
-				NearActors[Free]->SetActorScale3D(FVector(Size.Side, Size.Front, Size.Up));
+				HairWasOff = FMath::Max(HairWasOff, NearActors[Free]->SetSize(FVector(Size.Side, Size.Front, Size.Up)));
 			}
 			++BodiesGiven;
 			BodiesOfAnotherBuild += Far->Build != NearBuild[Free] ? 1 : 0;
@@ -3489,6 +3489,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				bColours ? TEXT("the same from afar and near") : TEXT("those of the body (-CrowdColours=0)"), BodiesColoured, GarmentsDyed, SameBodyAgain, LooksPassedOver);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: builds: %s; %d bodies given since the start, %d of another build for want of a free one"),
 				bBuilds ? TEXT("on") : TEXT("off (-CrowdBuilds=0)"), BodiesGiven, BodiesOfAnotherBuild);
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: hair on the head: for the width of the bodies it was up to %.1f cm off, put right unless CrowdHairOnHead=0"), HairWasOff);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: faces: %s; %d live now, %d at most of %d, within %.0f m; woken %d times, %.2f ms the slowest; an upper lid went %.2f cm when it shut%s"),
 				AGTPPedestrian::FacesLive() ? TEXT("on") : TEXT("off (-CrowdFaces=0)"), FacesNow, MostFaces, FaceRules.Most, FaceRules.Within / 100.f, FacesWoken, 1000.0 * SlowestWake, LidMoved,
 				FacesWoken > 20 && LidMoved < 0.2 ? TEXT(": THE FACES DO NOT ANSWER") : TEXT(""));

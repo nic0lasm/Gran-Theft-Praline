@@ -245,6 +245,12 @@ jobs:
           /tmp/body_kinds_test
           printf '#include "GTPBodyKinds.h"\nint main() { return 0; }\n' > /tmp/hdr_body_kinds.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_body_kinds.cpp
+      - name: Hair hung from the head bone is on the head, narrow or broad
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/bone_hang_test.cpp -o /tmp/bone_hang_test
+          /tmp/bone_hang_test
+          printf '#include "GTPBoneHang.h"\nint main() { return 0; }\n' > /tmp/hdr_bone_hang.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_bone_hang.cpp
       - name: A passer-by further off is lighter, by less than a pixel
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/person_cost_test.cpp -o /tmp/person_cost_test
