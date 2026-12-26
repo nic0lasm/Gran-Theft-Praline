@@ -96,6 +96,8 @@ struct GTPMASS_API FGTPCrowdLookFragment : public FMassFragment
 	/** What his far mesh is shown doing (GTPFarPeople), and whether it was ever told. */
 	bool bFarPlaying = false;
 	GTPFarPeople::FPlayback FarPlayback;
+	/** Where his far mesh and its hair were last sent to the renderer. */
+	GTPFarPeople::FDrawn FarSent;
 	/** Drawn as a full character this frame (the instance is hidden). */
 	bool bNear = false;
 	/** His hair (GTPCrowdHair.h): which of the crowd's styles for his sex, its shade, and its instance over his far mesh. */
@@ -198,6 +200,11 @@ public:
 
 	/** From the representation processor, once a frame: distant people drawn walking and standing, and those whose loop was changed. */
 	void ReportFar(int32 Walking, int32 Standing, int32 Changed, int32 HairShown);
+	/** And how many far bodies and how much of their hair were sent to the renderer, of how many people. */
+	void ReportSent(int32 Bodies, int32 Hair, int32 People);
+	/** What of the far people is sent again, and the camera it is judged from. */
+	const GTPFarPeople::FSending& GetFarSending() const { return FarSending; }
+	GTPFarPeople::FEye GetFarEye() const;
 
 	/**
 	 * Puts somebody on a walkway between the spawn distances from the player, on the ground; false when there is no
@@ -975,8 +982,18 @@ private:
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> FarInstances;
 
 	bool bFarPeople = false;
-	/** -CrowdRedraw=0: the far meshes are not sent whole to the renderer again each frame, only what changed. */
-	bool bFarRedraw = true;
+	/** CrowdRedraw=1: the far meshes are made again whole for the renderer at each frame, as before; 0: only what changed is sent. */
+	bool bFarRedraw = false;
+	/** CrowdFarSend=0: everybody is sent at each frame, seen or not, as before. */
+	GTPFarPeople::FSending FarSending;
+	/** CrowdFarPlain=0: far bodies and their hair are in the distance fields and the scene of the bounced light, as before. */
+	bool bFarPlain = true;
+	/** Leaves a far mesh out of these; before it is registered. */
+	void MakeFarPlain(UInstancedStaticMeshComponent* Made) const;
+	int64 FarBodiesSent = 0;
+	int64 FarHairSent = 0;
+	int64 FarPeopleAsked = 0;
+	int32 FarFrames = 0;
 	int32 FarWalkingNow = 0;
 	int32 FarStandingNow = 0;
 	int32 FarChanges = 0;

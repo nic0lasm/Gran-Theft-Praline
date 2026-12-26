@@ -164,9 +164,8 @@ ou une femme de la foule lointaine de City Sample (`FarManMesh`, `FarWomanMesh` 
 - **Journal** : au départ `crowd: distant people: dressed, standing or walking (…)` ou `crowd: distant people: one still
   stand-in for everybody (…)` ; toutes les 10 s `crowd: distant people: N walking, N standing; since the start: N
   changes of loop or of pace`.
-- **`-CrowdRedraw=0`** : les maillages lointains ne sont plus redonnés entiers au rendu à chaque image, seulement ce qui
-  a changé. À essayer contre la traînée que certains passants laissent derrière eux ; pas par défaut tant qu'on ne l'a
-  pas vu marcher.
+- **`CrowdRedraw=0`**, par défaut depuis le 26 décembre : les maillages lointains ne sont plus redonnés entiers au rendu à
+  chaque image, seulement ce qui a changé (voir « Ce que les gens au loin coûtent au fil de rendu »). 1 : comme avant.
 - **Vérifié hors moteur** (`tools/pedestrians/far_people_test.cpp`) : 300 personnes pendant dix minutes, aucune pose qui
   saute, des pieds à moins de 10 % de la vitesse, 1,3 personne écrite par image.
 - **Critère, écrit avant les passes** : sur les mêmes images de rue de jour et de nuit, personne de nu, de blanc ou de
@@ -483,6 +482,24 @@ partie est regagnée par le niveau de détail : au-delà de 18 m de la caméra, 
 l'écran) et où les gens étaient tenus au précédent, ce dernier peut être pris, avec moitié moins de sommets et de triangles, son contour à un
 cinquième de pixel près. Journal : « crowd: shadows: N full characters, N of them cast the shadow of all they wear », « crowd: on the card ».
 Test : `person_cost_test.cpp`. Ni compilé ni vu à l'écriture.
+
+**Ce que les gens au loin coûtent au fil de rendu (`CrowdRedraw`, 0 ; 1 : comme avant. `CrowdFarPlain`, 1 ; 0 : comme avant. `CrowdFarSend`, 1 ; 0 : comme avant).**
+C'est le fil de rendu qui tient l'image maintenant. Trois choses étaient refaites à chaque image pour des gens au loin :
+
+- *Les corps lointains étaient refaits en entier* (`CrowdRedraw=1`) : leurs deux maillages quittaient la scène du rendu et y revenaient à chaque
+  image, 300 personnes à chaque fois, en marche ou non. Cela date de la première foule habillée, où l'on cherchait la traînée derrière eux ; elle n'en
+  venait pas. Leurs cheveux ne sont jamais passés par là, on ne dit que qui a bougé, et ils tiennent sur les têtes : les corps font maintenant de même.
+- *Corps et cheveux étaient dans les champs de distance* (`CrowdFarPlain=0`), qui les réécrivaient à chaque image : 0,1 ms mesuré pour les seuls
+  cheveux le 26 décembre. Un champ de distance connaît la pose du maillage, bras écartés, et non la marche que donne la matière ; les personnages
+  complets n'y sont pas non plus.
+- *Tout le monde était envoyé à chaque image* (`CrowdFarSend=0`), y compris les personnages complets dont le corps lointain est rangé et les gens
+  arrêtés. Quelqu'un l'est maintenant quand il est décalé d'un tiers de pixel, corps et cheveux ensemble. À plus de 40 m, et 25 degrés hors de
+  l'image, d'un demi-mètre.
+
+Vérifié hors moteur (`far_people_test.cpp` : 270 personnes, une minute, la caméra qui tourne vite) : 62 envoyées par image au lieu de 270, et personne dans l'image n'est
+jamais décalé de plus d'un tiers de pixel. Journal : « crowd: far people for the renderer: N bodies and N heads of hair sent a frame, of N people ».
+Ni compilé ni vu à l'écriture : à regarder sur film, les gens au loin qui marchent, s'arrêtent, deviennent des personnages complets et redeviennent
+lointains, avec leurs cheveux, de jour et de nuit.
 
 **D'abord une machine au calme.** Le 26 décembre, le fil de jeu de la fuite est passé de 11,0 à 13,7 ms entre deux versions, et la version
 n'y était pour rien : la marche de toute la foule, le même code pour les mêmes gens, prenait 0,24 ms par image dans tous les journaux

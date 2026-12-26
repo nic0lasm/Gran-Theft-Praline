@@ -151,8 +151,8 @@ material).
 - **Log**: at the start `crowd: distant people: dressed, standing or walking (…)` or `crowd: distant people: one still
   stand-in for everybody (…)`; every 10 s `crowd: distant people: N walking, N standing; since the start: N changes of
   loop or of pace`.
-- **`-CrowdRedraw=0`**: the far meshes are not handed whole to the renderer again each frame, only what changed. To try
-  against the trail some distant people leave behind them; not the default until it is seen to work.
+- **`CrowdRedraw=0`**, the default since 26 December: the far meshes are not handed whole to the renderer again each frame,
+  only what changed (see "What distant people cost the render thread"). 1: as before.
 - **Checked offline** (`tools/pedestrians/far_people_test.cpp`): 300 people for ten minutes, no pose that jumps, feet
   within 10 % of the speed, 1.3 people written per image.
 - **Criterion, written before the runs**: in the same street pictures by day and by night, nobody naked, white or still
@@ -445,6 +445,21 @@ maps instead of 94 and 150, more for those between 20 and 40 m. Part of it comes
 the pack itself goes to its last level (a tenth of the screen) and where people were held at the one before, that last one may be taken, with half the
 vertices and triangles, its outline off by a fifth of a pixel. Log: "crowd: shadows: N full characters, N of them cast the shadow of all they
 wear", "crowd: on the card". Test: `person_cost_test.cpp`. Not compiled nor seen when written.
+
+**What distant people cost the render thread (`CrowdRedraw`, 0; 1: as before. `CrowdFarPlain`, 1; 0: as before. `CrowdFarSend`, 1; 0: as before).**
+The render thread is what holds the image now. Three things were done again at each frame for people far away:
+
+- *The far bodies were made again whole* (`CrowdRedraw=1`): their two meshes left the renderer's scene and came back into it at each image,
+  300 people each time, walking or not. It dates from the first dressed crowd, where the trail behind them was looked for; the trail was not due to it.
+  Their hair never went through this, it is only told who moved, and it stays on the heads: the bodies now do the same.
+- *Bodies and hair were in the distance fields* (`CrowdFarPlain=0`), which wrote them again at each image: 0.1 ms measured for the hair alone
+  on 26 December. A distance field knows the pose of the mesh, arms out, and not the walk the material gives; full characters are not in it either.
+- *Everybody was sent at each image* (`CrowdFarSend=0`), full characters whose far body is put away and people who stand included. Now one is sent
+  when he is off by a third of a pixel, body and hair together. More than 40 m away, and 25 degrees out of the picture, by half a metre.
+
+Checked offline (`far_people_test.cpp`: 270 people, a minute, the camera going round fast): 62 sent a frame instead of 270, and nobody in the picture is ever off by more than
+a third of a pixel. Log: "crowd: far people for the renderer: N bodies and N heads of hair sent a frame, of N people". Not compiled nor seen when written:
+to be looked at on a film, distant people who walk, stand, become full characters and go back, with their hair, by day and by night.
 
 **A quiet machine first.** On 26 December the game thread of the flight went from 11.0 to 13.7 ms between two versions, and it was not the
 version: the walking of the whole crowd, the same code on the same people, took 0.24 ms a frame in every log until then, 0.33 for that hour, and
