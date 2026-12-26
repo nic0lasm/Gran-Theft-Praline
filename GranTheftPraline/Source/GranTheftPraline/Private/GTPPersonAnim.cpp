@@ -31,6 +31,7 @@ protected:
 		FAnimInstanceProxy::PreUpdate(Instance, DeltaSeconds);
 		Shown.Reset();
 		HeadYaw = 0.f;
+		ShoulderYaw = 0.f;
 		SeatPart = 0.f;
 		bFlinches = false;
 		bGestures = false;
@@ -39,6 +40,7 @@ protected:
 		{
 			Person->Loops.Advance(DeltaSeconds);
 			HeadYaw = Person->HeadYaw;
+			ShoulderYaw = Person->ShoulderYaw;
 			FootOff[0] = Person->FootOff[0];
 			FootOff[1] = Person->FootOff[1];
 			Person->Blows.Advance(DeltaSeconds);
@@ -144,6 +146,14 @@ protected:
 				// He keeps looking where he looked: the head does not turn with the shoulders.
 				Turn(Output, Neck, FQuat(FVector::UpVector, FMath::DegreesToRadians(-0.4f * BlowTurn)) * LeanTo(BlowHead, 0.4f));
 				Turn(Output, Head, FQuat(FVector::UpVector, FMath::DegreesToRadians(-0.4f * BlowTurn)) * LeanTo(BlowHead, 0.6f));
+			}
+			if (FMath::Abs(ShoulderYaw) > 0.3f && SeatPart <= 0.f)
+			{
+				// Half in the small of the back, half higher up, and taken back by the neck. Before the arms, as above.
+				Turn(Output, FName(TEXT("spine_02")), FQuat(FVector::UpVector, FMath::DegreesToRadians(0.5f * ShoulderYaw)));
+				Turn(Output, FName(TEXT("spine_04")), FQuat(FVector::UpVector, FMath::DegreesToRadians(0.5f * ShoulderYaw)));
+				Turn(Output, Neck, FQuat(FVector::UpVector, FMath::DegreesToRadians(-0.4f * ShoulderYaw)));
+				Turn(Output, Head, FQuat(FVector::UpVector, FMath::DegreesToRadians(-0.6f * ShoulderYaw)));
 			}
 			if (FMath::Abs(HeadYaw) > 0.5f)
 			{
@@ -529,6 +539,7 @@ private:
 	}
 
 	float HeadYaw = 0.f;
+	float ShoulderYaw = 0.f;
 	FVector FootOff[2] = {FVector::ZeroVector, FVector::ZeroVector};
 	bool bFlinches = false;
 	float BlowBack[2] = {0.f, 0.f};

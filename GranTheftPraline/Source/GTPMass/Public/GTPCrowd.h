@@ -997,6 +997,18 @@ private:
 	int32 PairsInOneAnother = 0;
 	int32 PairsWithoutSpace = 0;
 	int32 MostPairsInOneAnother = 0;
+	/** Who walks looks two seconds ahead and steps aside in time (GTPSidestep.h; CrowdAvoid=0: when he is there), and turns his shoulders to pass (CrowdShoulders=0: not). */
+	bool bAvoid = true;
+	bool bShoulders = true;
+	/** Pairs drawn under 40 cm within 25 m of the player since the last line, the nearest two came, who is held up, and what it takes (ms). */
+	int32 PairsNearPlayer = 0;
+	double NearestPair = 1.e9;
+	int32 HeldUpNow = 0;
+	int32 MostHeldUp = 0;
+	double MostShoulders = 0.0;
+	double SpaceSum = 0.0;
+	double SpaceMost = 0.0;
+	int32 SpaceCount = 0;
 	int32 PutOutOfWalls = 0;
 	int32 HiddenAtCamera = 0;
 	/** Puts the near characters clear of one another, of the player and of the walls (-CrowdSpace=0: as the graph has them). */

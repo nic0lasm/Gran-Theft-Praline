@@ -9,6 +9,8 @@
 using namespace GTPBodySpace;
 
 static int Failures = 0;
+/** The same for who walks, whether he steps aside at the last moment or in time (GTPSidestep.h; more in sidestep_test.cpp). */
+static FSettings S;
 
 static void Check(bool bOk, const char* What, float Value)
 {
@@ -42,7 +44,6 @@ static float Nearest(const std::vector<FBody>& Bodies)
 /** Runs Seconds; returns the nearest any two came to each other after the first Skip seconds, and the longest move of a frame. */
 static float Run(std::vector<FBody>& Bodies, FPlayer& Player, float PVX, float Seconds, float Skip, float Fps, float& OutJump)
 {
-	const FSettings S;
 	const float Dt = 1.f / Fps;
 	float Least = 1.e9f;
 	OutJump = 0.f;
@@ -70,13 +71,14 @@ static float Run(std::vector<FBody>& Bodies, FPlayer& Player, float PVX, float S
 
 int main()
 {
-	const FSettings S;
 	FPlayer Nobody;
 	float Jump = 0.f;
 
-	for (const float Fps : {20.f, 60.f, 144.f})
+	for (const float Rate : {20.f, 60.f, 144.f, -20.f, -60.f, -144.f})
 	{
-		std::printf("-- %.0f frames a second\n", static_cast<double>(Fps));
+		const float Fps = std::fabs(Rate);
+		S.bInTime = Rate < 0.f;
+		std::printf("-- %.0f frames a second%s\n", static_cast<double>(Fps), S.bInTime ? ", aside in time" : "");
 		{
 			std::vector<FBody> B{At(0.f, 0.f), At(5.f, 3.f), At(12.f, -4.f)};
 			const float Least = Run(B, Nobody, 0.f, 4.f, 1.5f, Fps, Jump);

@@ -60,6 +60,8 @@ public:
 
 	/** Turns the head on top of the loop, to the right when positive (degrees). No effect without BlendsLoops. */
 	void TurnHead(float Degrees);
+	/** Turns the shoulders on the hips, the head left where it looks (GTPBodySpace.h: he lets somebody by close to him). */
+	void TurnShoulders(float Degrees);
 
 	/** From the next pose on, a foot (0 left, 1 right) this far from where the loops have it, in the street (GTPFootHold.h); and how far it is now. */
 	void HoldFoot(int32 Side, const FVector& Off);

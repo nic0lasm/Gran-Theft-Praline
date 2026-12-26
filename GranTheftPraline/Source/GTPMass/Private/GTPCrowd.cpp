@@ -331,6 +331,12 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 Space = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdSpace="), Space);
 	bBodySpace = Space != 0;
+	int32 Avoid = 1;
+	GTPCrowdSwitch::Read(TEXT("CrowdAvoid"), Avoid);
+	bAvoid = Avoid != 0;
+	int32 Shoulders = 1;
+	GTPCrowdSwitch::Read(TEXT("CrowdShoulders"), Shoulders);
+	bShoulders = Shoulders != 0;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdNeckTuck="), CrowdNeckTuckCm);
 	int32 Hair = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdHair="), Hair);
@@ -3143,7 +3149,9 @@ void UGTPCrowdSubsystem::KeepApart(float DeltaTime)
 		return;
 	}
 	const double Now = World->GetTimeSeconds();
-	const GTPBodySpace::FSettings Room;
+	GTPBodySpace::FSettings Room;
+	Room.bInTime = bAvoid;
+	Room.ShoulderMost = bShoulders ? Room.ShoulderMost : 0.f;
 	std::vector<GTPBodySpace::FBody> Standing;
 	std::vector<std::size_t> SlotOf;
 	for (int32 Slot = 0; Slot < NearActors.Num(); ++Slot)
@@ -3161,6 +3169,8 @@ void UGTPCrowdSubsystem::KeepApart(float DeltaTime)
 		Body.VX = W->Speed * FMath::Cos(Heading);
 		Body.VY = W->Speed * FMath::Sin(Heading);
 		Body.PlayerGap = W->Act.Do == GTPNature::EDo::Fight && !W->Act.IsWaiting() ? GTPNature::FBlows().Room : 0.f;
+		Body.OwnPace = Settings.WalkSpeed * W->Walker.SpeedScale;
+		Body.bLeaps = W->Walker.DodgeTimeLeft > 0.f;
 		Body.bStays = W->Walker.Down > 0.f || (W->Act.Stands() && W->Act.Do == GTPNature::EDo::Cower);
 		if (Body.bFresh || Now >= NearWallLook[At])
 		{
@@ -3256,7 +3266,12 @@ void UGTPCrowdSubsystem::KeepApart(float DeltaTime)
 		}
 		Solid.insert(Solid.end(), OnPavement.begin(), OnPavement.end());
 	}
+	const double Before = FPlatformTime::Seconds();
 	GTPBodySpace::Step(Standing, Player, DeltaTime, Room, Solid);
+	const double Took = (FPlatformTime::Seconds() - Before) * 1000.0;
+	SpaceSum += Took;
+	SpaceMost = FMath::Max(SpaceMost, Took);
+	++SpaceCount;
 	DrawnInThing = GTPBodySpace::WithinCars(Standing, OnPavement);
 	MostDrawnInThing = FMath::Max(MostDrawnInThing, DrawnInThing);
 	DrawnInCar = GTPBodySpace::WithinCars(Standing, Cars);
@@ -3264,6 +3279,30 @@ void UGTPCrowdSubsystem::KeepApart(float DeltaTime)
 	PairsWithoutSpace = GTPBodySpace::PairsNearer(Standing, 40.f, true);
 	PairsInOneAnother = GTPBodySpace::PairsNearer(Standing, 40.f, false);
 	MostPairsInOneAnother = FMath::Max(MostPairsInOneAnother, PairsInOneAnother);
+	// The same where the player can see it, the most at once and the nearest two came.
+	int32 PairsHere = 0;
+	const auto IsHere = [this](const GTPBodySpace::FBody& Body)
+	{
+		return FMath::Square(Body.X + Body.PushX - PlayerLocation.X) + FMath::Square(Body.Y + Body.PushY - PlayerLocation.Y) < FMath::Square(2500.0);
+	};
+	for (std::size_t One = 0; One < Standing.size(); ++One)
+	{
+		if (!IsHere(Standing[One]))
+		{
+			continue;
+		}
+		for (std::size_t Other = One + 1; Other < Standing.size(); ++Other)
+		{
+			const double Apart = GTPBodySpace::Distance(Standing[One], Standing[Other]);
+			if (Apart < 200.0 && IsHere(Standing[Other]))
+			{
+				NearestPair = FMath::Min(NearestPair, Apart);
+				PairsHere += Apart < 40.0 ? 1 : 0;
+			}
+		}
+	}
+	PairsNearPlayer = FMath::Max(PairsNearPlayer, PairsHere);
+	HeldUpNow = 0;
 	// Somebody the camera stands in is not drawn: his hair filled the picture.
 	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(World, 0);
 	const FVector Eye = Camera ? Camera->GetCameraLocation() : FVector(0.0, 0.0, 1.e6);
@@ -3271,7 +3310,14 @@ void UGTPCrowdSubsystem::KeepApart(float DeltaTime)
 	{
 		const std::size_t At = SlotOf[Index];
 		GTPBodySpace::FBody& Body = Standing[Index];
-		const FGTPCrowdWalkerFragment* W = WalkerOf(NearEntity[static_cast<int32>(At)]);
+		FGTPCrowdWalkerFragment* W = WalkerOf(NearEntity[static_cast<int32>(At)]);
+		if (W && bAvoid)
+		{
+			// Held up by others: his place on the graph waits for his body.
+			W->Walker.Among = Body.Part;
+			HeldUpNow += Body.Part < 0.5f ? 1 : 0;
+			MostShoulders = FMath::Max(MostShoulders, static_cast<double>(FMath::Abs(Body.Shoulders)));
+		}
 		if (W && W->Errand.Kind == GTPErrand::EKind::Bench && W->Errand.Phase == GTPErrand::EPhase::There)
 		{
 			// Who sits is not pushed along his bench by whoever walks past.
@@ -3293,6 +3339,7 @@ void UGTPCrowdSubsystem::KeepApart(float DeltaTime)
 		HiddenAtCamera += bIn && !bWas ? 1 : 0;
 		NearAtCamera[At] = bIn;
 	}
+	MostHeldUp = FMath::Max(MostHeldUp, HeldUpNow);
 }
 
 void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
@@ -3621,6 +3668,15 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			}
 			UE_LOG(LogGTPCrowd, Log, TEXT("crowd: room: %s; pairs of people one in the other (under 40 cm) %d now (most %d), %d where the graph has them; since the start: %d put out of a wall, %d not drawn because the camera was in them"),
 				bBodySpace ? TEXT("on") : TEXT("off (-CrowdSpace=0)"), PairsInOneAnother, MostPairsInOneAnother, PairsWithoutSpace, PutOutOfWalls, HiddenAtCamera);
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: stepping aside: %s, shoulders %s; within 25 m of the player since the last line: %d pairs under 40 cm at most, the nearest two %.0f cm apart; %d held up by others now (%d at most); shoulders turned %.0f degrees at most; it takes %.3f ms a frame, %.3f at most"),
+				bAvoid ? TEXT("two seconds ahead") : TEXT("when they are there (CrowdAvoid=0)"), bShoulders ? TEXT("turned") : TEXT("as the walk has them (CrowdShoulders=0)"),
+				PairsNearPlayer, NearestPair < 1.e8 ? NearestPair : 0.0, HeldUpNow, MostHeldUp, MostShoulders, SpaceCount > 0 ? SpaceSum / SpaceCount : 0.0, SpaceMost);
+			PairsNearPlayer = 0;
+			NearestPair = 1.e9;
+			MostHeldUp = 0;
+			MostShoulders = 0.0;
+			SpaceSum = SpaceMost = 0.0;
+			SpaceCount = 0;
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: before the gun: %s; the player aimed for %.1f s since the last line; two seconds later the nearest was at %.0f cm (0: nobody near), %.1f people on average nearer than they should; hands up: %s; %d step back now, %d at most"),
 				ArmedRoom > 0 ? *FString::Printf(TEXT("people leave him %d cm"), ArmedRoom) : TEXT("the room of everybody (CrowdArmedRoom=0)"), AimedFor, NearestToGun < 1.e8 ? NearestToGun : 0.0,
 				AimedFor > 0.0 ? WithinGun / AimedFor : 0.0, WorksHandsUp() ? TEXT("elbows at the shoulders") : TEXT("the baked loop (CrowdHandsUp=0 or -CrowdLife=0)"), SteppingBack, MostSteppingBack);
@@ -3777,6 +3833,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 		{
 			Own.bLooked = false;
 			MoveLegs(Slot, Actor, *W, Drawn, PlayerDistance, DeltaTime);
+			Actor->TurnShoulders(Room.Shoulders);
 			for (int32 Side = 0; Side < 2 && !Own.bLooked; ++Side)
 			{
 				// He stands, runs or is not one of those held: his feet go back to where the loops have them.

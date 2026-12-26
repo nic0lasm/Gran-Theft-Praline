@@ -369,7 +369,8 @@ d'une vitrine.
 
 - **La règle** (`GTPBodySpace.h`, sans moteur, `tools/pedestrians/body_space_test.cpp` en CI) : chacun garde sa place sur le
   graphe et son corps est dessiné à côté, par une poussée qui vient quand quelqu'un est trop près et s'en va avec lui. 58 cm entre
-  deux personnes, 62 avec le joueur, jamais plus de 1,1 m de sa place. Qui marche s'écarte de qui il va croiser à moins de 1,6 m.
+  deux personnes, 62 avec le joueur, jamais plus de 1,1 m de sa place. Qui marche s'écarte de qui il va croiser à moins de 1,6 m
+  (depuis, à temps, deux secondes avant : « S'écarter à temps » plus bas).
   Pour les personnages complets, près du joueur, seulement.
 - **Les murs** (`UGTPCrowdSubsystem::LookForWall`) : quatre fois par seconde pour chacun, deux tracés côte à côte de la rue vers les
   façades, objets fixes seulement. Les deux doivent s'arrêter à peu près au même endroit : un poteau n'est pas un mur. Qui est à
@@ -788,6 +789,19 @@ lent le double quand le trottoir est assez large et reste derrière sinon, trois
 autour de la rue de la République : quelqu'un à moins de 45 cm d'un autre 3,95 puis 1,33 % du temps, trois autres à moins de
 1,5 m 1,01 puis 0,68 %, allure gardée à 99 %. Ce qui reste : surtout des gens qui traversent ensemble. Test :
 `tools/pedestrians/walk_flow_test.cpp` ; journal : « crowd: letting others pass ».
+
+**S'écarter à temps** (`GTPSidestep.h`, `CrowdAvoid=0` : comme avant). Sur le film du 26 décembre, un homme croise deux personnes de
+front sur un passage piéton et passe à travers les deux, bras et torse compris. La poussée qui sépare les corps venait quand quelqu'un
+était à 1,6 m, une demi-seconde avant la rencontre, celles de deux personnes s'annulaient, et les lignes du graphe ne changent pas sur
+un passage. Qui a un corps près du joueur regarde maintenant deux secondes devant lui : chaque personne qu'il rencontrerait écarte les
+façons de continuer qui finissent dans elle, chacun des deux fait sa moitié du détour (évitement réciproque optimal), et il prend parmi celles qui
+restent la plus proche de la sienne, entre deux personnes comme à côté d'une seule. Il revient à sa ligne sans hâte. Retenu, sa place sur le
+graphe l'attend ; retenu une seconde, il se fait plus étroit et prend sur sa droite. En dernier recours deux corps se séparent à 42 cm. Le joueur,
+son arme, les voitures et les murs gardent leurs règles. Qui passe à moins de 85 cm de quelqu'un recule l'épaule de ce côté, jusqu'à
+26 degrés, et regarde toujours devant lui (`CrowdShoulders=0` : non) ; pas deux personnes qui marchent ensemble. Hors du jeu, sur les
+trottoirs de la carte où le film a été fait, 36 corps, deux minutes et demie : 8 fois quelqu'un à travers un autre à moins de 25 m, puis
+aucune ; d'un côté à l'autre 54 fois par minute de marche, puis 5 ; personne retenu plus d'une seconde ; environ 0,02 ms par image. Test :
+`tools/pedestrians/sidestep_test.cpp` ; journal : « crowd: stepping aside ». Pas vu en jeu à l'écriture.
 
 Hors du jeu, sur les trottoirs de la ville (`tools/pedestrians/walk_purpose_test.cpp <Carte>.walkways.csv`), par personne
 et par minute : demi-tours 1,00 puis 0,24, traversées commencées 2,27 puis 0,35, et 47 puis 65 m de l'endroit où il était

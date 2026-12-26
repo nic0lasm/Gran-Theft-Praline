@@ -343,7 +343,7 @@ standing in one another, runners merged into one, the player inside somebody, a 
 - **The rule** (`GTPBodySpace.h`, engine-free, `tools/pedestrians/body_space_test.cpp` in CI): a person keeps his place on
   the graph and his body is drawn beside it, by a push that comes when somebody is too near and goes when he has left. 58 cm
   between two people, 62 with the player, never more than 1.1 m from his place. Who walks steps aside for whom he will meet
-  within 1.6 m. For the full characters near the player only.
+  within 1.6 m (since then in time, two seconds ahead: "Stepping aside in time" below). For the full characters near the player only.
 - **Walls** (`UGTPCrowdSubsystem::LookForWall`): four times a second for each, two traces side by side from the street towards
   the facades, static objects only. Both must stop at about the same place, so a post is not a wall. Whoever is less than 34 cm
   from its face is put out of it; deeper than 60 cm nothing of him shows and he is left there.
@@ -726,6 +726,19 @@ second where two ways cross slows down, whoever catches up somebody slower walks
 behind him otherwise, three seconds at most. Offline, 300 people round rue de la République: somebody within 45 cm of somebody
 else 3.95 then 1.33 % of the time, three others within 1.5 m 1.01 then 0.68 %, pace kept 99 %. What is left is mostly people who
 start over a crossing together. Test: `tools/pedestrians/walk_flow_test.cpp`; log: "crowd: letting others pass".
+
+**Stepping aside in time** (`GTPSidestep.h`, `CrowdAvoid=0`: as before). On the film of 26 December a man met two people abreast on a
+crossing and went through both, arms and chest. The push that keeps bodies apart came when somebody was 1.6 m ahead, half a second
+before they met, the pushes of two people took each other back, and the lines of the graph do not change on a crossing. Now whoever
+has a body near the player looks two seconds ahead: everybody he would meet rules out the ways to go on that end in him, each of the
+two does his half of the way round (optimal reciprocal collision avoidance), and he takes the way nearest to his own among those
+left, between two people as well as past one. He comes back to his line at leisure. Held up, his place on the graph waits for him; held up
+for a second he makes himself smaller and bears to his right. As a last resort two bodies part at 42 cm. The player, his gun, cars and
+walls keep their rules. Whoever passes somebody closer than 85 cm turns the near shoulder back, up to 26 degrees, and keeps looking
+before him (`CrowdShoulders=0`: not); two who walk together do not. Offline, on the walkways of the map where the film was made, 36
+bodies, two and a half minutes: 8 times one through another within 25 m, then none; from side to side 54 times a minute walked, then
+5; nobody held longer than 1 s; about 0.02 ms a frame. Test: `tools/pedestrians/sidestep_test.cpp`; log: "crowd: stepping aside". Not
+seen in the game when written.
 
 Offline, on the walkways of the city (`tools/pedestrians/walk_purpose_test.cpp <Map>.walkways.csv`), a person and a
 minute: turned round 1.00 then 0.24 times, stepped onto a crossing 2.27 then 0.35 times, 47 then 65 m from where he was a

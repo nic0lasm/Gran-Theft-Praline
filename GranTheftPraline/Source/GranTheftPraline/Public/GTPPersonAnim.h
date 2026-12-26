@@ -30,6 +30,9 @@ public:
 	/** Turns the head and the neck on top of the loops, to the right when positive (degrees). */
 	void TurnHead(float Degrees) { HeadYaw = Degrees; }
 
+	/** Turns the shoulders on the hips, to the right when positive (degrees); the head keeps looking where it looked. */
+	void TurnShoulders(float Degrees) { ShoulderYaw = Degrees; }
+
 	/**
 	 * What he does with his arms and his head on top of the loops (GTPArms.h). Own: a number between 0 and 1 that is the
 	 * person's. bBag: a bag hangs from his left hand. bSits: a hand that does nothing is on his knee.
@@ -91,6 +94,7 @@ private:
 	FVector SeatAhead = FVector::ForwardVector;
 
 	float HeadYaw = 0.f;
+	float ShoulderYaw = 0.f;
 
 	FVector FootOff[2] = {FVector::ZeroVector, FVector::ZeroVector};
 };

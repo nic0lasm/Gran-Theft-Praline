@@ -716,6 +716,14 @@ void AGTPPedestrian::TurnHead(float Degrees)
 	}
 }
 
+void AGTPPedestrian::TurnShoulders(float Degrees)
+{
+	if (UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance()))
+	{
+		Person->TurnShoulders(Degrees);
+	}
+}
+
 UStaticMeshComponent* AGTPPedestrian::Hold(const TCHAR* Name, bool bRightHand, const FVector& Along, const FVector& Size, const FLinearColor& Colour)
 {
 	// A hand's own axes are not the same in every rig: they are read on its knuckles in the reference pose.

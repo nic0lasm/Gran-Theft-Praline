@@ -283,6 +283,12 @@ jobs:
           /tmp/gaze_test
           printf '#include "GTPBodySpace.h"\nint main() { return 0; }\n' > /tmp/hdr_space.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_space.cpp
+      - name: Passers-by step aside in time and walk through nobody
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/sidestep_test.cpp -o /tmp/sidestep_test
+          /tmp/sidestep_test
+          printf '#include "GTPSidestep.h"\nint main() { return 0; }\n' > /tmp/hdr_sidestep.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_sidestep.cpp
       - name: The road under a lane, not the cornices and signs above it
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/wanted_sim/street_height_test.cpp -o /tmp/street_height_test
