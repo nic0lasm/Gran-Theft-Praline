@@ -23,6 +23,10 @@ M_City_Ground is shared with the original map: it is only read. Steps (idempoten
 GTP_SQUARE_GROUND_MAP is required and never the original map (map_guard.py). GTP_SQUARE_GROUND=0 gives
 M_City_Ground back and takes the hedges away; GTP_SQUARE_GROUND_HEDGES=0 only leaves the hedges out;
 GTP_SQUARE_GROUND_BASINS=0 the rims;
+The streets round the square: with T_StreetGround.png and streets.json of tools/city/street_ground/build.py in
+<GTP_STREET_GROUND_DIR> (default: the folder street_ground beside square_ground), the same duplicate wears their real
+stones, under the sand, the wet and the puddles, on every piece of ground they cross. Without them, or with
+GTP_STREET_GROUND=0, the streets stay as they were; the report says which ("streets").
 GTP_SQUARE_GROUND_MAX=2048 halves the photograph (about 14 -> 6 MB of video memory in all).
 """
 
@@ -55,12 +59,16 @@ ON = os.environ.get("GTP_SQUARE_GROUND", "1") != "0"
 BASINS = ON and os.environ.get("GTP_SQUARE_GROUND_BASINS", "1") != "0"
 STONE = CITY + "/Square/MI_Square_Stone4"
 HEDGES = ON and os.environ.get("GTP_SQUARE_GROUND_HEDGES", "1") != "0"
+STREETS_DIR = os.environ.get("GTP_STREET_GROUND_DIR") or os.path.join(os.path.dirname(SRC.rstrip("/\\")), "street_ground")
+STREETS = ON and os.environ.get("GTP_STREET_GROUND", "1") != "0"
+STREET = "T_StreetGround"
 MAX_SIZE = int(os.environ.get("GTP_SQUARE_GROUND_MAX", "4096"))
 HEDGE_CULL_CM = 25000.0
 FAR_TILE = 6.7                      # a second, wider reading of the tile, turned (its soil: no stone the size of a plate)
 NEAR_GRAIN, FAR_GRAIN = 1.3, 0.45   # how much the grain moves the colour (the tile is 0.5 +- 0.1)
 BUMP = (0.30, 0.55)                 # strength of the grains' relief: packed ground, plus loose gravel
 ROUGH, ROUGH_STONE = 0.95, 0.82
+STEP_CM, STREET_BUMP = 1.5, 2.5     # the relief of the setts: how fast the picture darkens towards the joints
 
 eal = unreal.EditorAssetLibrary
 mel = unreal.MaterialEditingLibrary
@@ -72,9 +80,9 @@ def log(msg):
     unreal.log_warning("[SquareGround] " + msg)
 
 
-def import_texture(name, srgb, clamp):
+def import_texture(name, srgb, clamp, src=SRC):
     task = unreal.AssetImportTask()
-    for k, v in dict(filename=os.path.join(SRC, name + ".png"), destination_path=ROOT, automated=True,
+    for k, v in dict(filename=os.path.join(src, name + ".png"), destination_path=ROOT, automated=True,
                      replace_existing=True, save=True).items():
         task.set_editor_property(k, v)
     tools.import_asset_tasks([task])
@@ -140,69 +148,164 @@ def find_sand(walk):
     return sand[0], (rough or [None])[0], (normal or [None])[0]
 
 
-def lay(mat, plan, tex):
-    """The photograph, its kinds and its grain wired in place of the sand."""
-    walk = Walk(mat)
-    sand, rough, normal = find_sand(walk)
-    count = [0]
+class Wires:
+    """New nodes of a material and their links. row: where the first ones stand in the graph."""
 
-    def node(cls, **values):
-        count[0] += 1
-        e = mel.create_material_expression(mat, cls, -5200 + 180 * (count[0] % 8), 140 * (count[0] // 8))
+    def __init__(self, mat, tex, row=0):
+        self.mat, self.tex, self.count, self.flat_slopes = mat, tex, 8 * row, False
+
+    def node(self, cls, **values):
+        self.count += 1
+        e = mel.create_material_expression(self.mat, cls, -5200 + 180 * (self.count % 8), 140 * (self.count // 8))
         for k, v in values.items():
             e.set_editor_property(k, v)
         return e
 
-    def link(a, b, *inputs, out=""):
+    def link(self, a, b, *inputs, out=""):
         if not any(mel.connect_material_expressions(a, out, b, i) for i in inputs or ("", "Input", "X")):
             raise RuntimeError("cannot connect %s to %s" % (a.get_name(), b.get_name()))
 
-    def pair(cls, a, b, out_a="", out_b=""):
-        e = node(cls)
-        link(a, e, "A", out=out_a)
-        link(b, e, "B", out=out_b)
+    def pair(self, cls, a, b, out_a="", out_b=""):
+        e = self.node(cls)
+        self.link(a, e, "A", out=out_a)
+        self.link(b, e, "B", out=out_b)
         return e
 
-    def num(*v):
+    def num(self, *v):
         if len(v) == 1:
-            return node(unreal.MaterialExpressionConstant, r=float(v[0]))
+            return self.node(unreal.MaterialExpressionConstant, r=float(v[0]))
         if len(v) == 2:
-            return node(unreal.MaterialExpressionConstant2Vector, r=float(v[0]), g=float(v[1]))
-        return node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(*v, 1.0))
+            return self.node(unreal.MaterialExpressionConstant2Vector, r=float(v[0]), g=float(v[1]))
+        return self.node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(*v, 1.0))
 
-    def one(cls, fed, out="", **values):          # not "a": the mask has a pin of that name
-        e = node(cls, **values)
-        link(fed, e, out=out)
+    def one(self, cls, fed, out="", **values):          # not "a": the mask has a pin of that name
+        e = self.node(cls, **values)
+        self.link(fed, e, out=out)
         return e
 
-    def part(a, r=False, g=False, b=False):
-        return one(unreal.MaterialExpressionComponentMask, a, r=r, g=g, b=b, a=False)
+    def part(self, a, r=False, g=False, b=False):
+        return self.one(unreal.MaterialExpressionComponentMask, a, r=r, g=g, b=b, a=False)
 
-    def custom(code, kind, label, **feeds):
+    def custom(self, code, kind, label, **feeds):
         ins = []
         for k in feeds:
             i = unreal.CustomInput()
             i.set_editor_property("input_name", k)
             ins.append(i)
-        e = node(unreal.MaterialExpressionCustom, code=code, output_type=kind, description=label, inputs=ins)
+        e = self.node(unreal.MaterialExpressionCustom, code=code, output_type=kind, description=label, inputs=ins)
         for k, a in feeds.items():
-            link(a, e, k)
+            self.link(a, e, k)
         return e
 
-    def sample(name, uv, colour=False):
-        e = node(unreal.MaterialExpressionTextureSample, texture=tex[name],
-                 sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR if colour else unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    def sample(self, name, uv, colour=False, slopes=None):
+        """slopes: how the place moves from a pixel to the next, where the place itself jumps."""
+        e = self.node(unreal.MaterialExpressionTextureSample, texture=self.tex[name],
+                      sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR if colour else unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
         # shared samplers: the ground already reads some twenty textures
         shared = unreal.SamplerSourceMode
-        e.set_editor_property("sampler_source", shared.SSM_CLAMP_WORLD_GROUP_SETTINGS if name in (GROUND, KIND)
+        e.set_editor_property("sampler_source", shared.SSM_CLAMP_WORLD_GROUP_SETTINGS if name in (GROUND, KIND, STREET)
                               else shared.SSM_WRAP_WORLD_GROUP_SETTINGS)
-        link(uv, e, "UVs", "Coordinates")
-        return part(e, r=True, g=True, b=True)
+        self.link(uv, e, "UVs", "Coordinates")
+        if slopes:
+            e.set_editor_property("mip_value_mode", unreal.TextureMipValueMode.TMVM_DERIVATIVE)
+            try:
+                self.link(slopes[0], e, "DDX(UVs)", "CoordinatesDX", "DDX")
+                self.link(slopes[1], e, "DDY(UVs)", "CoordinatesDY", "DDY")
+            except RuntimeError:        # only a thin line where two pieces meet
+                e.set_editor_property("mip_value_mode", unreal.TextureMipValueMode.TMVM_NONE)
+                self.flat_slopes = True
+        return self.part(e, r=True, g=True, b=True)
 
+    def flat_place(self):
+        """World x and y, in cm."""
+        wp = self.node(unreal.MaterialExpressionWorldPosition)
+        flat = getattr(unreal, "MaterialExpressionTruncateLWC", None)
+        return self.part(self.one(flat, wp) if flat else wp, r=True, g=True)
+
+
+def street_code(plan):
+    """HLSL: where the picture of the streets shows a place of the city (xy), and how much of it to take (z)."""
+    tx, ty = plan["along"]
+    w, h = plan["size"]
+    k = plan["px_per_m"] / 100.0
+    lines = ["float2 d = P - float2(%.2f, %.2f);" % tuple(plan["from_ue_cm"]),
+             "float u = dot(d, float2(%.6f, %.6f)), v = dot(d, float2(%.6f, %.6f));" % (tx, ty, -ty, tx),
+             "float3 r = float3(0, 0, 0); float2 q; float s;"]
+
+    def gives_way(inside, soft):        # an end with nothing soft is whole up to its last stone
+        return "saturate((%s) / %.1f)" % (inside, soft) if soft else "saturate(%s + 1.0)" % inside
+
+    for p in plan["pieces"]:
+        (u0, u1), (v0, v1), (x, y), (first, last, sides) = p["u_cm"], p["v_cm"], p["at_px"], p["soft_cm"]
+        lines.append("s = %s * %s * %s;" % (gives_way("u - %.1f" % u0, first), gives_way("%.1f - u" % u1, last),
+                                            gives_way("min(v - %.1f, %.1f - v)" % (v0, v1), sides)))
+        lines.append("q = float2(%s);" % ("v - %.1f, u - %.1f" % (v0, u0) if p["turned"] else "u - %.1f, v - %.1f" % (u0, v0)))
+        lines.append("if (s > r.z) r = float3((q * %.4f + float2(%d, %d)) / float2(%d, %d), s);" % (k, x, y, w, h))
+    return "\n".join(lines + ["return r;"])
+
+
+def pave(mat, plan, tex, blends):
+    """The real stones of the streets, wired under the sand. blends: what find_sand() found."""
+    walk = Walk(mat)
+    sand, rough, normal = blends
+    w = Wires(mat, tex, row=12)
+    three, two, single = (unreal.CustomMaterialOutputType.CMOT_FLOAT3, unreal.CustomMaterialOutputType.CMOT_FLOAT2,
+                          unreal.CustomMaterialOutputType.CMOT_FLOAT1)
+    xy, code = w.flat_place(), street_code(plan)
+    px = plan["px_per_m"] / 100.0
+    slope = ("float2 g = float2(dot(%s(P), float2(%.6f, %.6f)), dot(%s(P), float2(%.6f, %.6f))) * %.5f;\n"
+             "return %s / float2(%d, %d);")
+    tx, ty = plan["along"]
+    turned = [p for p in plan["pieces"] if p["turned"]]
+    where = w.custom(code, three, "StreetPlace", P=xy)
+
+    def slopes(d):
+        # a turned piece reads the street the other way round; both ways are the same size, so only the axes change
+        swap = "g"
+        if turned:
+            (u0, u1) = turned[0]["u_cm"]
+            swap = "(dot(P - float2(%.2f, %.2f), float2(%.6f, %.6f)) < %.1f ? g.yx : g)" % (*plan["from_ue_cm"], tx, ty, u1)
+        return w.custom(slope % (d, tx, ty, d, -ty, tx, px, swap, *plan["size"]), two, "Street" + d.upper(), P=xy)
+
+    ways = [slopes("ddx"), slopes("ddy")]
+    here = w.sample(STREET, w.part(where, r=True, g=True), True, ways)
+    laid = []
+
+    def under(blend, new, share, label):
+        """What the blend had as its first colour now gives way to `new` where the streets are."""
+        before = walk.nodes[walk.inputs[blend][0]]
+        if isinstance(before, unreal.MaterialExpressionTextureSample):      # which of its outputs was read is not known
+            raise RuntimeError("the ground under the sand is a bare texture: " + before.get_name())
+        e = w.node(unreal.MaterialExpressionLinearInterpolate)
+        w.link(before, e, "A")
+        w.link(new, e, "B")
+        w.link(share, e, "Alpha")
+        w.link(e, walk.nodes[blend], "A")
+        laid.append(label)
+
+    share = w.part(where, b=True)
+    under(sand, here, share, "colour")
+    if rough:
+        under(rough, w.custom("return lerp(0.93, 0.80, saturate(dot(C, float3(0.33, 0.34, 0.33)) * 7.0));", single, "StreetRough", C=here),
+              share, "roughness")
+    if normal:
+        beside = [w.sample(STREET, w.part(w.custom(code, three, "StreetBeside", P=w.pair(unreal.MaterialExpressionAdd, xy, w.num(*k))),
+                                          r=True, g=True), True, ways) for k in ((STEP_CM, 0.0), (0.0, STEP_CM))]
+        under(normal, w.custom("float3 l = float3(0.33, 0.34, 0.33);\n"
+                               "float2 n = float2(dot(C - X, l), dot(C - Y, l)) * %.2f;\n"
+                               "return normalize(float3(clamp(n, -0.5, 0.5), 1.0));" % STREET_BUMP, three, "StreetRelief",
+                               C=here, X=beside[0], Y=beside[1]), share, "normal")
+    return laid + (["no slopes"] if w.flat_slopes else [])
+
+
+def lay(mat, plan, tex):
+    """The photograph, its kinds and its grain wired in place of the sand."""
+    walk = Walk(mat)
+    sand, rough, normal = find_sand(walk)
+    w = Wires(mat, tex)
+    link, pair, num, custom, sample = w.link, w.pair, w.num, w.custom, w.sample
     times, plus, minus = (unreal.MaterialExpressionMultiply, unreal.MaterialExpressionAdd, unreal.MaterialExpressionSubtract)
-    wp = node(unreal.MaterialExpressionWorldPosition)
-    flat = getattr(unreal, "MaterialExpressionTruncateLWC", None)
-    xy = part(one(flat, wp) if flat else wp, r=True, g=True)
+    xy = w.flat_place()
     x0, y0, x1, y1 = plan["box_ue_cm"]
     uv = pair(times, pair(minus, xy, num(x0, y0)), num(1.0 / (x1 - x0), 1.0 / (y1 - y0)))
     photo, kind = sample(GROUND, uv, True), sample(KIND, uv)
@@ -328,7 +431,7 @@ def stand_rim(actors, name, mesh):
 
 
 def wears(comp, box):
-    """Whether the component stands in the box of the square, seen from above."""
+    """Whether the component stands in the box, seen from above."""
     centre, extent, _ = unreal.SystemLibrary.get_component_bounds(comp)
     return centre.x + extent.x > box[0] and centre.x - extent.x < box[2] \
         and centre.y + extent.y > box[1] and centre.y - extent.y < box[3]
@@ -349,6 +452,13 @@ def main():
         level_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
         actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
         new = None
+        paving = os.path.join(STREETS_DIR, "streets.json")
+        streets = None
+        if STREETS and os.path.isfile(paving) and os.path.isfile(os.path.join(STREETS_DIR, STREET + ".png")):
+            with open(paving, encoding="utf-8") as f:
+                streets = json.load(f)
+        report["streets"] = {"street": streets["street"], "laid": []} if streets else \
+            "off" if not STREETS else "no picture in " + STREETS_DIR
         if ON:              # everything is built before the map is touched: a failure leaves it as it was
             tex = {GROUND: import_texture(GROUND, True, True), KIND: import_texture(KIND, False, True),
                    DETAIL: import_texture(DETAIL, False, False), NORMAL: import_texture(NORMAL, False, False)}
@@ -362,6 +472,10 @@ def main():
             if new is None:
                 raise RuntimeError("cannot duplicate " + PLAIN)
             report["material"] = free
+            blends = find_sand(Walk(new))
+            if streets:
+                tex[STREET] = import_texture(STREET, True, True, STREETS_DIR)
+                report["streets"]["laid"] = pave(new, streets, tex, blends)
             report["laid"] = lay(new, plan, tex)
             report["textures_mb"] = round(sum(t.blueprint_get_size_x() * t.blueprint_get_size_y() for t in tex.values())
                                           * (4 / 3) * 0.5 / 1048576, 1)
@@ -377,7 +491,7 @@ def main():
         here = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world().get_path_name()
         if here.split(".")[0] != target:
             raise RuntimeError("the open map is %s, not %s" % (here, target))    # never write to the city map
-        worn = []
+        worn, grounds = [], [plan["box_ue_cm"]] + ([streets["box_ue_cm"]] if streets else [])
         for a in actors.get_all_level_actors():
             if str(a.get_folder_path()) == FOLDER:
                 actors.destroy_actor(a)
@@ -387,7 +501,7 @@ def main():
                 for i in range(comp.get_num_materials()):
                     m = comp.get_material(i)
                     base = m.get_path_name().split(".")[0] if m else ""
-                    if base in SLOTS or (base == PLAIN and wears(comp, plan["box_ue_cm"])):
+                    if base in SLOTS or (base == PLAIN and any(wears(comp, b) for b in grounds)):
                         worn.append((a, comp, i))
         if not worn:
             raise RuntimeError("nothing wears M_City_Ground in the square: the map is not saved")

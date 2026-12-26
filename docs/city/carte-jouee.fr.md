@@ -59,7 +59,10 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
    chaude qui change de l'une à l'autre, avec ses rideaux et ses montants (`GTP_PHOTO_BLOCKS_LAMPS`, 0,30 : leur lumière) ;
 7. `place_square_ground.py`, avec `GTP_SQUARE_GROUND_MAP` : le vrai sol de la place, tiré des photos aériennes, et ses
    haies. Attendu au rapport : `laid` avec `colour`, `roughness` et `normal`, `surfaces` au moins 1, `basins` 2 (les margelles des
-   bassins, dont la pierre vient de l'étape 5 : à refaire après elle), `errors` vide ; `GTP_SQUARE_GROUND=0` rend le sol d'avant ;
+   bassins, dont la pierre vient de l'étape 5 : à refaire après elle), `errors` vide ; `GTP_SQUARE_GROUND=0` rend le sol d'avant.
+   Avec `GTP_STREET_GROUND_DIR` (dossier de `T_StreetGround.png` et `streets.json`, faits par `street_ground/build.py`), les vrais
+   pavés de la rue Émile-Zola et son carrefour avec la rue des Archers. Attendu : `streets` avec `laid` à `colour`, `roughness` et
+   `normal`, `SM_Terrain_m0184_m0446` parmi `worn_by` ; `GTP_STREET_GROUND=0` les retire ;
 8. `winter_trees.py`, avec `GTP_WINTER_TREES_MAP`, après `place_square_set.py` : des arbres à tronc dégagé, sans feuilles.
    Les 63 troncs de platane coupés à 3,5 m deviennent de grands arbres. Attendu au rapport : `undone` 0 la première fois,
    au moins un matériau `_Winter`, `SM_PlaneTree_Trunk_A` avec 63 `instances`, `still` égal à `components`, `errors` vide.

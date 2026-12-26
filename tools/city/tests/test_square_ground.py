@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import re
 import sys
 import types
 import unittest
@@ -144,6 +145,61 @@ class Material(unittest.TestCase):
         self.assertEqual(s["lay"](mat, plan, tex), ["colour", "roughness", "normal"])
         self.assertEqual(made.count("TextureSample"), 5)
         self.assertEqual({b for a, b, pin in wires if pin == "B"} & {sand, rough, normal}, {sand, rough, normal})
+
+    PLAN = {"from_ue_cm": [100.0, 200.0], "along": [0.0, 1.0], "size": [400, 200], "px_per_m": 10.0, "pieces": [
+        {"u_cm": [500.0, 1500.0], "v_cm": [-200.0, 300.0], "turned": False, "at_px": [8, 8], "soft_cm": [0, 0, 0]},
+        {"u_cm": [100.0, 500.0], "v_cm": [-400.0, 400.0], "turned": True, "at_px": [8, 100], "soft_cm": [20, 0, 50]}]}
+
+    def test_each_place_of_a_street_reads_its_own_stones(self):
+        code = self.script()["street_code"](self.PLAN)
+
+        def read(x, y):         # the few lines of the node, as Python
+            names = {"P": (x, y), "d": (x - 100.0, y - 200.0), "saturate": lambda k: min(1.0, max(0.0, k)), "min": min}
+            names["u"], names["v"] = names["d"][1], -names["d"][0]
+            best = (0.0, 0.0, 0.0)
+            for line in code.split("\n")[3:-1]:
+                if line.startswith("s ="):
+                    names["s"] = eval(line[4:-1], names)  # noqa: S307
+                elif line.startswith("q ="):
+                    names["q"] = eval(line[4:-1].replace("float2", ""), names)  # noqa: S307
+                elif names["s"] > best[2]:
+                    at = [int(k) for k in re.search(r"\+ float2\((\d+), (\d+)\)", line).groups()]
+                    best = (names["q"][0] * 0.1 + at[0], names["q"][1] * 0.1 + at[1], names["s"])
+            return best
+        self.assertEqual(read(100.0, 1200.0), (8 + 50.0, 8 + 20.0, 1.0))      # u = 1000, v = 0
+        self.assertEqual(read(200.0, 500.0), (8 + 30.0, 100 + 20.0, 1.0))     # u = 300, v = -100, turned
+        self.assertEqual(read(100.0, 700.0)[2], 1.0)                          # no gap where the two pieces meet
+        self.assertEqual(read(100.0, 310.0)[2], 0.5)                          # gives way at its first end
+        self.assertEqual(read(100.0, 1800.0)[2], 0.0)
+
+    def test_the_stones_of_a_street_go_under_the_sand(self):
+        s = self.script()
+        mat, sand, rough, normal = self.material()
+        made, wires = [], []
+
+        def create(_, cls, x, y):
+            made.append(cls)
+            e = Node()
+            e.set_editor_property = lambda k, v: setattr(e, k, v)
+            return e
+        unreal, any_name = s["unreal"], type("AnyName", (), {"__getattr__": lambda self, k: k})()
+        lib = unreal.MaterialEditingLibrary
+        lib.create_material_expression = create
+        lib.connect_material_expressions = lambda a, out, b, pin: wires.append((a, b, pin)) or True
+        for k in ("ComponentMask", "WorldPosition", "TruncateLWC", "Constant2Vector"):
+            setattr(unreal, "MaterialExpression" + k, k)
+        unreal.MaterialExpressionTextureSample = type("Sample", (Node,), {})
+        for k in ("CustomMaterialOutputType", "MaterialSamplerType", "SamplerSourceMode", "TextureMipValueMode"):
+            setattr(unreal, k, any_name)
+        unreal.CustomInput = lambda: types.SimpleNamespace(set_editor_property=lambda k, v: None)
+        blends = s["find_sand"](s["Walk"](mat))
+        self.assertEqual(s["pave"](mat, self.PLAN, {s["STREET"]: "T"}, blends), ["colour", "roughness", "normal"])
+        self.assertEqual(made.count(unreal.MaterialExpressionTextureSample), 3)
+        for blend in (sand, rough, normal):
+            new = [a for a, b, pin in wires if b == blend and pin == "A"]
+            self.assertEqual(len(new), 1)
+            self.assertIn((blend.fed[0], new[0], "A"), wires)       # what was under the sand is now under the stones
+            self.assertFalse([1 for a, b, pin in wires if b == blend and pin != "A"])
 
     def test_a_ground_without_that_sand_is_refused(self):
         s = self.script()
