@@ -8,7 +8,9 @@
 #include "walk_town.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdint>
 
 static int Failures = 0;
 
@@ -176,6 +178,26 @@ static void TestCount()
 	Check(GTPFleeScene::Count({}).Images == 0, "nothing counted, nothing told", 0.0);
 }
 
+void TestMachine()
+{
+	using GTPFleeScene::FWork;
+	// Eight seconds of 24 processors: the game takes a third, another program two of them.
+	const FWork Then{1000.0, 700.0, 100.0}, Now{1192.0, 700.0 + 112.0, 100.0 + 64.0};
+	const float Others = GTPFleeScene::OthersShare(Then, Now);
+	Check(std::fabs(Others - 100.f * 16.f / 192.f) < 1e-3f && Others > GTPFleeScene::OthersMatter, "what another program takes is seen (%)", static_cast<double>(Others));
+	const float Quiet = GTPFleeScene::OthersShare(Then, FWork{1192.0, 700.0 + 125.0, 164.0});
+	Check(Quiet < GTPFleeScene::OthersMatter, "a quiet machine is said quiet (%)", static_cast<double>(Quiet));
+	Check(GTPFleeScene::OthersShare(Then, Then) == 0.f && GTPFleeScene::OthersShare(Then, FWork{1010.0, 712.0, 101.0}) == 0.f, "nothing told, nothing said", 0.0);
+	std::vector<std::uint32_t> Table;
+	const std::uint32_t First = GTPFleeScene::SameWork(Table);
+	Check(GTPFleeScene::SameWork(Table) == First, "the same work is the same each time", static_cast<double>(First));
+	const auto From = std::chrono::steady_clock::now();
+	GTPFleeScene::SameWork(Table);
+	const double Ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - From).count();
+	std::printf("the same work takes %.2f ms here\n", Ms);
+	Check(Ms < 50.0, "and it is short (ms)", Ms);
+}
+
 int main(int Count, char** Values)
 {
 	GTPFleeScene::FSettings S;
@@ -203,6 +225,7 @@ int main(int Count, char** Values)
 	}
 	TestScene(G, S);
 	TestCount();
+	TestMachine();
 	std::printf(Failures == 0 ? "all good\n" : "%d failed\n", Failures);
 	return Failures == 0 ? 0 : 1;
 }

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace GTPFleeScene
@@ -343,5 +344,51 @@ inline FCount Count(const std::vector<FImage>& Images, std::size_t First = 0, st
 	Out.CardMedian = Centile(Card, 0.5);
 	Out.Card99 = Centile(Card, 0.99);
 	return Out;
+}
+
+/** What the whole machine and the game have worked since they started, all processors added up (seconds). */
+struct FWork
+{
+	double Whole = 0.0;
+	double Idle = 0.0;
+	double Game = 0.0;
+};
+
+/** Over this the other programs weigh on what is measured: one processor of the 24 (%). */
+constexpr float OthersMatter = 4.f;
+
+/** The share of the machine that the other programs took from one reading to the next (%). */
+inline float OthersShare(const FWork& From, const FWork& To)
+{
+	const double Whole = To.Whole - From.Whole;
+	if (Whole <= 0.0)
+	{
+		return 0.f;
+	}
+	const double Others = Whole - (To.Idle - From.Idle) - (To.Game - From.Game);
+	return static_cast<float>(100.0 * std::max(0.0, std::min(Others / Whole, 1.0)));
+}
+
+/**
+ * Always the same work, for its time to tell how fast the processor goes just now: on 26 December the same version ran
+ * a third slower for an hour, everywhere at once, and it looked like something the crowd did. From one place of a table of
+ * 2 MB to another, each written on the way, as code that follows people does. About a millisecond.
+ */
+inline std::uint32_t SameWork(std::vector<std::uint32_t>& Table)
+{
+	constexpr std::uint32_t Size = 1u << 19;
+	Table.resize(Size);
+	for (std::uint32_t I = 0; I < Size; ++I)
+	{
+		Table[I] = I * 2654435761u;
+	}
+	std::uint32_t At = 12345u;
+	for (int Step = 0; Step < 100000; ++Step)
+	{
+		std::uint32_t& Here = Table[At & (Size - 1u)];
+		Here += At;
+		At = At * 1664525u + (Here >> 7) + 1013904223u;
+	}
+	return At;
 }
 } // namespace GTPFleeScene
