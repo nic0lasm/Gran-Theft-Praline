@@ -17,18 +17,18 @@ L'origine exacte de chaque asset est dans [assets/SOURCES.md](assets/SOURCES.md)
 | Noms et couleurs de marques | Wikidata | CC0 | — |
 | Façades et toits autour de la place Bellecour (photographies aériennes, 2023) | Métropole de Lyon | Licence Ouverte 2.0 | Contient des données de la Métropole de Lyon |
 | Photos de rue sur les façades, 2022, 2023 et 2026 | Métropole de Lyon (grand-lyon), IGN (ign_ddc_dtce_fa) et ecartip, via Panoramax | Licence Ouverte 2.0 | Photos : Métropole de Lyon, IGN, ecartip (Panoramax) |
-| Photos de rue sur les façades, 2025 | nuxper_np, via Panoramax (https://panoramax.fr) | CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/) | Photos : nuxper_np (Panoramax), CC BY-SA 4.0, redressées, recadrées, assemblées et retouchées |
+| Photos de rue sur les façades et sur le sol de la rue Émile-Zola, 2025 | nuxper_np, via Panoramax (https://panoramax.fr) | CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/) | Photos : nuxper_np (Panoramax), CC BY-SA 4.0, redressées, recadrées, assemblées et retouchées |
 
 Les photos de rue sont citées une par une, avec leur auteur, leur date, leur
-licence et les façades où elles servent, dans
+licence et les façades ou le sol où elles servent, dans
 [tools/city/photo_fronts/credits.csv](tools/city/photo_fronts/credits.csv) ;
 `https://api.panoramax.xyz/api/search?ids=<picture>` montre chacune d'elles. Les
 textures faites avec des photos de nuxper_np (`T_PhotoFronts_rue_gasparin`,
 `T_PhotoFronts_rue_gasparin_nord`,
 `T_PhotoFronts_rue_emile_zola`, `T_PhotoFronts_rue_emile_zola_nord`,
 `T_PhotoFronts_rue_archers_ouest`,
-`T_PhotoFronts_bellecour_nord`, `T_PhotoFronts_bellecour_nord_ouest` et
-`T_PhotoFronts_bellecour_ouest`) sont partagées sous la même licence,
+`T_PhotoFronts_bellecour_nord`, `T_PhotoFronts_bellecour_nord_ouest`,
+`T_PhotoFronts_bellecour_ouest` et `T_StreetGround`) sont partagées sous la même licence,
 CC BY-SA 4.0, et non sous la licence MIT.
 
 Les tables dérivées (bâtiments, voies, commerces) sont produites à partir de

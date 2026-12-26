@@ -49,12 +49,18 @@ openings, string courses and cornices in relief. Nothing is removed from the map
      without collision: the game's camera would otherwise be caught between them and the wall;
    - `copy`, `erase`: repairs of the picture (road signs, cables, missing pieces); `from_front` copies
      from another front of the block, `tile` repeats a piece of plain wall this wide;
+   - `side`: `[left, right]`, a plain stretch `[u, u]` of the ground floor for the end of the front that shows from the next
+     street, `null` for the picture itself as in a mirror (a street plate would read backwards);
    - `letters`: a name that no picture shows sharp, written again: `box`, `text`, `ink`, `type` of
      letters, and `plain`, the stretch of the same fascia that covers the old ones;
    - `blur`: `[u0, y0, u1, y1]` around each face on a poster. The passers-by and the number plates are blurred at the
      source, the adverts are not: look at the finished ground floors before a delivery;
    - `cornice`, `tone_of`: cornice taken from the sharpest front, colour taken from another picture
      of the same building;
+   - `alone`: `true` for the ground floor of a photographed block (`tools/city/photo_blocks`): the survey from the air
+     stops at 3.4 to 3.9 m, and the wall drawn by the map hides the shops under it. The front stops at `top`, between
+     5 and 6.2 m, under a string course, and is painted by `street.py` up to there; `attic` is `false` (south-east of place Bellecour);
+     `wall` repeats the two ends of a front that step 1 knows, for the shop lights of `square_night.py`;
    - `extend`: metres added at the left and at the right of the known wall, up to the real corner;
      `meet`: the front that joins this one at its left and at its right corner;
    - `walls` (of the block): fronts that step 1 does not have, painted from the street pictures

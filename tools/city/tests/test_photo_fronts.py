@@ -156,6 +156,17 @@ class PhotoFronts(unittest.TestCase):
         for y, low in seen:
             self.assertTrue(y <= relief_panel.JOIN if low else y >= relief_panel.JOIN, (y, low))
 
+    def test_the_end_of_a_front_can_take_a_plain_stretch(self):
+        us, ys, cells = relief_panel.relief(SPEC, BLOCK, WALL["y_cut"], 1)
+
+        def read(**more):
+            seen = set()
+            relief_panel.add_front(relief_panel.Mesh(), WALL, dict(SPEC, **more), us, ys, cells,
+                                   lambda u, y, low: seen.add((round(u, 3), low)) or [0, 0])
+            return seen
+        new = read(side=[None, [4.21, 4.67]]) - read()
+        self.assertEqual(new, {(4.21, True), (4.67, True)})         # the right end only, and only its ground floor
+
     def test_awnings_and_balconies_stand_out_with_square_corners(self):
         spec = dict(SPEC, awnings=[[[1, 4, 3.4], [1.5, 4.8, 2.9], 0.2, 0.7]], balconies=[[2, 6, 6, 7, 0.5]])
         us, ys, cells = relief_panel.relief(spec, BLOCK, WALL["y_cut"], 1)
@@ -293,6 +304,19 @@ class PhotoFronts(unittest.TestCase):
         mesh = relief_panel.Mesh()
         relief_panel.add_front(mesh, WALL, spec, us, ys, cells, lambda u, y, low: [u / 10, y / 12])
         self.assertEqual(max(p[1] for p in mesh.slots["Wall"]["P"]), 3.7)
+
+    @unittest.skipIf(build is None, "needs opencv")
+    def test_the_ground_floor_of_a_photographed_block_is_all_street_picture(self):
+        """Above JOIN too: the survey from the air is blurred there, and the name of the shop goes across."""
+        g, y1 = build.street.G, build.street.Y1
+        seen = np.full((int((y1 + 1.05) * g), int(4 * g), 3), 90, np.uint8)
+        seen[int((y1 - 5.2) * g):int((y1 - 4.8) * g)] = 200                      # the letters
+        wall = dict(WALL, y_top=12.0, street=seen, ground=None, upper=np.full((int(12 * build.PX), int(4 * build.PX), 3), 90, np.uint8))
+        spec = {"front": 0, "L": 4.0, "top": 5.4, "base": -0.5, "ground": -0.5, "street": {}, "alone": True, "attic": False}
+        p = build.picture({0: wall}, spec, build.own(spec, BLOCK), None, 100.0)
+        self.assertEqual(p["high"].shape[:2], (int(round(0.4 * g)), int(4 * g)))
+        self.assertEqual((p["px"], p["top"]), (g, 5.4))
+        self.assertGreater(p["high"][int(0.25 * g):].min(), 1.5 * p["high"][:int(0.15 * g)].max())
 
     @unittest.skipUnless(ground, "opencv is not installed")
     def test_a_flat_view_looks_where_it_is_told(self):
