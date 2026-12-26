@@ -348,6 +348,15 @@ standing in one another, runners merged into one, the player inside somebody, a 
   the facades, static objects only. Both must stop at about the same place, so a post is not a wall. Whoever is less than 34 cm
   from its face is put out of it; deeper than 60 cm nothing of him shows and he is left there.
 - **The camera**: somebody it stands in is not drawn.
+- **White and pink locks**: each person's melanin also went to the settings that make one lock differ from the next
+  (`MelaninVariationFine`, `MelaninVariationRough`, `WhiteMelaninVariation`), up to six times their value: white locks on
+  brown hair, glaring under every lamp at night. Only `HairMelanin` and `HairRedness` are changed now;
+  `-CrowdHairStreaks=1` goes back. To be seen in the game.
+- **Hair lit from behind**: the hair shading lets light through, far more than a matt surface gives back, and headlights and
+  street lamps cast no shadow: they went through heads and the whole hair shone, white or blond above a dark face. The hair of
+  passers-by moves to lighting channel 1, which only the sun gets on top of its own (`UGTPCrowdSubsystem::KeepLampsOffHair`);
+  the sky and indirect light still reach it. So at night it is dark, under a lamp too. `-CrowdHairLamps=1` goes back. To be
+  seen in the game.
 - **Skin through the clothes**: the head mesh goes down to the shoulders. `CrowdNeckTuckCm` (4, `-CrowdNeckTuck=2` as made)
   pulls that part in, as for the player; the same for the police officer, who also gets the short painted hair.
 - **The log line, every 10 s:** `crowd: room: on; pairs of people one in the other (under 40 cm) N now (most N), N where the graph

@@ -661,6 +661,9 @@ private:
 	/** Who had each near body last: whoever comes back finds his own face again, if nobody took it meanwhile. */
 	TArray<int32> NearLast;
 	TArray<double> NearFreeSince;
+
+	/** Passers-by's hair is lit by the sun and the sky only: lamps cast no shadow and shone through heads. -CrowdHairLamps=1: by lamps too. */
+	void KeepLampsOffHair();
 	void OnLoud(const FVector& Where, float Radius, AActor* Cause);
 	void OnActorThreat(AActor* Body, int32 NewState);
 	void SayWhatIsPlayed(const AGTPPedestrian* Actor, const UAnimSequenceBase* Asked, const TCHAR* What);
@@ -1172,6 +1175,7 @@ private:
 	TArray<int32> HeadsInProject[2];
 	TArray<int32> Heads[2];
 	int32 HeadsDealt[2] = {0, 0};
+	bool bHairOffLamps = false;
 	int32 Dressed = 0;
 	int32 HairPainted = 0;
 	int32 HairMeshes = 0;

@@ -375,6 +375,15 @@ d'une vitrine.
   façades, objets fixes seulement. Les deux doivent s'arrêter à peu près au même endroit : un poteau n'est pas un mur. Qui est à
   moins de 34 cm de la façade en est écarté ; à plus de 60 cm dedans rien de lui ne se voit et il y reste.
 - **La caméra** : celui dans lequel elle se trouve n'est pas dessiné.
+- **Mèches blanches et roses** : la mélanine de chacun allait aussi aux réglages d'écart d'une mèche à l'autre
+  (`MelaninVariationFine`, `MelaninVariationRough`, `WhiteMelaninVariation`), jusqu'à six fois leur valeur : des mèches
+  blanches sur des cheveux bruns, éclatantes sous chaque lampe la nuit. Seuls `HairMelanin` et `HairRedness` sont changés ;
+  `-CrowdHairStreaks=1` revient en arrière. À voir en jeu.
+- **Cheveux allumés par derrière** : le modèle de cheveux laisse passer la lumière, bien plus qu'une surface mate n'en renvoie, et
+  les phares et lampadaires n'ont pas d'ombre : ils traversaient les têtes et la chevelure entière brillait, blanche ou blonde
+  au-dessus d'un visage noir. Les cheveux des passants passent sur le canal d'éclairage 1, que seul le soleil reçoit en plus du
+  sien (`UGTPCrowdSubsystem::KeepLampsOffHair`) ; le ciel et la lumière indirecte les éclairent toujours. La nuit ils sont donc
+  sombres, même sous une lampe. `-CrowdHairLamps=1` revient en arrière. À voir en jeu.
 - **La peau à travers les vêtements** : la tête descend jusqu'aux épaules. `CrowdNeckTuckCm` (4, `-CrowdNeckTuck=2` comme à
   l'origine) rentre cette partie, comme pour le joueur ; pareil pour le policier, qui reçoit aussi les cheveux courts peints.
 - **La ligne du journal, toutes les 10 s :** `crowd: room: on; pairs of people one in the other (under 40 cm) N now (most N), N where

@@ -749,6 +749,20 @@ void UGTPEnvironmentSubsystem::ApplyBudgetForProfile(UWorld& World)
 	{
 		bCarSignals = IntFlag != 0;
 	}
+	IntFlag = -1;
+	if (FParse::Value(FCommandLine::Get(), TEXT("SoftHeadlights="), IntFlag) && IntFlag >= 0)
+	{
+		bSoftHeadlights = IntFlag != 0;
+	}
+	float LuxFlag = -1.f;
+	if (FParse::Value(FCommandLine::Get(), TEXT("HeadlightLux="), LuxFlag) && LuxFlag >= 0.f)
+	{
+		HeadlightLux = LuxFlag;
+	}
+	const FString Headlights = bSoftHeadlights
+		? FString::Printf(TEXT("soft, %.0f lux a lamp, falloff %.1f over %.0f m"), HeadlightLux, HeadlightFalloff, 0.01f * HeadlightRadius)
+		: FString::Printf(TEXT("%.0f cd a lamp, inverse square"), HeadlightCandela);
+	GTP_TRACE(LogGTPEnvironment, TEXT("headlights: %s"), *Headlights);
 	int32 CloudShadowsFlag = -1;
 	if (FParse::Value(FCommandLine::Get(), TEXT("CloudShadows="), CloudShadowsFlag) && CloudShadowsFlag >= 0)
 	{
@@ -1463,8 +1477,18 @@ void UGTPEnvironmentSubsystem::FindNewCars()
 		{
 			USpotLightComponent* Head = NewObject<USpotLightComponent>(Car);
 			Head->SetMobility(EComponentMobility::Movable);
-			Head->IntensityUnits = ELightUnits::Candelas;
-			Head->Intensity = HeadlightCandela;
+			if (bSoftHeadlights)
+			{
+				// No inverse square: the light at the lamp itself, in lux, then the falloff of GTPHeadlight::Lux.
+				Head->bUseInverseSquaredFalloff = false;
+				Head->LightFalloffExponent = HeadlightFalloff;
+				Head->Intensity = HeadlightLux;
+			}
+			else
+			{
+				Head->IntensityUnits = ELightUnits::Candelas;
+				Head->Intensity = HeadlightCandela;
+			}
 			Head->bUseTemperature = true;
 			Head->Temperature = HeadlightKelvin;
 			Head->AttenuationRadius = HeadlightRadius;
