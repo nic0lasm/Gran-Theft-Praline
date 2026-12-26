@@ -480,7 +480,7 @@ void AGTPFarTraffic::SetPuppetLean(AGTPVehicle* Vehicle, bool bLean)
 
 void AGTPFarTraffic::Wake(AGTPVehicle* Vehicle, int32 Lane, int32 Point, const FVector& Location, float YawDegrees, float SpeedMs)
 {
-	Vehicle->SetActorHiddenInGame(false);
+	Vehicle->ShowPutAwayCar();
 	Vehicle->SetActorEnableCollision(true);
 	if (USkeletalMeshComponent* Body = Vehicle->GetMesh())
 	{
@@ -488,10 +488,6 @@ void AGTPFarTraffic::Wake(AGTPVehicle* Vehicle, int32 Lane, int32 Point, const F
 		AGTPTrafficNetwork::SetCarRenderStatic(Body, false);
 	}
 	SetPuppetLean(Vehicle, false);
-	if (ACharacter* Occupant = Vehicle->GetDriver())
-	{
-		Occupant->SetActorHiddenInGame(false);
-	}
 	if (UGTPAIDriverComponent* Driver = Vehicle->FindComponentByClass<UGTPAIDriverComponent>())
 	{
 		Driver->PlaceGhost(Lane, Point, Location, YawDegrees, SpeedMs);

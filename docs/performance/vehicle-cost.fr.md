@@ -394,3 +394,28 @@ son gyrophare). Le sous-système remet aussi dans son état une lampe que quelqu
 
 `-CarLampsKept=0` : comme avant. Journal, toutes les 30 s : « car lamps: N cars, N to be lit, N lamps on, N put right since the
 last line » ; le jour, le deuxième et le troisième nombre valent 0. Ni compilé ni vu en jeu à l'écriture.
+
+## 15. Bandes de roulement et ovales neutres posés par le code (26/12/2026)
+
+**Roues percées.** Sur une image de rue, une roue montrait deux flancs noirs très minces et la route entre les deux. Lu dans les
+trois modèles d'origine : les roues ont été découpées dans une voiture faite d'une seule surface, vue de dehors, et il n'y a pas
+de bande de roulement là où l'aile la cachait. Les douze roues n'en ont que sur leur moitié basse : chacune montre son trou à
+chaque tour.
+
+**Écussons.** Ils sont peints et modelés dans les voitures, et la règle des marques (`docs/qa/brands-rule.fr.md`) les écarte de
+toute build. Les modèles ne sont pas dans Git et restent tels quels.
+
+`UGTPCarTrimSubsystem` pose de petites pièces sur les voitures à moins de 30 m de la vue (`GTPCarTrim.h`, contrôlé par
+`car_trim_test`) : une bande de roulement tout autour de chaque roue, 4 mm sous celle du modèle, qui se voit encore là où elle
+existe ; un ovale neutre sur chaque écusson lisible (Clio et 208 devant et derrière, Kangoo devant), avec un mince bord de métal
+et un dôme sombre. Ces pièces portent la matière de la voiture, un seul point de ses textures chacune : même gomme, même métal,
+même lumière. Un ovale recule avec la tôle enfoncée sous lui. Laissés tels quels : les gribouillis de la 208 (bord du capot,
+droite du hayon), qui ne forment aucun mot.
+
+Coût, calculé et non mesuré : six dessins et environ 8 000 triangles par voiture proche (chaque face y est deux fois, l'une des
+deux est éliminée), pas d'ombre, pas de lancer de rayons, un regard toutes les 0,2 s, deux voitures équipées au plus à chaque fois.
+
+Interrupteurs : `-CarTyres=0` (les trous), `-CarBadges=0` (les écussons), `-CarTrimNear=M`. Journal : « car trim: ... » au
+démarrage, une fois par modèle (4 bandes et 1 ou 2 ovales attendus, ni « NOT THERE » ni « NOT AS MEASURED »), puis toutes les
+30 s. Contrôlé hors du jeu sur les modèles d'origine : aucun écusson ne traverse son ovale, aucun trou ne reste, quel que soit le
+tour de roue. Ni compilé ni vu en jeu à l'écriture.

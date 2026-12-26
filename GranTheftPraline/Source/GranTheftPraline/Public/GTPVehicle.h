@@ -193,6 +193,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Vehicle|Seats")
 	ACharacter* GetDriver() const { return Driver; }
 
+	/**
+	 * Shows again a car that was put away (the traffic's pool, the far cars). Whoever sits at the wheel comes back as
+	 * he sits, unseen unless bShowDriverInside: his body has no seated pose, and its legs hang under the floor.
+	 */
+	void ShowPutAwayCar();
+
 	/** Wrecked is reported for a destroyed car nobody sits in. */
 	UFUNCTION(BlueprintPure, Category = "Vehicle")
 	EGTPVehicleState GetVehicleState() const { return (bWrecked && State == EGTPVehicleState::Parked) ? EGTPVehicleState::Wrecked : State; }

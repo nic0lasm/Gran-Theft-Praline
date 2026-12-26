@@ -55,6 +55,10 @@ Une seule touche : **F** au clavier, **Y** (bouton du haut) à la manette.
 4. Le joueur prend le contrôle de la voiture ; le personnage est attaché au
    siège (socket `seat_driver`). Il reste caché tant qu'on n'a pas de pose
    assise pour notre personnage (option `bShowDriverInside`).
+   Une voiture qui revient du réservoir du trafic ou des voitures lointaines
+   garde aussi son conducteur caché (`AGTPVehicle::ShowPutAwayCar`) :
+   jusqu'au 26/12/2026 elle le montrait, debout sur son siège, et ses deux
+   jambes blanches pendaient sous le plancher. `-DriverUnseen=0` : comme avant.
 
 Une animation par cas (montage) se branche sans code : si le montage existe,
 sa durée remplace la durée par défaut.
@@ -1039,8 +1043,8 @@ environ 2 min par voiture. Limites connues :
 - **LOD du profil M1** : générés par la réduction de maillage squelettique
   d'Unreal à l'import (LOD 1 ≈ 120 k triangles) ; la décimation de Blender
   casse l'ombrage de ces surfaces à ce taux.
-- Logos : peints dans la texture par Tripo, gardés ; leur version en décal
-  hors Git reste à faire.
+- Logos : peints dans la texture par Tripo ; en jeu un ovale neutre couvre
+  chacun (docs/performance/vehicle-cost.fr.md, section 15 ; `-CarBadges=0` les montre).
 
 ## 10. Modèles à générer (proposition transmise au fil Tripo)
 
