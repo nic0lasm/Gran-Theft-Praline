@@ -509,6 +509,10 @@ avec ce dont le premier est fait, le temps pour en réveiller un, et de combien 
 `-CrowdFacesMost=N` ; `-CrowdFaces=0` : aucun. Ces deux-là, `CrowdHeads`, `CrowdSameSize`, `CrowdBuilds` et `CrowdOwnWalks` se
 règlent aussi dans `DefaultGame.ini`, section `[GTPCrowdSwitches]` ; la ligne de lancement garde la priorité.
 
+**Pas d'homme dégarni pour l'instant.** La coiffure HairLoss de City Sample ne tient pas à trois mètres de la caméra : ses cartes
+laissent voir le crâne en points, son maillage lointain en plaque carrée (film du 26/12). Ces hommes portent une des
+autres coiffures ; les chauves restent. `CrowdHairLoss=1` : comme avant.
+
 **Un visage s'éveille sans qu'on le remarque.** Chaque premier réveil coûtait 11 à 22 ms du fil du jeu dans une seule image (films
 du 26/12, 59 images de plus sous 58 par seconde dans une fuite d'une minute) : l'instance et le rig de City Sample étaient
 fabriqués à ce moment-là, une deuxième fois, et la première pose calculée tout de suite sur le fil du jeu. Tout est

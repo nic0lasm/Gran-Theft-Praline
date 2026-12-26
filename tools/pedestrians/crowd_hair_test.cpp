@@ -30,7 +30,7 @@ struct FStyle
 };
 
 // As the game makes the two lists: one in five of those who draw hair loss, the buzz cut or a mere paint keeps it.
-constexpr FStyle Men[] = {{"AfroFade", 1.f}, {"CurlyFade", 1.f}, {"SideSweptFringe", 1.f}, {"HairLoss", 0.2f}, {"BuzzCut", 0.2f}, {"Messy", 0.2f}, {"", 0.11f}};
+constexpr FStyle Men[] = {{"AfroFade", 1.f}, {"CurlyFade", 1.f}, {"SideSweptFringe", 1.f}, {"BuzzCut", 0.2f}, {"Messy", 0.2f}, {"", 0.11f}};
 constexpr FStyle Women[] = {{"Coil", 1.f}, {"Pixie", 1.f}, {"LowPonytail", 1.f}, {"Updo", 1.f}, {"BobCurly", 1.f}};
 
 struct FList

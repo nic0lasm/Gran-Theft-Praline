@@ -469,6 +469,10 @@ made of, how long it takes to wake one, and how far an upper lid goes when it sh
 `CrowdSameSize`, `CrowdBuilds` and `CrowdOwnWalks` can also be set in `DefaultGame.ini`, section `[GTPCrowdSwitches]`; the
 command line wins.
 
+**No balding men for now.** City Sample's HairLoss does not hold three metres from the camera: its cards let the skull through in
+dots, its far mesh in a square patch (film of 26/12). Those men wear one of the other styles; bald men stay.
+`CrowdHairLoss=1`: as before.
+
 **A face wakes without being noticed.** Each first waking cost 11 to 22 ms of the game thread in one frame (films of 26/12, 59 more
 frames under 58 a second in a flight of a minute): the instance and City Sample's rig were made then, a second time, and the
 first pose was made at once on the game thread. All of it is made with the body now, at the start; each face makes one pose

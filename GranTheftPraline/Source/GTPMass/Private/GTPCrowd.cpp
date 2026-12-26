@@ -4316,6 +4316,12 @@ void UGTPCrowdSubsystem::FindHair()
 			Entry->bMeshIsSkinned = Asset.AssetClassPath == SkinnedMeshClass;
 		}
 	}
+	// The hair of a balding man does not hold at the distance people are seen from in the street: its cards let the skull
+	// through in dots, its far mesh in a square patch (film of 26/12, 3 m from the camera). He has another style.
+	int32 HairLoss = 0;
+	GTPCrowdSwitch::Read(TEXT("CrowdHairLoss"), HairLoss);
+	const int32 NotWorn = HairLoss != 0 ? 0 : HairStyles[0].RemoveAll([](const FHairStyle& Style) { return Style.Style == TEXT("HairLoss"); });
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd hair: balding men: %s"), HairLoss != 0 ? TEXT("in the street (CrowdHairLoss=1)") : NotWorn > 0 ? TEXT("none, the style is left out (CrowdHairLoss=1: in the street)") : TEXT("the style is not in the project"));
 	for (int32 Sex = 0; Sex < 2; ++Sex)
 	{
 		FString List;
