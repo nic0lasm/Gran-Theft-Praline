@@ -425,6 +425,14 @@ quiet" or "BUSY ELSEWHERE, measure again": what the other programs took of the p
 too much), and what a calculation that never changes took before each flight. Two launches are compared only when that one took as long in
 both. For older logs, read "all the walking ... ms a frame".
 
+**Every head of the pack.** Each body kept ready near the player was given one of the first three heads of his sex, at random: the
+same face twice in most views. City Sample has six of each sex. `GTPBodyKinds.h` deals them like cards: all of them go round
+before one comes back, never the same twice running (`tools/pedestrians/body_kinds_test.cpp`). The heads are looked for in the
+project; the player's is left out (`CrowdHeadKeptForPlayer`, `m_004`), and so is a head none of the crowd's hair was bound to by
+Epic, since a groom only holds on the head it was bound to. `tools/pedestrians/more_heads_files.txt` lists what to copy for the
+missing ones (about 90 MB, out of Git): five heads for the men, six for the women. Log: `crowd: heads: ...`, with the heads dealt
+and those left out. `-CrowdHeads=0`: the first three, drawn, as before.
+
 **The walkways must lead somewhere.** They stopped 60 m from the generated houses, in the middle of most side streets: at the end
 of rue Simon Maupin (the "rue des Archers" of the films) nobody could come round the corner, and all that was left hidden was
 further than the way allowed: 0 people sent in 74 s. `pedestrians.py --join 140` follows such a street to the next one (rue

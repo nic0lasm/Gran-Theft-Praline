@@ -1,0 +1,33 @@
+# The heads of City Sample the crowd did not wear (Epic content, out of Git): head f_006, and for the heads 004 to 006
+# the bindings Epic made of the crowd's hair styles. The heads m_005, m_006, f_004 and f_005 are in the project already,
+# m_004 is the player's. About 90 MB, nearly all of it f_006; files already present are left alone. Editor closed:
+#   python tools/vehicles/copy_citysample_content.py --src <CitySample>/Content --dst GranTheftPraline/Content --list tools/pedestrians/more_heads_files.txt --dry-run
+Crowd/Character/Male/GroomBindings/GB_m_005_nrw_FaceMesh_Hair_M_SideSweptFringe.*
+Crowd/Character/Male/GroomBindings/GB_m_005_nrw_FaceMesh_Hair_S_AfroFade.*
+Crowd/Character/Male/GroomBindings/GB_m_005_nrw_FaceMesh_Hair_S_CurlyFade.*
+Crowd/Character/Male/GroomBindings/GB_m_005_nrw_FaceMesh_Hair_S_HairLoss.*
+Crowd/Character/Male/GroomBindings/GB_m_006_nrw_FaceMesh_Hair_M_SideSweptFringe.*
+Crowd/Character/Male/GroomBindings/GB_m_006_nrw_FaceMesh_Hair_S_AfroFade.*
+Crowd/Character/Male/GroomBindings/GB_m_006_nrw_FaceMesh_Hair_S_CurlyFade.*
+Crowd/Character/Male/GroomBindings/GB_m_006_nrw_FaceMesh_Hair_S_HairLoss.*
+Crowd/Character/Female/GroomBindings/GB_f_004_nrw_FaceMesh_Hair_M_BobCurly.*
+Crowd/Character/Female/GroomBindings/GB_f_004_nrw_FaceMesh_Hair_S_Coil.*
+Crowd/Character/Female/GroomBindings/GB_f_004_nrw_FaceMesh_Hair_S_LowPonytail.*
+Crowd/Character/Female/GroomBindings/GB_f_004_nrw_FaceMesh_Hair_S_Pixie.*
+Crowd/Character/Female/GroomBindings/GB_f_004_nrw_FaceMesh_Hair_S_Updo.*
+Crowd/Character/Female/GroomBindings/GB_f_005_nrw_FaceMesh_Hair_M_BobCurly.*
+Crowd/Character/Female/GroomBindings/GB_f_005_nrw_FaceMesh_Hair_S_Coil.*
+Crowd/Character/Female/GroomBindings/GB_f_005_nrw_FaceMesh_Hair_S_LowPonytail.*
+Crowd/Character/Female/GroomBindings/GB_f_005_nrw_FaceMesh_Hair_S_Pixie.*
+Crowd/Character/Female/GroomBindings/GB_f_005_nrw_FaceMesh_Hair_S_Updo.*
+Crowd/Character/Female/GroomBindings/GB_f_006_nrw_FaceMesh_Hair_M_BobCurly.*
+Crowd/Character/Female/GroomBindings/GB_f_006_nrw_FaceMesh_Hair_S_Coil.*
+Crowd/Character/Female/GroomBindings/GB_f_006_nrw_FaceMesh_Hair_S_LowPonytail.*
+Crowd/Character/Female/GroomBindings/GB_f_006_nrw_FaceMesh_Hair_S_Pixie.*
+Crowd/Character/Female/GroomBindings/GB_f_006_nrw_FaceMesh_Hair_S_Updo.*
+# Small normal maps the head materials of f_004 and f_005 ask for from afar, missing until now.
+Crowd/Character/Female/f_004/Textures
+Crowd/Character/Female/f_005/Textures
+Crowd/Character/Female/f_006/Face
+Crowd/Character/Female/f_006/Materials
+Crowd/Character/Female/f_006/Textures

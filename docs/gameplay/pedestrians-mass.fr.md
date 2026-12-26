@@ -459,6 +459,15 @@ processeur pendant les fuites (au-delà de 4 %, un processeur sur 24, c'est trop
 fuite. Deux lancements ne se comparent que si ce calcul a duré autant dans les deux. Pour les journaux plus anciens, lire « all the walking
 ... ms a frame ».
 
+**Toutes les têtes du pack.** Chaque corps gardé prêt près du joueur recevait au hasard une des trois premières têtes de son
+sexe : deux fois le même visage dans la plupart des vues. City Sample en a six par sexe. `GTPBodyKinds.h` les distribue comme
+des cartes : toutes passent avant qu'une revienne, jamais deux fois de suite la même (`tools/pedestrians/body_kinds_test.cpp`).
+Les têtes sont cherchées dans le projet ; celle du joueur est laissée de côté (`CrowdHeadKeptForPlayer`, `m_004`), tout comme une
+tête à laquelle Epic n'a lié aucune coiffure de la foule, car une coiffure ne tient que sur la tête à laquelle elle est liée.
+`tools/pedestrians/more_heads_files.txt` donne ce qu'il faut copier pour celles qui manquent (environ 90 Mo, hors Git) : cinq
+têtes pour les hommes, six pour les femmes. Journal : `crowd: heads: ...`, avec les têtes distribuées et celles laissées de côté.
+`-CrowdHeads=0` : les trois premières, tirées au hasard, comme avant.
+
 **Les trottoirs doivent mener quelque part.** Ils s'arrêtaient à 60 m des maisons générées, au milieu de la plupart des rues de
 côté : au bout de la rue Simon Maupin (la « rue des Archers » des films), personne ne pouvait tourner le coin, et tout ce qui
 restait caché était plus loin que le chemin permis : 0 personne envoyée en 74 s. `pedestrians.py --join 140` suit une telle rue

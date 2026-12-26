@@ -407,6 +407,10 @@ protected:
 	UPROPERTY(Config)
 	FString CrowdHairKeptForPlayer = TEXT("PulledBack");
 
+	/** The head of the pack the player wears: nobody of the crowd has it (docs/gameplay/player-character.md, section 10). */
+	UPROPERTY(Config)
+	FString CrowdHeadKeptForPlayer = TEXT("m_004");
+
 	/** Share of the men left with a bare scalp (0 to 1). */
 	UPROPERTY(Config)
 	float CrowdBaldShare = 0.03f;
@@ -572,6 +576,8 @@ private:
 	void SpreadPanic();
 	void LookAtCars();
 	void FindHair();
+	/** Which heads of the pack the crowd can wear, men then women: those in the project, with hair made for them. */
+	void FindHeads();
 	void GiveHair(AGTPPedestrian* Actor, bool bFemale);
 	/** Skin, hair and clothes in the colours his far mesh has (GTPPersonColours.h, -CrowdColours=0: those of the body). */
 	void GiveColours(AGTPPedestrian* Actor, float Look, bool bWoman, int32 Wardrobe, const GTPWinterClothes::FOutfit& Outfit);
@@ -1009,6 +1015,12 @@ private:
 	int32 WithoutShoesWomen = 0;
 	bool bHair = true;
 	bool bHairLooked = false;
+	/** All the heads of the pack are dealt in turn (-CrowdHeads=0: one of the first three of each sex, drawn). */
+	bool bHeads = true;
+	bool bHeadsLooked = false;
+	TArray<int32> HeadsInProject[2];
+	TArray<int32> Heads[2];
+	int32 HeadsDealt[2] = {0, 0};
 	int32 Dressed = 0;
 	int32 HairPainted = 0;
 	int32 HairMeshes = 0;

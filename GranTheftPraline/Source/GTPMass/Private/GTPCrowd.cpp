@@ -23,6 +23,7 @@
 #include "Engine/Texture.h"
 #include "EngineUtils.h"
 #include "GTPAudioWorld.h"
+#include "GTPBodyKinds.h"
 #include "GTPBodySpace.h"
 #include "GTPCombat.h"
 #include "GTPCombatMelee.h"
@@ -236,6 +237,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 Winter = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdWinter="), Winter);
 	bWinter = bColours && Winter != 0;
+	int32 AllHeads = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdHeads="), AllHeads);
+	bHeads = AllHeads != 0;
 	int32 Flow = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdFlow="), Flow);
 	bFlow = Flow != 0;
@@ -3900,6 +3904,12 @@ void UGTPCrowdSubsystem::FindHair()
 			HairBindings.Add(Name, Asset.GetSoftObjectPath());
 			continue;
 		}
+		if (Asset.AssetClassPath == SkinnedMeshClass && Name.EndsWith(TEXT("_nrw_FaceMesh")) && Name.Len() > 5)
+		{
+			// m_005_nrw_FaceMesh: the head 5 of the men.
+			HeadsInProject[Name.StartsWith(TEXT("f_")) ? 1 : 0].AddUnique(FCString::Atoi(*Name.Mid(2, 3)));
+			continue;
+		}
 		const bool bBaked = Name.EndsWith(TEXT("_baked"));
 		if (bBaked && Name.StartsWith(TEXT("Eyebrows_")))
 		{
@@ -3973,6 +3983,43 @@ void UGTPCrowdSubsystem::FindHair()
 	UE_LOG(LogGTPCrowd, Log, TEXT("crowd hair: %d groom bindings and %d baked eyebrows in the project; %d assets left to the player (style \"%s\"), %d assets looked at; grooms %s, shown within %.0f m of the player"),
 		HairBindings.Num(), EyebrowTextures.Num(), Kept, *CrowdHairKeptForPlayer, Found.Num(),
 		!bGrooms ? TEXT("off (-CrowdGrooms=0)") : (bCrowdGroomCards ? TEXT("as hair cards, only those that have cards") : TEXT("as the asset's own levels")), CrowdGroomDistance / 100.f);
+}
+
+void UGTPCrowdSubsystem::FindHeads()
+{
+	bHeadsLooked = true;
+	if (!bHairLooked)
+	{
+		FindHair();
+	}
+	for (int32 Sex = 0; Sex < 2; ++Sex)
+	{
+		HeadsInProject[Sex].Sort();
+		FString Taken, Hairless;
+		for (const int32 Head : HeadsInProject[Sex])
+		{
+			const FString Name = FString::Printf(TEXT("%s_%03d"), Sex == 1 ? TEXT("f") : TEXT("m"), Head);
+			if (Head < 1 || Head > GTPBodyKinds::MostHeads || Name == CrowdHeadKeptForPlayer)
+			{
+				continue;
+			}
+			// A groom holds only on a head it was bound to: without any, he would wear another head's hair near the player.
+			int32 Bound = 0;
+			for (const FHairStyle& Style : HairStyles[Sex])
+			{
+				Bound += (Style.bHasCards || !bCrowdGroomCards) && HairBindings.Contains(FString::Printf(TEXT("GB_%s_nrw_FaceMesh_%s"), *Name, *Style.GroomName)) ? 1 : 0;
+			}
+			const bool bWithout = bHair && bGrooms && Bound == 0;
+			FString& List = bWithout ? Hairless : Taken;
+			List += (List.IsEmpty() ? TEXT("") : TEXT(" ")) + Name + (bWithout ? FString() : FString::Printf(TEXT(" (%d)"), Bound));
+			if (!bWithout)
+			{
+				Heads[Sex].Add(Head);
+			}
+		}
+		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: heads: %s: %d dealt in turn (hair styles bound to each): %s; left to the player: %s; left out, no hair bound to them: %s"), Sex == 1 ? TEXT("women") : TEXT("men"),
+			Heads[Sex].Num(), Taken.IsEmpty() ? TEXT("NONE, drawn from the first three") : *Taken, *CrowdHeadKeptForPlayer, Hairless.IsEmpty() ? TEXT("none") : *Hairless);
+	}
 }
 
 void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
@@ -4350,8 +4397,17 @@ bool UGTPCrowdSubsystem::DressFromCitySample(AGTPPedestrian* Actor)
 			? TArray<FString>{TEXT("loafers"), TEXT("oxfords"), TEXT("dressFlats")}
 			: TArray<FString>{TEXT("loafers"), TEXT("oxfords")})));
 	}
-	// Heads 001 to 003 of each sex are in the migrated subset.
-	const int32 FaceIndex = 1 + FMath::Min(2, static_cast<int32>(ReactionRng.Next() * 3));
+	// The number is drawn either way: what is drawn after it stays what it was.
+	int32 FaceIndex = 1 + FMath::Min(GTPBodyKinds::HeadsBefore - 1, static_cast<int32>(ReactionRng.Next() * GTPBodyKinds::HeadsBefore));
+	if (bHeads && !bHeadsLooked)
+	{
+		FindHeads();
+	}
+	const int32 SexIndex = bFemale ? 1 : 0;
+	if (bHeads && Heads[SexIndex].Num() > 0)
+	{
+		FaceIndex = Heads[SexIndex][GTPBodyKinds::DealtAt(HeadsDealt[SexIndex]++, Heads[SexIndex].Num())];
+	}
 	const FString FaceName = FString::Printf(TEXT("%s_%03d_nrw_FaceMesh"), *Prefix, FaceIndex);
 	USkeletalMesh* Face = bWantFace ? LoadObject<USkeletalMesh>(nullptr, *FString::Printf(TEXT("%s/%s/%s_%03d/Face/%s.%s"),
 		*CrowdCharacterRoot, *Sex, *Prefix, FaceIndex, *FaceName, *FaceName)) : nullptr;

@@ -232,6 +232,12 @@ jobs:
           python3 tools/pedestrians/make_far_clothes.py
           printf '#include "GTPWinterClothes.h"\nint main() { return 0; }\n' > /tmp/hdr_winter_clothes.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_winter_clothes.cpp
+      - name: The heads of the pack go round, never the same twice running
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/body_kinds_test.cpp -o /tmp/body_kinds_test
+          /tmp/body_kinds_test
+          printf '#include "GTPBodyKinds.h"\nint main() { return 0; }\n' > /tmp/hdr_body_kinds.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_body_kinds.cpp
       - name: A passer-by further off is lighter, by less than a pixel
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/person_cost_test.cpp -o /tmp/person_cost_test
