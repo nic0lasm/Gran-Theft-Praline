@@ -305,7 +305,6 @@ class PhotoFronts(unittest.TestCase):
         relief_panel.add_front(mesh, WALL, spec, us, ys, cells, lambda u, y, low: [u / 10, y / 12])
         self.assertEqual(max(p[1] for p in mesh.slots["Wall"]["P"]), 3.7)
 
-    @unittest.skipUnless(ground, "opencv is not installed")
     @unittest.skipIf(build is None, "needs opencv")
     def test_the_ground_floor_of_a_photographed_block_is_all_street_picture(self):
         """Above JOIN too: the survey from the air is blurred there, and the name of the shop goes across."""
@@ -319,6 +318,7 @@ class PhotoFronts(unittest.TestCase):
         self.assertEqual((p["px"], p["top"]), (g, 5.4))
         self.assertGreater(p["high"][int(0.25 * g):].min(), 1.5 * p["high"][:int(0.15 * g)].max())
 
+    @unittest.skipUnless(ground, "opencv is not installed")
     def test_a_flat_view_looks_where_it_is_told(self):
         img = np.zeros((180, 360, 3), np.uint8)
         img[78:83, 268:273] = 255                    # 90 degrees to the right, 10 above the horizon
