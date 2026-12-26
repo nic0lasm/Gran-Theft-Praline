@@ -25,7 +25,8 @@ licence et les façades où elles servent, dans
 `https://api.panoramax.xyz/api/search?ids=<picture>` montre chacune d'elles. Les
 textures faites avec des photos de nuxper_np (`T_PhotoFronts_rue_gasparin`,
 `T_PhotoFronts_rue_gasparin_nord`,
-`T_PhotoFronts_rue_emile_zola`,
+`T_PhotoFronts_rue_emile_zola`, `T_PhotoFronts_rue_emile_zola_nord`,
+`T_PhotoFronts_rue_archers_ouest`,
 `T_PhotoFronts_bellecour_nord`, `T_PhotoFronts_bellecour_nord_ouest` et
 `T_PhotoFronts_bellecour_ouest`) sont partagées sous la même licence,
 CC BY-SA 4.0, et non sous la licence MIT.

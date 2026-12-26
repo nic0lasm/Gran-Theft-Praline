@@ -2,7 +2,7 @@ author,date,picture,licence,blocks
 ecartip,2026-03-05,01422ea6-3453-4d50-9335-57d06d2241c1,Licence Ouverte 2.0,rue-gasparin-nord
 ecartip,2026-03-05,02242470-6b8f-45df-bd5a-2bdf3bc87713,Licence Ouverte 2.0,rue-gasparin
 ecartip,2026-03-05,05623b91-cd42-4132-875c-416000e07c78,Licence Ouverte 2.0,rue-gasparin
-ecartip,2026-03-05,09b60591-b4a4-4474-bad2-e0e144b2601d,Licence Ouverte 2.0,rue-emile-zola
+ecartip,2026-03-05,09b60591-b4a4-4474-bad2-e0e144b2601d,Licence Ouverte 2.0,rue-emile-zola rue-emile-zola-nord
 ecartip,2026-03-05,0d2ddb6f-f134-4a34-b9fa-52555eb1bbc2,Licence Ouverte 2.0,rue-gasparin
 ecartip,2026-03-05,1b890bc7-4fd7-4abd-be31-1247b7a187c0,Licence Ouverte 2.0,rue-emile-zola
 ecartip,2026-03-05,1ee6ddca-dd46-4a98-8127-f3854b79477c,Licence Ouverte 2.0,coin-archers
@@ -21,11 +21,13 @@ ecartip,2026-03-05,729bfa7b-81ec-4d87-a78c-ff55774681cf,Licence Ouverte 2.0,rue-
 ecartip,2026-03-05,7cc6d38e-d69f-4202-b752-c196acf719e8,Licence Ouverte 2.0,ilot-120
 ecartip,2026-03-05,7e29d3d8-e23e-4dc0-aeea-1dcc3453876d,Licence Ouverte 2.0,coin-archers
 ecartip,2026-03-05,8383533d-3cda-43ba-94a4-f003819d29eb,Licence Ouverte 2.0,coin-archers
+ecartip,2026-03-05,852032b6-6940-470a-a457-8104d67466dc,Licence Ouverte 2.0,rue-emile-zola-nord
 ecartip,2026-03-05,8bf1f084-8a2f-4710-bc6c-88c5e61fbc8f,Licence Ouverte 2.0,rue-archers
 ecartip,2026-03-05,8c229ed2-f99b-4bcd-8778-abffde36642f,Licence Ouverte 2.0,coin-archers
 ecartip,2026-03-05,8fe07dd2-da7e-4313-b071-69a11a1ff9b5,Licence Ouverte 2.0,rue-gasparin-nord
 ecartip,2026-03-05,906fdde6-3d1e-4c8f-9ab3-6b6d5e3c99e6,Licence Ouverte 2.0,ilot-120
 ecartip,2026-03-05,910034db-7443-42b6-90e1-b3e3ce76f7ce,Licence Ouverte 2.0,ilot-120
+ecartip,2026-03-05,9c75ed1a-4b0a-472f-b092-b02bd35be91a,Licence Ouverte 2.0,rue-emile-zola-nord
 ecartip,2026-03-05,9cc9dfa2-98ec-479b-a8ff-27923142a7ab,Licence Ouverte 2.0,rue-gasparin-nord
 ecartip,2026-03-05,9fb57c40-29b5-4511-a1d1-9b310badfffc,Licence Ouverte 2.0,coin-archers
 ecartip,2026-03-05,9fb6ae33-6240-4c6d-9240-0da79440a765,Licence Ouverte 2.0,rez-bellecour
@@ -42,43 +44,61 @@ ecartip,2026-03-05,db8776e1-bb23-49e0-bbf3-6477c275493b,Licence Ouverte 2.0,coin
 ecartip,2026-03-05,dc477e3b-0f02-40e3-8395-db47ff0cfbbc,Licence Ouverte 2.0,rue-emile-zola
 ecartip,2026-03-05,e18f6c75-d902-4797-aee3-335f1565d7a0,Licence Ouverte 2.0,rue-gasparin-nord
 ecartip,2026-03-05,e45578fe-a59c-4b8f-b79b-3b25e08e845d,Licence Ouverte 2.0,rue-gasparin-nord
+ecartip,2026-03-05,e8a26c9f-595a-4476-b6b0-b5e1f18ba43f,Licence Ouverte 2.0,rue-emile-zola-nord
 ecartip,2026-03-05,ec23b219-76ea-416d-80fc-6b8b6db36fc6,Licence Ouverte 2.0,rue-gasparin-nord
 ecartip,2026-03-05,f895515f-eb6b-4fcd-946b-8a49f7161857,Licence Ouverte 2.0,rue-gasparin
 ecartip,2026-03-05,fb4588be-c2b0-4f24-b4e4-47a6372c7539,Licence Ouverte 2.0,coin-archers
+grand-lyon,2022-11-29,03f72bb2-8bd1-4f58-9746-48137f02d00b,Licence Ouverte 2.0,rue-archers-ouest
+grand-lyon,2022-11-29,070bca51-ccba-4377-960f-e8fefe90475e,Licence Ouverte 2.0,rue-archers-ouest
 grand-lyon,2022-11-29,0cd9dd36-d5e3-4249-8bd7-f0d453f7d416,Licence Ouverte 2.0,ilot-133
 grand-lyon,2022-11-29,129ce112-7dd5-4727-a3f4-aa876cb5d576,Licence Ouverte 2.0,ilot-120
+grand-lyon,2022-11-29,184b4137-0b8c-403e-8502-90be1b327cbc,Licence Ouverte 2.0,rue-archers-ouest
 grand-lyon,2022-11-29,214cc25c-a7ee-464b-8e59-4bdd800a5b86,Licence Ouverte 2.0,ilot-120
 grand-lyon,2022-11-29,2189ff7a-3ba9-4dec-804d-e8499b692b57,Licence Ouverte 2.0,ilot-133
 grand-lyon,2022-11-29,270941d2-62cc-47ae-b0ad-8e31a2d0b33c,Licence Ouverte 2.0,ilot-120
 grand-lyon,2022-11-29,27145141-51d7-456d-9bb3-69cff540be78,Licence Ouverte 2.0,ilot-120
 grand-lyon,2022-11-29,2be9c43c-9009-4db9-bee3-b572d33c90ac,Licence Ouverte 2.0,ilot-120
 grand-lyon,2022-11-29,31573e7e-8543-4846-a69b-37f9570568e2,Licence Ouverte 2.0,ilot-133
+grand-lyon,2022-11-29,39baaa3c-5728-44d6-af3d-13cb78adcb22,Licence Ouverte 2.0,rue-archers-ouest
 grand-lyon,2022-11-29,3c3b7dd6-0ba0-4819-83ac-88ad9715214f,Licence Ouverte 2.0,ilot-120 ilot-121
 grand-lyon,2022-11-29,3e7bb8ec-70bb-48ee-980e-a4a36782999c,Licence Ouverte 2.0,ilot-133
-grand-lyon,2022-11-29,4483ffce-87f3-4e7d-bbad-f7aa9b44a42f,Licence Ouverte 2.0,ilot-120
+grand-lyon,2022-11-29,4483ffce-87f3-4e7d-bbad-f7aa9b44a42f,Licence Ouverte 2.0,ilot-120 rue-archers-ouest
 grand-lyon,2022-11-29,4d0ef84e-e4c1-40a3-aeba-dd1866d14aa5,Licence Ouverte 2.0,ilot-120
+grand-lyon,2022-11-29,536ab8c4-c117-4bd3-b5ef-82ed16de8e6e,Licence Ouverte 2.0,rue-archers-ouest
 grand-lyon,2022-11-29,5b59267b-b344-4dfe-9525-d4b2202e24d2,Licence Ouverte 2.0,ilot-133
 grand-lyon,2022-11-29,649e094c-1601-4b6a-94d4-452efc6894cd,Licence Ouverte 2.0,ilot-121
+grand-lyon,2022-11-29,65c7d789-7ec6-4182-98c8-2d9d2fd266a2,Licence Ouverte 2.0,rue-archers-ouest
 grand-lyon,2022-11-29,66a141e9-3334-4aeb-95ba-05119f200cfb,Licence Ouverte 2.0,ilot-133
 grand-lyon,2022-11-29,68ff3179-5b14-4d15-bfe7-c3193eb0246a,Licence Ouverte 2.0,ilot-120 ilot-121
 grand-lyon,2022-11-29,7105cae0-9ff8-4f3a-964c-48077a3b3251,Licence Ouverte 2.0,ilot-120 ilot-121
 grand-lyon,2022-11-29,7152aa98-9fe9-4979-9492-83e9f79e9039,Licence Ouverte 2.0,ilot-120 ilot-121
-grand-lyon,2022-11-29,81ee8d0a-c53e-4625-82f2-f160166c9ade,Licence Ouverte 2.0,ilot-120
-grand-lyon,2022-11-29,81f13863-ab12-4e72-b51f-fb7b197137f0,Licence Ouverte 2.0,ilot-120
+grand-lyon,2022-11-29,7443a68c-cc12-4ec5-a8b8-42188bfb71dc,Licence Ouverte 2.0,rue-archers-ouest
+grand-lyon,2022-11-29,75f026ee-c9e6-458a-b7e0-b6dcafaadcbe,Licence Ouverte 2.0,rue-archers-ouest
+grand-lyon,2022-11-29,81ee8d0a-c53e-4625-82f2-f160166c9ade,Licence Ouverte 2.0,ilot-120 rue-archers-ouest
+grand-lyon,2022-11-29,81f13863-ab12-4e72-b51f-fb7b197137f0,Licence Ouverte 2.0,ilot-120 rue-archers-ouest
 grand-lyon,2022-11-29,8274d407-69e1-424c-bc03-d13d147ba120,Licence Ouverte 2.0,ilot-120 ilot-121
+grand-lyon,2022-11-29,8c2df671-7f7d-495b-b0dc-510f933eca8b,Licence Ouverte 2.0,rue-archers-ouest
 grand-lyon,2022-11-29,9ee5a71f-3492-40aa-bdf6-5673cfa2e2e7,Licence Ouverte 2.0,ilot-120
 grand-lyon,2022-11-29,a32b878f-4817-4c98-ab12-8b87b8c61f90,Licence Ouverte 2.0,ilot-120
+grand-lyon,2022-11-29,aa3c8d72-72f7-47c6-959a-baf14432a732,Licence Ouverte 2.0,rue-archers-ouest
 grand-lyon,2022-11-29,ac0965b6-88cf-4b1b-b010-f9f24a53e0ad,Licence Ouverte 2.0,ilot-133
+grand-lyon,2022-11-29,af4f9ed7-9523-4327-a521-9ec4d6c51e88,Licence Ouverte 2.0,rue-archers-ouest
+grand-lyon,2022-11-29,bfd41fbf-9bf5-469f-a816-1eb1e1c90a7a,Licence Ouverte 2.0,rue-archers-ouest
 grand-lyon,2022-11-29,c54a7144-bf7b-4aa4-a360-13a86e7ec4e1,Licence Ouverte 2.0,ilot-120 ilot-121
+grand-lyon,2022-11-29,d166ec8f-ff88-435e-80e1-65166a4fb8fb,Licence Ouverte 2.0,rue-archers-ouest
 grand-lyon,2022-11-29,d16bf0d2-fa52-414d-910d-7da1c4f72d8e,Licence Ouverte 2.0,ilot-120
 grand-lyon,2022-11-29,d46233d2-3d9e-4d24-90fc-3593437d2bd8,Licence Ouverte 2.0,ilot-133
 grand-lyon,2022-11-29,dc85e721-2a83-444b-950f-d1f81f1e046e,Licence Ouverte 2.0,ilot-133
+grand-lyon,2022-11-29,dda07177-4c7a-429a-8e93-0a3855d99b7f,Licence Ouverte 2.0,rue-archers-ouest
 grand-lyon,2022-11-29,e2da5c29-a827-4ecf-ae09-2ce5f3ebbbbe,Licence Ouverte 2.0,ilot-120
+grand-lyon,2022-11-29,e34e019f-715c-4697-a938-163de33f5bf2,Licence Ouverte 2.0,rue-archers-ouest
 grand-lyon,2022-11-29,eba0ac06-53f5-4935-b6c2-62e5af9edfa0,Licence Ouverte 2.0,ilot-120
+grand-lyon,2022-11-29,ee7e93ba-164f-40f1-b78c-8cdf67f30325,Licence Ouverte 2.0,rue-archers-ouest
 grand-lyon,2022-11-29,f0f7d114-f6b5-4b04-b382-0439e5616c30,Licence Ouverte 2.0,ilot-120 ilot-121
 grand-lyon,2022-11-29,f36b105b-16c0-41a2-990e-d40ec6477393,Licence Ouverte 2.0,ilot-121
 grand-lyon,2022-11-29,f3cfa06e-50a9-4868-b8fb-952d3c29c6dd,Licence Ouverte 2.0,ilot-133
-grand-lyon,2022-11-29,fefa649f-ee85-4832-bb3a-c41765424d3d,Licence Ouverte 2.0,ilot-120
+grand-lyon,2022-11-29,fe6e85df-d942-4798-a07c-288236d650c3,Licence Ouverte 2.0,rue-archers-ouest
+grand-lyon,2022-11-29,fefa649f-ee85-4832-bb3a-c41765424d3d,Licence Ouverte 2.0,ilot-120 rue-archers-ouest
 grand-lyon,2023-04-13,001c8318-49b3-4047-b972-30f87da79a07,Licence Ouverte 2.0,bellecour-ouest
 grand-lyon,2023-04-13,087b32ac-fa48-4a19-9c85-6a959caa42a8,Licence Ouverte 2.0,bellecour-nord-ouest
 grand-lyon,2023-04-13,08a67b7c-cad4-4c37-a911-06dd2abb87b6,Licence Ouverte 2.0,bellecour-nord
@@ -168,13 +188,20 @@ grand-lyon,2023-04-13,fccaa459-d184-4fce-87ee-e43aae66a692,Licence Ouverte 2.0,b
 grand-lyon,2023-04-13,fd9d43e4-bc97-43ed-acc9-75aebbda6d13,Licence Ouverte 2.0,bellecour-ouest
 grand-lyon,2023-04-13,fe119f1e-4599-4ff8-ae47-435e1dd3ab31,Licence Ouverte 2.0,bellecour-ouest
 ign_ddc_dtce_fa,2026-02-11,b0783b12-8cb5-4518-b7e2-4967c2344838,Licence Ouverte 2.0,bellecour-nord
-nuxper_np,2025-05-04,00e5e46c-ca7f-4784-b288-84857209351a,CC BY-SA 4.0,rue-emile-zola
-nuxper_np,2025-05-04,1d873bad-c3bf-41a9-ae92-96d9a8753060,CC BY-SA 4.0,rue-emile-zola
-nuxper_np,2025-05-04,2078353d-d568-4751-8dc0-788d7a32ddbe,CC BY-SA 4.0,rue-emile-zola
+nuxper_np,2025-05-04,0055e9fc-0d8a-49a0-8f1f-ea9da769ee8d,CC BY-SA 4.0,rue-archers-ouest rue-emile-zola-nord
+nuxper_np,2025-05-04,00e5e46c-ca7f-4784-b288-84857209351a,CC BY-SA 4.0,rue-emile-zola rue-emile-zola-nord
+nuxper_np,2025-05-04,011c2b85-f9ab-4531-b28e-02b2f34fabbb,CC BY-SA 4.0,rue-emile-zola-nord
+nuxper_np,2025-05-04,0c49fd94-7934-4c76-aecb-2228d8724108,CC BY-SA 4.0,rue-archers-ouest
+nuxper_np,2025-05-04,0e30c920-9644-4293-ad49-30a6eff55aa1,CC BY-SA 4.0,rue-emile-zola-nord
+nuxper_np,2025-05-04,1d873bad-c3bf-41a9-ae92-96d9a8753060,CC BY-SA 4.0,rue-emile-zola rue-emile-zola-nord
+nuxper_np,2025-05-04,2078353d-d568-4751-8dc0-788d7a32ddbe,CC BY-SA 4.0,rue-emile-zola rue-emile-zola-nord
 nuxper_np,2025-05-04,27f93951-a2b9-4b24-a672-f4218ea78bfc,CC BY-SA 4.0,rue-gasparin
 nuxper_np,2025-05-04,2a0fee60-84a9-4875-bf1c-4e4b00e7c534,CC BY-SA 4.0,rue-gasparin
+nuxper_np,2025-05-04,2c294eae-7aee-4104-b5bc-b373d10fd412,CC BY-SA 4.0,rue-archers-ouest rue-emile-zola-nord
 nuxper_np,2025-05-04,3072f8dd-ca7f-4e33-81a4-a7ea569f213d,CC BY-SA 4.0,rue-emile-zola
-nuxper_np,2025-05-04,6d1c9284-379b-48d8-ac81-ad2f6713b558,CC BY-SA 4.0,rue-emile-zola
+nuxper_np,2025-05-04,39a2887b-84bc-4ece-ab22-e91b4906e973,CC BY-SA 4.0,rue-emile-zola-nord
+nuxper_np,2025-05-04,6d1c9284-379b-48d8-ac81-ad2f6713b558,CC BY-SA 4.0,rue-emile-zola rue-emile-zola-nord
+nuxper_np,2025-05-04,759e5aec-0c55-447e-b918-64d9adb5eb7b,CC BY-SA 4.0,rue-emile-zola-nord
 nuxper_np,2025-05-04,7a35483a-a4b2-477a-be30-44abfd2b605f,CC BY-SA 4.0,rue-emile-zola
 nuxper_np,2025-05-04,8b865645-bc80-4de6-8985-98fdd6ff34a3,CC BY-SA 4.0,rue-gasparin
 nuxper_np,2025-05-04,9158f5f1-f377-4b78-aa7c-49fd8a444fc7,CC BY-SA 4.0,rue-emile-zola
@@ -182,9 +209,11 @@ nuxper_np,2025-05-04,9741e8cc-7344-4079-b597-005dabbb9898,CC BY-SA 4.0,rue-gaspa
 nuxper_np,2025-05-04,a3df24ae-ffe6-46c8-aeff-a0ba25ef31f6,CC BY-SA 4.0,rue-emile-zola
 nuxper_np,2025-05-04,a63da703-6ea3-4c12-aabf-40159941e4c3,CC BY-SA 4.0,rue-emile-zola
 nuxper_np,2025-05-04,ada8ec4b-2bda-45c8-870a-0d1d49d7f934,CC BY-SA 4.0,rue-emile-zola
+nuxper_np,2025-05-04,b8b8daef-00b1-42c3-9f74-1256e0f0866d,CC BY-SA 4.0,rue-emile-zola-nord
 nuxper_np,2025-05-04,b8ba1765-486e-4fd5-a662-b889aeb93663,CC BY-SA 4.0,rue-gasparin
 nuxper_np,2025-05-04,e14df585-669c-44d7-9719-278c2dfd8567,CC BY-SA 4.0,rue-gasparin
 nuxper_np,2025-05-04,e54b4290-791b-49fd-b6c5-9347687db529,CC BY-SA 4.0,rue-emile-zola
+nuxper_np,2025-05-04,fcd817a1-7e08-4c94-bf28-49256c390489,CC BY-SA 4.0,rue-emile-zola-nord
 nuxper_np,2025-05-08,01b034a3-c76e-4e91-8407-61fab2e230d7,CC BY-SA 4.0,rue-gasparin-nord
 nuxper_np,2025-05-08,01b368b2-69b7-4b76-9184-bb77be36f1a6,CC BY-SA 4.0,rue-gasparin-nord
 nuxper_np,2025-05-08,225095e4-e9fe-49c1-9396-0cd452760312,CC BY-SA 4.0,rue-gasparin-nord
