@@ -17,6 +17,9 @@ struct FPerson
 	float Y = 0.f;
 	float VX = 0.f;
 	float VY = 0.f;
+	/** For the log: which one of the crowd, and what he does there (a text that lasts). */
+	int Who = -1;
+	const char* Does = "walks";
 };
 
 struct FSettings
@@ -33,8 +36,8 @@ struct FSettings
 	float Longest = 4.f;
 };
 
-/** Free distance in front of the bumper (m) to the nearest of them; negative: nobody. */
-inline float Find(float CarX, float CarY, float Yaw, float Speed, const std::vector<FPerson>& People, const FSettings& S = FSettings())
+/** Free distance in front of the bumper (m) to the nearest of them; negative: nobody. Nearest: an index in People. */
+inline float Find(float CarX, float CarY, float Yaw, float Speed, const std::vector<FPerson>& People, const FSettings& S = FSettings(), int* OutNearest = nullptr)
 {
 	const float FX = std::cos(Yaw), FY = std::sin(Yaw);
 	const float Going = std::max(Speed, 0.f);
@@ -66,8 +69,90 @@ inline float Find(float CarX, float CarY, float Yaw, float Speed, const std::vec
 			}
 		}
 		const float Free = std::max(Ahead - 0.3f, 0.f);
-		Nearest = Nearest < 0.f ? Free : std::min(Nearest, Free);
+		if (Nearest < 0.f || Free < Nearest)
+		{
+			Nearest = Free;
+			if (OutNearest)
+			{
+				*OutNearest = static_cast<int>(&P - People.data());
+			}
+		}
 	}
 	return Nearest;
+}
+
+/**
+ * A driver does not wait for ever for people who cross one after another before him: after ComesAfter seconds of standing
+ * he comes on at a walk and stops nearer to them, and the crowd lets him through (GTPWalk::FCarBox::bComes). The last
+ * resort after GoesAfter: he goes on at a slow walk whoever of the crowd is still there.
+ */
+struct FWaitRules
+{
+	/** 0: he waits for as long as somebody is there, as until 26 December. */
+	float ComesAfter = 5.f;
+	float GoesAfter = 25.f;
+	/** Kept to them (m) as he drives, and as he comes on. */
+	float Keeps = 4.f;
+	float KeepsComing = 1.2f;
+	/** And his speed then (m/s). */
+	float ComesSpeed = 1.2f;
+	float GoesSpeed = 0.7f;
+	/** Nobody within this many metres for so long: he drives as before. */
+	float Near = 6.f;
+	float ClearSeconds = 1.5f;
+};
+
+struct FWait
+{
+	float Waited = 0.f;
+	float Clear = 0.f;
+	/** The last one he waited for, and how many different ones it has been. */
+	int Who = -1;
+	int People = 0;
+	const char* Does = "";
+
+	bool Comes(const FWaitRules& R) const { return R.ComesAfter > 0.f && Waited >= R.ComesAfter; }
+	bool Goes(const FWaitRules& R) const { return Comes(R) && Waited >= R.GoesAfter; }
+};
+
+/**
+ * One tick: Free and Him as Find has them (Him null: nobody). The distance the driver has to stop within, for Keeps;
+ * negative: none. OtherStop: what else stops him (a red light, a junction in use, a car), metres, negative for nothing:
+ * people cross in peace before a car that would not go anyway.
+ */
+inline float Wait(FWait& W, float Dt, float Speed, float Free, const FPerson* Him, const FWaitRules& R = FWaitRules(), float OtherStop = -1.f)
+{
+	if (Free >= 0.f && OtherStop >= 0.f && OtherStop < Free + R.Near)
+	{
+		W = FWait();
+		return Free;
+	}
+	if (Free < 0.f || Free > R.Near)
+	{
+		W.Clear += Dt;
+		if (W.Clear >= R.ClearSeconds)
+		{
+			W = FWait();
+		}
+		return W.Goes(R) ? -1.f : Free;
+	}
+	W.Clear = 0.f;
+	if (std::fabs(Speed) < 0.3f)
+	{
+		W.Waited += Dt;
+	}
+	if (Him && (W.People == 0 || Him->Who != W.Who))
+	{
+		W.Who = Him->Who;
+		++W.People;
+	}
+	W.Does = Him ? Him->Does : W.Does;
+	return W.Goes(R) ? -1.f : Free + (W.Comes(R) ? R.Keeps - R.KeepsComing : 0.f);
+}
+
+/** The most he drives at meanwhile (m/s), of what he would. */
+inline float SpeedThen(const FWait& W, float Speed, const FWaitRules& R = FWaitRules())
+{
+	return W.Goes(R) ? std::min(Speed, R.GoesSpeed) : (W.Comes(R) ? std::min(Speed, R.ComesSpeed) : Speed);
 }
 }

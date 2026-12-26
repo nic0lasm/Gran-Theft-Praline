@@ -146,6 +146,40 @@ static FSeen Watch(const FSettings& S, bool bCorner = false)
 	return Out;
 }
 
+/** Somebody who walks Aside of his line, round a thing, stands before a car: does its driver still wait for him once he has stepped out of its way? */
+static float LeftBefore(const FPoint& Aside, bool bTold, bool bComes, float Seconds, float& OutFastest)
+{
+	constexpr float Dt = 1.f / 30.f;
+	const FSettings S;
+	FGraph G;
+	FEdge E;
+	E.NodeA = 0;
+	E.NodeB = 1;
+	E.Kind = EKind::Crossing;
+	E.Points = {{0.f, -600.f}, {0.f, 600.f}};
+	G.Edges.push_back(E);
+	G.Finalize();
+	FCarBox Car;
+	Car.Center = {-330.f, 0.f};
+	Car.bComes = bComes;
+	FWalker W;
+	W.Edge = 0;
+	W.S = 600.f;
+	W.AtCarTime = bComes ? 0.f : S.CarOutSeconds;
+	FPoint Beside = Aside, At, Dir;
+	Locate(G, W, At, Dir);
+	FPoint Was{At.X + Beside.X, At.Y + Beside.Y};
+	for (float Time = 0.f; Time < Seconds; Time += Dt)
+	{
+		StepOutOfWay(G, W, &Car, 1, S, Dt, bTold ? &Beside : nullptr);
+		Locate(G, W, At, Dir);
+		At = {At.X + Beside.X, At.Y + Beside.Y};
+		OutFastest = std::max(OutFastest, Distance(At, Was) / Dt);
+		Was = At;
+	}
+	return GTPPersonAhead::Find(Car.Center.X * 0.01f, Car.Center.Y * 0.01f, 0.f, 0.f, {{At.X * 0.01f, At.Y * 0.01f, 0.f, 0.f}});
+}
+
 int main()
 {
 	FSettings Before;
@@ -164,6 +198,18 @@ int main()
 	Check(Out.Trapped == 0, "he steps out of the car's way", Out.Trapped);
 	Check(Out.SteppedOut > 0 && Out.Entered == 0, "beside the car, never into it (frames)", Out.Entered);
 	Check(Out.Fastest < 340.0, "and nobody jumps (cm/s)", Out.Fastest);
+	// He walked round something when the car came (quai Jean Moulin, 26/12: a driver waited over six minutes).
+	float Fastest = 0.f;
+	Check(LeftBefore({0.f, -60.f}, false, false, 6.f, Fastest) >= 0.f, "60 cm beside his line, as it was: out of the way by his line, still before the car", 0.0);
+	bool bClear = true;
+	Fastest = 0.f;
+	for (const FPoint Aside : {FPoint{0.f, 0.f}, FPoint{0.f, -60.f}, FPoint{0.f, 60.f}, FPoint{-50.f, 30.f}, FPoint{50.f, -30.f}})
+	{
+		bClear = bClear && LeftBefore(Aside, true, false, 6.f, Fastest) < 0.f;
+	}
+	Check(bClear, "wherever he walks, out of the way of the car once he has stepped out", 0.0);
+	Check(Fastest < 200.f, "and nobody jumps (cm/s)", Fastest);
+	Check(LeftBefore({0.f, 0.f}, true, true, 3.f, Fastest) < 0.f, "a car that comes on at a walk: he steps out at once", 0.0);
 	std::printf(Failures ? "%d FAILED\n" : "all good\n", Failures);
 	return Failures ? 1 : 0;
 }
