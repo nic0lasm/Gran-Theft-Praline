@@ -11,6 +11,8 @@
  * Who gets which head (docs/gameplay/pedestrians-mass.md). Everybody near the player had one of three heads of his sex,
  * drawn at random: the same face twice in view on most films, when the pack has six. The heads are dealt like cards
  * instead: all of them go round before one comes back, and never the same twice running.
+ * Everybody also had the same body of the pack, which has a strong and a thin one of each sex: a quarter of the people are
+ * strong, a fifth thin, the same near the player (a body of that build) as from afar (the far mesh, wider or narrower).
  * Engine-free, tested by tools/pedestrians/body_kinds_test.cpp.
  */
 namespace GTPBodyKinds
@@ -75,5 +77,61 @@ inline FSize SizeOf(std::uint32_t Who, float Tall)
 {
 	std::uint32_t State = Who * 104729u + 11u;
 	return {Tall * (1.f - SlimSpread + 2.f * SlimSpread * GTPWinterClothes::Next(State)), Tall, Tall};
+}
+
+enum class EBuild : std::uint8_t
+{
+	Normal,
+	Strong,
+	Thin
+};
+constexpr int NumBuilds = 3;
+constexpr float StrongShare = 0.25f;
+constexpr float ThinShare = 0.20f;
+/** The three builds as the pack spells them in its names, and its folders. */
+constexpr const char* Tags[NumBuilds] = {"nrw", "ovw", "unw"};
+constexpr const char* Folders[NumBuilds] = {"NormalWeight", "OverWeight", "UnderWeight"};
+
+/** The build of person number Who, always the same; Normal where the project has no body of the one drawn. */
+inline EBuild BuildOf(std::uint32_t Who, bool bStrongThere, bool bThinThere)
+{
+	std::uint32_t State = Who * 15485863u + 29u;
+	const float Drawn = GTPWinterClothes::Next(State);
+	if (Drawn < StrongShare)
+	{
+		return bStrongThere ? EBuild::Strong : EBuild::Normal;
+	}
+	return Drawn < StrongShare + ThinShare && bThinThere ? EBuild::Thin : EBuild::Normal;
+}
+
+/** The build of the body number Slot of a sex among those kept ready: the shares above from the first few bodies on. */
+inline EBuild BuildOfBody(int Slot, bool bStrongThere, bool bThinThere)
+{
+	constexpr EBuild N = EBuild::Normal, S = EBuild::Strong, T = EBuild::Thin;
+	constexpr EBuild Order[20] = {N, S, N, T, N, S, N, N, T, S, N, N, S, T, N, N, S, N, T, N};
+	const EBuild Is = Order[(Slot < 0 ? 0 : Slot) % 20];
+	return (Is == S && !bStrongThere) || (Is == T && !bThinThere) ? N : Is;
+}
+
+/** How badly a body of build Has suits somebody of build Wants: 0 it is his, 1 the next one, 2 strong for thin. */
+inline int Misfit(EBuild Wants, EBuild Has)
+{
+	return Wants == Has ? 0 : (Wants == EBuild::Normal || Has == EBuild::Normal ? 1 : 2);
+}
+
+/** The far mesh has one build: how much wider it is drawn, and how much deeper (little, the steps are drawn with it). */
+inline FSize FarSizeOf(const FSize& Size, EBuild Build)
+{
+	const float Side = Build == EBuild::Strong ? 1.12f : (Build == EBuild::Thin ? 0.93f : 1.f);
+	const float Front = Build == EBuild::Strong ? 1.04f : (Build == EBuild::Thin ? 0.98f : 1.f);
+	return {Size.Side * Side, Size.Front * Front, Size.Up};
+}
+
+/** His size on the body he was given near the player: one of another build is drawn as the far mesh was, he does not change. */
+inline FSize NearSizeOf(const FSize& Size, EBuild Wants, EBuild Has)
+{
+	const FSize His = FarSizeOf(Size, Wants);
+	const FSize Its = FarSizeOf(FSize(), Has);
+	return {His.Side / Its.Side, His.Front / Its.Front, His.Up};
 }
 } // namespace GTPBodyKinds

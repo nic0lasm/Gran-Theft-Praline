@@ -473,6 +473,16 @@ une fois : quelqu'un qui s'approchait pouvait grandir d'un dixième en une image
 (`GTPBodyKinds::SizeOf`) : sa hauteur, et jusqu'à 4 % de plus ou de moins en largeur d'épaules seulement, car un corps étiré
 d'avant en arrière fait des pas plus longs que le chemin parcouru. `-CrowdSameSize=0` : la taille du corps, comme avant.
 
+**Des gens forts et des gens minces.** Tout le monde avait le même corps du pack. Un quart des gens sont maintenant forts et un
+cinquième minces (`GTPBodyKinds::BuildOf`, d'après le numéro de la personne, toujours pareil). Près du joueur, les 46 corps
+gardés prêts sont habillés dans les trois corpulences, chacune avec les vêtements que City Sample a faits pour elle, et
+quelqu'un qui s'approche en prend un de sa corpulence, le sien d'abord s'il est libre. De loin, le mesh lointain, qui n'a qu'une
+corpulence, est dessiné 12 % plus large ou 7 % plus étroit ; quand aucun corps de sa corpulence n'est libre, il en reçoit un
+autre, dessiné aussi large qu'il l'était. Les corps sont du contenu d'Epic, hors Git :
+`tools/pedestrians/more_builds_files.txt` en donne la liste (environ 320 Mo). Une corpulence absente du projet n'est pas
+utilisée. Journal : `crowd: builds: ...`. `-CrowdBuilds=0` : un seul corps pour tous. `tools/pedestrians/probe_bodies.py`
+(lecture seule, dans l'éditeur) dit à l'avance si les marches vont aux trois corps.
+
 **Les trottoirs doivent mener quelque part.** Ils s'arrêtaient à 60 m des maisons générées, au milieu de la plupart des rues de
 côté : au bout de la rue Simon Maupin (la « rue des Archers » des films), personne ne pouvait tourner le coin, et tout ce qui
 restait caché était plus loin que le chemin permis : 0 personne envoyée en 74 s. `pedestrians.py --join 140` suit une telle rue

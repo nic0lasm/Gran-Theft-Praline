@@ -243,6 +243,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 SameSize = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdSameSize="), SameSize);
 	bSameSize = SameSize != 0;
+	int32 Builds = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdBuilds="), Builds);
+	bBuilds = Builds != 0;
 	int32 Flow = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdFlow="), Flow);
 	bFlow = Flow != 0;
@@ -794,6 +797,12 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 		Drawn.Emplace(Far ? Far->InstancingRandomSeed : Body + 1);
 		Keeper.Emplace(GTPPersonColours::InWardrobe(GTPPersonColours::RangeOf(Body % 2 == 1, bLightClothes, bFewPinks), Body / 2));
 	}
+	bBuilds = bBuilds && bFarPeople && bUnseen;
+	if (bBuilds)
+	{
+		FindBuilds();
+	}
+	int32 PeopleOf[GTPBodyKinds::NumBuilds] = {0, 0, 0};
 	const FVector Nowhere(0.f, 0.f, -100000.f);
 	FRandomStream Kept(GTPCrowdLocal::ColourSeed + 7);
 	LooksPassedOver = 0;
@@ -813,6 +822,8 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 		Look.Size = bSameSize ? GTPBodyKinds::SizeOf(static_cast<uint32>(Index), Look.Scale) : GTPBodyKinds::FSize{Look.Scale, Look.Scale, Look.Scale};
 		// A man or a woman, by a rule of their own: the draws of the walkers stay what they were.
 		Look.FarBody = static_cast<uint8>(bFarPeople && GTPFarPeople::FirstPhase(Index * 7 + 3) < 0.5f ? 1 : 0);
+		Look.Build = bBuilds ? GTPBodyKinds::BuildOf(static_cast<uint32>(Index), bBuildThere[Look.FarBody][1], bBuildThere[Look.FarBody][2]) : GTPBodyKinds::EBuild::Normal;
+		++PeopleOf[static_cast<int32>(Look.Build)];
 		// His clothes by another: neighbours of the crowd are not dressed alike.
 		Look.Wardrobe = static_cast<uint8>(bFarPeople && bWardrobes ? GTPPersonColours::WardrobeOf(FMath::Frac(0.17f + 0.7548777f * static_cast<float>(Index))) : 0);
 		Look.Outfit = GTPWinterClothes::OutfitOf(static_cast<uint32>(Index), Look.FarBody == 1);
@@ -838,6 +849,7 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 	{
 		GTP_TRACE(LogGTPCrowd, TEXT("crowd: winter clothes: on, coats dark %d, neutral %d, vivid %d, on two far meshes (-CrowdWinter=0: as before)"), CoatsWorn[0], CoatsWorn[1], CoatsWorn[2]);
 	}
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: builds: %s; people normal %d, strong %d, thin %d"), bBuilds ? TEXT("on (-CrowdBuilds=0: one body for all)") : TEXT("off"), PeopleOf[0], PeopleOf[1], PeopleOf[2]);
 	SetupNearActors(InWorld);
 	bRunning = true;
 	UE_LOG(LogGTPCrowd, Log, TEXT("crowd: %d people (%d placed) on %d walkway edges"), CrowdCount, Placed, static_cast<int32>(Graph.Edges.size()));
@@ -2141,9 +2153,10 @@ void UGTPCrowdRepresentationProcessor::Execute(FMassEntityManager& EntityManager
 				continue;
 			}
 			const bool bHidden = L.bNear || FVector::DistSquared2D(W.Location, Player) < TooNear;
+			const GTPBodyKinds::FSize Size = GTPBodyKinds::FarSizeOf(L.Size, L.Build);
 			const FTransform Transform = bHidden
 				? FTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, -100000.f), FVector(0.01f))
-				: FTransform(FRotator(0.f, W.Yaw + YawOffset, 0.f), FVector(W.Location.X, W.Location.Y, W.GroundZ), BaseScale * FVector(L.Size.Side, L.Size.Front, L.Size.Up));
+				: FTransform(FRotator(0.f, W.Yaw + YawOffset, 0.f), FVector(W.Location.X, W.Location.Y, W.GroundZ), BaseScale * FVector(Size.Side, Size.Front, Size.Up));
 			Body->UpdateInstanceTransform(L.InstanceIndex, Transform, true, false, true);
 			if (!bMoves || bHidden)
 			{
@@ -2154,7 +2167,7 @@ void UGTPCrowdRepresentationProcessor::Execute(FMassEntityManager& EntityManager
 			const bool bStands = W.Speed < GTPFarPeople::StandingSpeed;
 			(bStands ? StandingCount : WalkingCount)++;
 			const GTPFarPeople::FClip& Clip = bStands ? Standing : Walking;
-			const float Rate = bStands ? 1.f : GTPFarPeople::WalkRate(W.Speed, ClipSpeed, L.Scale);
+			const float Rate = bStands ? 1.f : GTPFarPeople::WalkRate(W.Speed, ClipSpeed, Size.Front);
 			if (L.bFarPlaying && !GTPFarPeople::MustChange(L.FarPlayback, Clip, Rate))
 			{
 				continue;
@@ -2393,6 +2406,7 @@ void UGTPCrowdSubsystem::SetupNearActors(UWorld& InWorld)
 		if (bAssembled)
 		{
 			NextSex = bSexes ? Slot % 2 : INDEX_NONE;
+			NextBuild = bSexes && bBuilds ? GTPBodyKinds::BuildOfBody(Slot / 2, bBuildThere[Slot % 2][1], bBuildThere[Slot % 2][2]) : GTPBodyKinds::EBuild::Normal;
 			DressFromCitySample(Actor);
 			NextSex = INDEX_NONE;
 		}
@@ -2418,6 +2432,8 @@ void UGTPCrowdSubsystem::SetupNearActors(UWorld& InWorld)
 		NearActors.Add(Actor);
 		NearEntity.Add(INDEX_NONE);
 		NearWoman.Add(bLastWoman);
+		NearBuild.Add(NextBuild);
+		NextBuild = GTPBodyKinds::EBuild::Normal;
 		NearTrim.AddDefaulted();
 		NearLast.Add(INDEX_NONE);
 		NearFreeSince.Add(0.0);
@@ -3188,6 +3204,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			if (NearWoman.IsValidIndex(Slot))
 			{
 				NearWoman.RemoveAt(Slot);
+				NearBuild.RemoveAt(Slot);
 				NearTrim.RemoveAt(Slot);
 				NearLast.RemoveAt(Slot);
 				NearFreeSince.RemoveAt(Slot);
@@ -3304,8 +3321,10 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 		// A body of the sex he has from afar, when one is free.
 		if (const FGTPCrowdLookFragment* Far = bUnseen && bFarPeople ? LookOf(EntityIndex) : nullptr)
 		{
-			// His own if he had one, else the one that nobody has had for longest: the last one left may be asked for again.
+			// His own if he had one, else one of his build, else the one that nobody has had for longest: the last one left may be
+			// asked for again.
 			int32 Best = INDEX_NONE;
+			int32 BestMisfit = 0;
 			for (int32 Slot = Free; Slot < NearEntity.Num(); ++Slot)
 			{
 				if (NearEntity[Slot] != INDEX_NONE || NearWoman[Slot] != (Far->FarBody == 1))
@@ -3318,9 +3337,11 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 					++SameBodyAgain;
 					break;
 				}
-				if (Best == INDEX_NONE || (bColours && NearFreeSince[Slot] < NearFreeSince[Best]))
+				const int32 Misfit = GTPBodyKinds::Misfit(Far->Build, NearBuild[Slot]);
+				if (Best == INDEX_NONE || Misfit < BestMisfit || (Misfit == BestMisfit && bColours && NearFreeSince[Slot] < NearFreeSince[Best]))
 				{
 					Best = Slot;
+					BestMisfit = Misfit;
 				}
 			}
 			Free = Best != INDEX_NONE ? Best : Free;
@@ -3332,8 +3353,11 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			{
 				// The body looks along +Y as the far mesh does, and the engine multiplies the scales axis by axis, each in its own
 				// space: the first number of the actor is the width of the body.
-				NearActors[Free]->SetActorScale3D(FVector(Far->Size.Side, Far->Size.Front, Far->Size.Up));
+				const GTPBodyKinds::FSize Size = GTPBodyKinds::NearSizeOf(Far->Size, Far->Build, NearBuild[Free]);
+				NearActors[Free]->SetActorScale3D(FVector(Size.Side, Size.Front, Size.Up));
 			}
+			++BodiesGiven;
+			BodiesOfAnotherBuild += Far->Build != NearBuild[Free] ? 1 : 0;
 		}
 		NearEntity[Free] = EntityIndex;
 		if (static_cast<std::size_t>(Free) < NearSpace.size())
@@ -3424,6 +3448,8 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				bNotice ? TEXT("on") : TEXT("off (-CrowdNotice=0)"), LookedAtPlayer);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: colours: %s; %d bodies put in the colours of their person since the start, %d garments dyed, %d times somebody found his own body again; %d outfits passed over (pink, lilac, lime)"),
 				bColours ? TEXT("the same from afar and near") : TEXT("those of the body (-CrowdColours=0)"), BodiesColoured, GarmentsDyed, SameBodyAgain, LooksPassedOver);
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: builds: %s; %d bodies given since the start, %d of another build for want of a free one"),
+				bBuilds ? TEXT("on") : TEXT("off (-CrowdBuilds=0)"), BodiesGiven, BodiesOfAnotherBuild);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: street things: %s; %d known around the player in %d squares, looking for them takes %.2f ms at most; %d people beside their line for one now, %d without a way past; %d drawn within one now (most at once %d)"),
 				bThings ? TEXT("walked round") : TEXT("walked through (-CrowdThings=0)"), static_cast<int32>(StreetScan.GetStore().Num()), static_cast<int32>(StreetScan.GetStore().NumSquares()),
 				StreetScan.GetSlowest(), GoingRoundThing, NoWayPastThing, DrawnInThing, MostDrawnInThing);
@@ -3920,6 +3946,11 @@ void UGTPCrowdSubsystem::FindHair()
 			HeadsInProject[Name.StartsWith(TEXT("f_")) ? 1 : 0].AddUnique(FCString::Atoi(*Name.Mid(2, 3)));
 			continue;
 		}
+		if (Asset.AssetClassPath == SkinnedMeshClass && Name.Mid(1, 5) == TEXT("_tal_"))
+		{
+			PackMeshes.Add(Name);
+			continue;
+		}
 		const bool bBaked = Name.EndsWith(TEXT("_baked"));
 		if (bBaked && Name.StartsWith(TEXT("Eyebrows_")))
 		{
@@ -3993,6 +4024,57 @@ void UGTPCrowdSubsystem::FindHair()
 	UE_LOG(LogGTPCrowd, Log, TEXT("crowd hair: %d groom bindings and %d baked eyebrows in the project; %d assets left to the player (style \"%s\"), %d assets looked at; grooms %s, shown within %.0f m of the player"),
 		HairBindings.Num(), EyebrowTextures.Num(), Kept, *CrowdHairKeptForPlayer, Found.Num(),
 		!bGrooms ? TEXT("off (-CrowdGrooms=0)") : (bCrowdGroomCards ? TEXT("as hair cards, only those that have cards") : TEXT("as the asset's own levels")), CrowdGroomDistance / 100.f);
+}
+
+namespace GTPCrowdLocal
+{
+	/** What a person wears, by the last word of the pack's names: tops, trousers and skirts, shoes. */
+	TArray<FString> Garments(bool bFemale, int32 Kind)
+	{
+		if (Kind == 0)
+		{
+			return bFemale
+				? TArray<FString>{TEXT("buttonDown"), TEXT("buttonOpen"), TEXT("scoopneck"), TEXT("turtleneck"), TEXT("buttonDown_blazer"), TEXT("scoopneck_croppedJacket")}
+				: TArray<FString>{TEXT("buttonDown"), TEXT("buttonOpen"), TEXT("crewneck"), TEXT("turtleneck"), TEXT("buttonDown_tie"), TEXT("crewneck_blazer")};
+		}
+		if (Kind == 1)
+		{
+			return bFemale
+				? TArray<FString>{TEXT("jeans"), TEXT("slacks"), TEXT("skirt"), TEXT("jeans_belt")}
+				: TArray<FString>{TEXT("jeans"), TEXT("jeansLong"), TEXT("slacks"), TEXT("slacks_belt")};
+		}
+		return bFemale ? TArray<FString>{TEXT("loafers"), TEXT("oxfords"), TEXT("dressFlats")} : TArray<FString>{TEXT("loafers"), TEXT("oxfords")};
+	}
+}
+
+void UGTPCrowdSubsystem::FindBuilds()
+{
+	if (!bHairLooked)
+	{
+		FindHair();
+	}
+	for (int32 Sex = 0; Sex < 2; ++Sex)
+	{
+		for (int32 Build = 1; Build < GTPBodyKinds::NumBuilds; ++Build)
+		{
+			// A body and, of each kind of garment, one at least: nobody walks out half dressed.
+			const FString Start = FString::Printf(TEXT("%s_tal_%s_"), Sex == 1 ? TEXT("f") : TEXT("m"), ANSI_TO_TCHAR(GTPBodyKinds::Tags[Build]));
+			FString Lacks = PackMeshes.Contains(Start + TEXT("body")) ? TEXT("") : TEXT(" body");
+			int32 Of[3] = {0, 0, 0};
+			static const TCHAR* const Kinds[3] = {TEXT(" tops"), TEXT(" trousers"), TEXT(" shoes")};
+			for (int32 Kind = 0; Kind < 3; ++Kind)
+			{
+				for (const FString& Garment : GTPCrowdLocal::Garments(Sex == 1, Kind))
+				{
+					Of[Kind] += PackMeshes.Contains(Start + Garment) ? 1 : 0;
+				}
+				Lacks += Of[Kind] == 0 ? Kinds[Kind] : TEXT("");
+			}
+			bBuildThere[Sex][Build] = Lacks.IsEmpty();
+			UE_LOG(LogGTPCrowd, Log, TEXT("crowd: builds: %s %s: %s (tops %d, trousers %d, shoes %d)%s%s"), Build == 1 ? TEXT("strong") : TEXT("thin"), Sex == 1 ? TEXT("women") : TEXT("men"),
+				Lacks.IsEmpty() ? TEXT("in the street") : TEXT("NOT in the street"), Of[0], Of[1], Of[2], Lacks.IsEmpty() ? TEXT("") : TEXT(", the project lacks:"), *Lacks);
+		}
+	}
 }
 
 void UGTPCrowdSubsystem::FindHeads()
@@ -4345,9 +4427,9 @@ bool UGTPCrowdSubsystem::DressFromCitySample(AGTPPedestrian* Actor)
 	const bool bFemaleRoll = ReactionRng.Next() < 0.5f;
 	const bool bFemale = ForcedSex.StartsWith(TEXT("f")) ? true : (ForcedSex.StartsWith(TEXT("m")) ? false : (NextSex != INDEX_NONE ? NextSex == 1 : bFemaleRoll));
 	bLastWoman = bFemale;
-	// Only the normal-weight body is in the migrated subset (the clothes of the other weights do not fit it anyway).
-	const TCHAR* WeightDir = TEXT("NormalWeight");
-	const TCHAR* WeightTag = TEXT("nrw");
+	// The clothes of a build fit its own body only. A driver has the normal one.
+	const FString WeightDir = ANSI_TO_TCHAR(GTPBodyKinds::Folders[static_cast<int32>(NextBuild)]);
+	const FString WeightTag = ANSI_TO_TCHAR(GTPBodyKinds::Tags[static_cast<int32>(NextBuild)]);
 	const FString Sex = bFemale ? TEXT("Female") : TEXT("Male");
 	const FString Prefix = bFemale ? TEXT("f") : TEXT("m");
 	auto Pick = [this](const TArray<FString>& Options) -> FString
@@ -4356,8 +4438,12 @@ bool UGTPCrowdSubsystem::DressFromCitySample(AGTPPedestrian* Actor)
 	};
 	auto Load = [&](const FString& Part) -> USkeletalMesh*
 	{
-		const FString Name = FString::Printf(TEXT("%s_tal_%s_%s"), *Prefix, WeightTag, *Part);
-		return LoadObject<USkeletalMesh>(nullptr, *FString::Printf(TEXT("%s/%s/%s/Meshes/%s.%s"), *CrowdCharacterRoot, *Sex, WeightDir, *Name, *Name));
+		const FString Name = FString::Printf(TEXT("%s_tal_%s_%s"), *Prefix, *WeightTag, *Part);
+		if (NextBuild != GTPBodyKinds::EBuild::Normal && !PackMeshes.Contains(Name))
+		{
+			return nullptr;
+		}
+		return LoadObject<USkeletalMesh>(nullptr, *FString::Printf(TEXT("%s/%s/%s/Meshes/%s.%s"), *CrowdCharacterRoot, *Sex, *WeightDir, *Name, *Name));
 	};
 	// A diagnostic switch is on as "-Name" or "-Name=1" (FParse::Param alone does not see the second form: the gate
 	// of candidate 40 ran "-CrowdBodyFromPlayer=1" and the flag stayed off).
@@ -4397,15 +4483,10 @@ bool UGTPCrowdSubsystem::DressFromCitySample(AGTPPedestrian* Actor)
 	TArray<USkeletalMesh*> Clothes;
 	if (bWantClothes)
 	{
-		Clothes.Add(LoadAny((bFemale
-			? TArray<FString>{TEXT("buttonDown"), TEXT("buttonOpen"), TEXT("scoopneck"), TEXT("turtleneck"), TEXT("buttonDown_blazer"), TEXT("scoopneck_croppedJacket")}
-			: TArray<FString>{TEXT("buttonDown"), TEXT("buttonOpen"), TEXT("crewneck"), TEXT("turtleneck"), TEXT("buttonDown_tie"), TEXT("crewneck_blazer")})));
-		Clothes.Add(LoadAny((bFemale
-			? TArray<FString>{TEXT("jeans"), TEXT("slacks"), TEXT("skirt"), TEXT("jeans_belt")}
-			: TArray<FString>{TEXT("jeans"), TEXT("jeansLong"), TEXT("slacks"), TEXT("slacks_belt")})));
-		Clothes.Add(LoadAny((bFemale
-			? TArray<FString>{TEXT("loafers"), TEXT("oxfords"), TEXT("dressFlats")}
-			: TArray<FString>{TEXT("loafers"), TEXT("oxfords")})));
+		for (int32 Kind = 0; Kind < 3; ++Kind)
+		{
+			Clothes.Add(LoadAny(GTPCrowdLocal::Garments(bFemale, Kind)));
+		}
 	}
 	// The number is drawn either way: what is drawn after it stays what it was.
 	int32 FaceIndex = 1 + FMath::Min(GTPBodyKinds::HeadsBefore - 1, static_cast<int32>(ReactionRng.Next() * GTPBodyKinds::HeadsBefore));
@@ -4440,6 +4521,16 @@ bool UGTPCrowdSubsystem::DressFromCitySample(AGTPPedestrian* Actor)
 	}
 	Actor->Dress(Body, Clothes, Face, FaceAnim);
 	++Dressed;
+	// The walks are those of the normal body: they play right only on the same skeleton.
+	static bool bBuildSaid[2][GTPBodyKinds::NumBuilds] = {};
+	bool& bThisBuildSaid = bBuildSaid[bFemale ? 1 : 0][static_cast<int32>(NextBuild)];
+	if (!bThisBuildSaid && Body)
+	{
+		bThisBuildSaid = true;
+		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: builds: first body %s: skeleton %s, wears %s, %s, %s"), *Body->GetName(), Body->GetSkeleton() ? *Body->GetSkeleton()->GetPathName() : TEXT("NONE"),
+			Clothes.IsValidIndex(0) && Clothes[0] ? *Clothes[0]->GetName() : TEXT("no top"), Clothes.IsValidIndex(1) && Clothes[1] ? *Clothes[1]->GetName() : TEXT("no trousers"),
+			Clothes.IsValidIndex(2) && Clothes[2] ? *Clothes[2]->GetName() : TEXT("no shoes"));
+	}
 	{
 		// Each mesh once: what its levels are made of (the cost of a person is the sum of those he wears).
 		static TSet<FName> MeshesSaid;
@@ -4480,7 +4571,7 @@ bool UGTPCrowdSubsystem::DressFromCitySample(AGTPPedestrian* Actor)
 			UE_LOG(LogGTPCrowd, Log, TEXT("crowd: garments of the first %s: top %s, bottom %s, shoes %s (meshes under %s/%s/%s/Meshes)"), bFemale ? TEXT("woman") : TEXT("man"),
 				Clothes[0] ? *Clothes[0]->GetName() : TEXT("NONE"), Clothes[1] ? *Clothes[1]->GetName() : TEXT("NONE"),
 				Clothes[2] ? *Clothes[2]->GetName() : (bFemale ? TEXT("NONE: no loafers, oxfords or dressFlats mesh in the project, she walks barefoot") : TEXT("NONE: no loafers or oxfords mesh in the project, he walks barefoot")),
-				*CrowdCharacterRoot, *Sex, WeightDir);
+				*CrowdCharacterRoot, *Sex, *WeightDir);
 		}
 	}
 	WithoutFace += Face ? 0 : 1;

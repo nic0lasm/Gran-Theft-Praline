@@ -80,6 +80,8 @@ struct GTPMASS_API FGTPCrowdLookFragment : public FMassFragment
 	float Scale = 1.f;
 	/** The same with his width (GTPBodyKinds::SizeOf), for the far mesh and the near body alike. */
 	GTPBodyKinds::FSize Size;
+	/** Strong, thin or neither: his body near the player, the width of his far mesh. */
+	GTPBodyKinds::EBuild Build = GTPBodyKinds::EBuild::Normal;
 	/** Which far mesh: 0 the man (or the stand-in), 1 the woman. */
 	uint8 FarBody = 0;
 	/** And in which clothes (GTPPersonColours::EWardrobe): each wardrobe is a far mesh of its own. */
@@ -1022,6 +1024,17 @@ private:
 	bool bHeads = true;
 	/** Somebody who comes near keeps the height and the width he had from afar (-CrowdSameSize=0: those of the body). */
 	bool bSameSize = true;
+	/** Strong and thin people, where the project has their bodies and clothes (-CrowdBuilds=0: everybody has the same body). */
+	bool bBuilds = true;
+	/** Garments and bodies of the pack in the project, by name (f_tal_ovw_jeans), as the registry gives them. */
+	TSet<FString> PackMeshes;
+	bool bBuildThere[2][GTPBodyKinds::NumBuilds] = {{true, false, false}, {true, false, false}};
+	void FindBuilds();
+	/** Of each slot, the build of the body; and for the next body dressed. */
+	TArray<GTPBodyKinds::EBuild> NearBuild;
+	GTPBodyKinds::EBuild NextBuild = GTPBodyKinds::EBuild::Normal;
+	int32 BodiesGiven = 0;
+	int32 BodiesOfAnotherBuild = 0;
 	bool bHeadsLooked = false;
 	TArray<int32> HeadsInProject[2];
 	TArray<int32> Heads[2];

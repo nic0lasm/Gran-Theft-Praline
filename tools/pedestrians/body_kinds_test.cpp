@@ -91,6 +91,77 @@ int main()
 		Check(!bLong, "a step is as long as his height makes it");
 		Check(SizeOf(12, 0.96f).Side == SizeOf(12, 0.96f).Side && SizeOf(12, 1.f).Side != SizeOf(13, 1.f).Side, "always the same person, never his neighbour");
 	}
+	{
+		int Times[NumBuilds] = {0, 0, 0};
+		int Alike = 0;
+		for (std::uint32_t Who = 0; Who < 4000; ++Who)
+		{
+			++Times[static_cast<int>(BuildOf(Who, true, true))];
+			Alike += BuildOf(Who, true, true) == BuildOf(Who + 1, true, true) ? 1 : 0;
+		}
+		std::printf("     of 4000 people: %d normal, %d strong, %d thin; %d as their neighbour\n", Times[0], Times[1], Times[2], Alike);
+		Check(std::abs(Times[1] - 1000) < 90 && std::abs(Times[2] - 800) < 80, "one in four is strong, one in five thin");
+		Check(Alike < 1800, "neighbours of the list are not of one build");
+		bool bMissing = false;
+		for (std::uint32_t Who = 0; Who < 4000; ++Who)
+		{
+			bMissing |= BuildOf(Who, false, false) != EBuild::Normal || BuildOf(Who, true, false) == EBuild::Thin || BuildOf(Who, false, true) == EBuild::Strong;
+			bMissing |= BuildOfBody(static_cast<int>(Who % 60), false, false) != EBuild::Normal;
+		}
+		Check(!bMissing, "nobody has a build the project lacks");
+		Check(Misfit(EBuild::Strong, EBuild::Strong) == 0 && Misfit(EBuild::Strong, EBuild::Normal) == 1 && Misfit(EBuild::Thin, EBuild::Strong) == 2, "a normal body rather than the opposite one");
+		const FSize Strong = FarSizeOf(SizeOf(3, 1.f), EBuild::Strong), Thin = FarSizeOf(SizeOf(3, 1.f), EBuild::Thin);
+		Check(Strong.Up == 1.f && Thin.Up == 1.f && Strong.Side > Thin.Side * 1.15f && Strong.Front < 1.05f, "the build changes the width, not the height, and hardly the step");
+	}
+	{
+		const FSize Size = SizeOf(3, 0.97f);
+		const FSize Own = NearSizeOf(Size, EBuild::Strong, EBuild::Strong), Lent = NearSizeOf(Size, EBuild::Strong, EBuild::Normal);
+		Check(std::abs(Own.Side - Size.Side) < 1e-5f && std::abs(Own.Front - Size.Front) < 1e-5f, "a body of his build is worn as it is");
+		Check(std::abs(Lent.Side - FarSizeOf(Size, EBuild::Strong).Side) < 1e-5f, "a body of another build is widened as the far mesh was");
+	}
+	{
+		// A street: 36 people of 400 near the player, 46 bodies ready, one near person in twelve replaced each second.
+		std::vector<EBuild> Bodies;
+		for (int Slot = 0; Slot < 46; ++Slot)
+		{
+			Bodies.push_back(BuildOfBody(Slot / 2, true, true));
+		}
+		std::vector<int> Has(Bodies.size(), -1);
+		std::uint32_t State = 77u;
+		int Given = 0, Wrong = 0, Opposite = 0;
+		for (int Step = 0; Step < 20000; ++Step)
+		{
+			int Near = 0;
+			for (const int Each : Has)
+			{
+				Near += Each >= 0 ? 1 : 0;
+			}
+			if (Near >= 36)
+			{
+				Has[static_cast<std::size_t>(GTPWinterClothes::Next(State) * 45.99f)] = -1;
+				continue;
+			}
+			const int Who = static_cast<int>(GTPWinterClothes::Next(State) * 399.9f);
+			const EBuild Wants = BuildOf(static_cast<std::uint32_t>(Who), true, true);
+			int Best = -1;
+			for (int Slot = Who % 2; Slot < 46; Slot += 2)
+			{
+				if (Has[static_cast<std::size_t>(Slot)] < 0 && (Best < 0 || Misfit(Wants, Bodies[static_cast<std::size_t>(Slot)]) < Misfit(Wants, Bodies[static_cast<std::size_t>(Best)])))
+				{
+					Best = Slot;
+				}
+			}
+			if (Best >= 0)
+			{
+				Has[static_cast<std::size_t>(Best)] = Who;
+				++Given;
+				Wrong += Misfit(Wants, Bodies[static_cast<std::size_t>(Best)]) > 0 ? 1 : 0;
+				Opposite += Misfit(Wants, Bodies[static_cast<std::size_t>(Best)]) > 1 ? 1 : 0;
+			}
+		}
+		std::printf("     36 near of 46 bodies: %d bodies given, %.1f %% of another build, %.1f %% of the opposite one\n", Given, 100.0 * Wrong / Given, 100.0 * Opposite / Given);
+		Check(Wrong * 100 < Given * 25, "most people find a body of their build even in the fullest street");
+	}
 	std::printf("%s\n", Failures == 0 ? "all good" : "FAILED");
 	return Failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
