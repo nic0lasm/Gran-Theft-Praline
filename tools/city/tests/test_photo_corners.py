@@ -7,7 +7,11 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "photo_fronts"))
-import corners  # noqa: E402
+
+try:
+    import corners  # noqa: E402
+except ImportError:
+    corners = None
 
 
 def sheet(*points, look=1):
@@ -23,6 +27,7 @@ HOUSE = sheet((0.3, 0.3), (12, 0.3), (12, 12), (0.3, 12), (0.3, 0.3))        # t
 STREET = (-5.0, -5.0)
 
 
+@unittest.skipIf(corners is None, "opencv is not installed")
 class Corners(unittest.TestCase):
     def found(self, north, west):
         """Two fronts on the corner at (0, 0): one that looks to the north, one to the west."""
