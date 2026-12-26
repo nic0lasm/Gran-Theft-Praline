@@ -152,6 +152,10 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 LeaveCar = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdLeaveCar="), LeaveCar);
 	Settings.bLeaveCar = LeaveCar != 0;
+	// Who stands in front of a car that waits for him steps out of its way (-CrowdStepOut=0: both wait).
+	int32 StepOut = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdStepOut="), StepOut);
+	Settings.CarOutSeconds = StepOut != 0 ? Settings.CarOutSeconds : 0.f;
 	int32 Things = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdThings="), Things);
 	bThings = Things != 0;
@@ -1362,8 +1366,8 @@ void UGTPCrowdSubsystem::LookAtCars()
 	const bool bLogNow = LogNow - LastCrossingLog >= 10.0;
 	if (bLogNow && bAvoidCars)
 	{
-		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: cars: %d standing or slow within %.0f m of the player; people going round one %d, standing in front of one %d, within the body of one %d; since the start: most within a body at once %d, turned back at one %d, something high not taken for the ground %d times"),
-			StandingCars.Num(), CarAvoidDistance / 100.f, GoingRoundCar, StandingAtCar, InsideCar, MostInsideCar, TurnedBackAtCar, GroundRefusals);
+		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: cars: %d standing or slow within %.0f m of the player; people going round one %d, standing in front of one %d, within the body of one %d; since the start: most within a body at once %d, turned back at one %d, stepped out of the way of one that waited %d, something high not taken for the ground %d times"),
+			StandingCars.Num(), CarAvoidDistance / 100.f, GoingRoundCar, StandingAtCar, InsideCar, MostInsideCar, TurnedBackAtCar, SteppedOutOfWay, GroundRefusals);
 	}
 	if (bLogNow && bCarBody)
 	{
@@ -1446,13 +1450,14 @@ void UGTPCrowdSubsystem::LookAtCars()
 	}
 }
 
-void UGTPCrowdSubsystem::ReportCars(int32 Round, int32 Standing, int32 Inside, int32 TurnedBack, int32 GroundRefused)
+void UGTPCrowdSubsystem::ReportCars(int32 Round, int32 Standing, int32 Inside, int32 TurnedBack, int32 SteppedOut, int32 GroundRefused)
 {
 	GoingRoundCar = Round;
 	StandingAtCar = Standing;
 	InsideCar = Inside;
 	MostInsideCar = FMath::Max(MostInsideCar, Inside);
 	TurnedBackAtCar += TurnedBack;
+	SteppedOutOfWay += SteppedOut;
 	GroundRefusals += GroundRefused;
 }
 
@@ -1527,7 +1532,7 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 	int32 Waiting = 0, OnCrossing = 0, GaveUp = 0;
 	float LongestWait = 0.f;
 	const TArray<GTPWalk::FCarBox>& CarBoxes = Crowd->GetStandingCars();
-	int32 RoundCar = 0, AtCar = 0, InCar = 0, BackAtCar = 0, GroundRefused = 0, HeldOut = 0;
+	int32 RoundCar = 0, AtCar = 0, InCar = 0, BackAtCar = 0, SteppedOut = 0, GroundRefused = 0, HeldOut = 0;
 	const bool bCarBody = Crowd->KeepsOutOfCars();
 	int32 High = 0, UnderSomething = 0;
 	float Highest = 0.f;
@@ -1562,7 +1567,7 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 	int32 RoundThing = 0, NoWayPast = 0;
 	Crowd->StartPutting();
 	Query.ForEachEntityChunk(Context, [this, Crowd, &Graph, &Settings, Player, Recycle, Now, &Waiting, &OnCrossing, &GaveUp, &LongestWait,
-		&CarBoxes, &RoundCar, &AtCar, &InCar, &BackAtCar, &GroundRefused, &HeldOut, bCarBody, &High, &UnderSomething, &Highest, PlayerGround,
+		&CarBoxes, &RoundCar, &AtCar, &InCar, &BackAtCar, &SteppedOut, &GroundRefused, &HeldOut, bCarBody, &High, &UnderSomething, &Highest, PlayerGround,
 		&FastCars, bDodge, WaitRoom, DodgeWithin, &InWay, &Leapt, &Ran, &HeldAtKerb, &OnRoad, bTellDrivers,
 		Things, &NoThings, bLife, bEase, &PastThings, &Scratch, &RoundThing, &NoWayPast](FMassExecutionContext& Chunk)
 	{
@@ -1669,7 +1674,11 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			// (GTPWalk::AvoidBox). Not for somebody who stands for another reason (hands up, a window, a crash).
 			GTPWalk::EAround Around = GTPWalk::EAround::Clear;
 			// Nor for who has his place at a kerb: the cars before him are on the road he waits to cross.
-			if (!bAtErrand && W.Walker.Pause <= 0.f && W.Walker.DodgeTimeLeft <= 0.f && W.Walker.WaitSlot < 0)
+			// The one whose driver waits for him while he waits for it: out of its way (GTPWalk::StepOutOfWay).
+			const bool bWasOut = W.Walker.bOut;
+			const bool bStepsOut = !bAtErrand && (bWasOut || W.Walker.AtCarTime > 0.f) && GTPWalk::StepOutOfWay(Graph, W.Walker, CarBoxes.GetData(), CarBoxes.Num(), Settings, Dt);
+			SteppedOut += bStepsOut && !bWasOut ? 1 : 0;
+			if (!bAtErrand && !bStepsOut && W.Walker.Pause <= 0.f && W.Walker.DodgeTimeLeft <= 0.f && W.Walker.WaitSlot < 0)
 			{
 				for (const GTPWalk::FCarBox& Car : CarBoxes)
 				{
@@ -1694,8 +1703,9 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			InCar += Around == GTPWalk::EAround::Inside ? 1 : 0;
 			const float WaitedBefore = W.Walker.CrossingWait;
 			const GTPWalk::FWalker BeforeStep = W.Walker;
-			GTPWalk::FStepResult R = bAtErrand || Around == GTPWalk::EAround::Wait ? GTPWalk::FStepResult() : GTPWalk::Step(Graph, W.Walker, Dt, Rng, Settings, bCrossingUnsafe, bCrossingDangerous, WaitRoom);
-			if (bCarBody && !bAtErrand)
+			GTPWalk::FStepResult R = bAtErrand || bStepsOut || Around == GTPWalk::EAround::Wait ? GTPWalk::FStepResult() : GTPWalk::Step(Graph, W.Walker, Dt, Rng, Settings, bCrossingUnsafe, bCrossingDangerous, WaitRoom);
+			R.bStandsAside |= bStepsOut;
+			if (bCarBody && !bAtErrand && !bStepsOut)
 			{
 				bool bHeld = false;
 				for (const GTPWalk::FCarBox& Car : CarBoxes)
@@ -1703,7 +1713,7 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 					const double Reach = static_cast<double>(Car.HalfLength) + Car.HalfWidth + 200.0;
 					if (FMath::Square(Car.Center.X - W.Location.X) + FMath::Square(Car.Center.Y - W.Location.Y) < FMath::Square(Reach))
 					{
-						bHeld |= GTPWalk::HoldOutOfCar(Graph, W.Walker, BeforeStep, Car, Settings);
+						bHeld |= GTPWalk::HoldOutOfCar(Graph, W.Walker, BeforeStep, Car, Settings, Dt);
 					}
 				}
 				W.Walker.HeldTime = bHeld ? W.Walker.HeldTime + Dt : FMath::Max(0.f, W.Walker.HeldTime - Dt);
@@ -1740,6 +1750,11 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 				R.Speed = Moved.Speed;
 				const float Heading = FMath::DegreesToRadians(W.Yaw);
 				D = FMath::Abs(Moved.Way.X) + FMath::Abs(Moved.Way.Y) > 0.1f ? Moved.Way : GTPWalk::FPoint{FMath::Cos(Heading), FMath::Sin(Heading)};
+			}
+			else if (bStepsOut)
+			{
+				P.X += W.Aside.X;
+				P.Y += W.Aside.Y;
 			}
 			else if (Things || bLife)
 			{
@@ -1840,7 +1855,7 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 	GTPStreetPeople::Tell(Context.GetWorld(), MoveTemp(OnRoad));
 	Crowd->EndPutting(FPlatformTime::Seconds() - Started);
 	Crowd->ReportCrossings(Waiting, OnCrossing, LongestWait, GaveUp);
-	Crowd->ReportCars(RoundCar, AtCar, InCar, BackAtCar, GroundRefused);
+	Crowd->ReportCars(RoundCar, AtCar, InCar, BackAtCar, SteppedOut, GroundRefused);
 	Crowd->ReportHeldOut(HeldOut);
 	Crowd->ReportThings(RoundThing, NoWayPast);
 	Crowd->ReportGround(High, Highest, UnderSomething);

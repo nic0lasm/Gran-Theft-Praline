@@ -24,10 +24,13 @@ struct FSeen
 	double Longest = 0.0;  // the longest a car stood after that, s
 	double Stuck = 0.0;    // the longest somebody stayed within 60 cm of a car, s
 	int TurnedBack = 0;
+	int SteppedOut = 0;    // times somebody got out of the way of the car that waited for him
+	double Fastest = 0.0;  // of the people, cm/s
 	int Entered = 0;       // frames where somebody went into the body of a car that stood
 };
 
-static FSeen Watch(const FSettings& S)
+/** bCorner: two crossings meet in the middle of the road, and whoever goes from one to the other walks past the nose of the car both ways. */
+static FSeen Watch(const FSettings& S, bool bCorner = false)
 {
 	constexpr float Dt = 1.f / 30.f;
 	FGraph G;
@@ -42,9 +45,19 @@ static FSeen Watch(const FSettings& S)
 		G.Edges.push_back(E);
 	};
 	// A road 7 m wide along x; people cross it along y at x = 0, a little askew as most crossings of the map.
-	Way(0, 1, EKind::Sidewalk, {-2500.f, -350.f}, {0.f, -350.f});
-	Way(1, 2, EKind::Crossing, {0.f, -350.f}, {60.f, 350.f});
-	Way(2, 3, EKind::Sidewalk, {60.f, 350.f}, {2500.f, 350.f});
+	if (bCorner)
+	{
+		Way(0, 1, EKind::Sidewalk, {-2500.f, -350.f}, {-420.f, -350.f});
+		Way(1, 2, EKind::Crossing, {-420.f, -350.f}, {0.f, 160.f});
+		Way(2, 3, EKind::Crossing, {0.f, 160.f}, {-300.f, 550.f});
+		Way(3, 4, EKind::Sidewalk, {-300.f, 550.f}, {-2500.f, 550.f});
+	}
+	else
+	{
+		Way(0, 1, EKind::Sidewalk, {-2500.f, -350.f}, {0.f, -350.f});
+		Way(1, 2, EKind::Crossing, {0.f, -350.f}, {60.f, 350.f});
+		Way(2, 3, EKind::Sidewalk, {60.f, 350.f}, {2500.f, 350.f});
+	}
 	G.Finalize();
 	FSeen Out;
 	int Runs = 0;
@@ -79,10 +92,13 @@ static FSeen Watch(const FSettings& S)
 					Locate(G, W, Was, Dir);
 					const bool bStands = Speed < S.CrossingCarFastSpeed;
 					const bool bForward = W.bForward;
-					const EAround Around = bStands && W.Pause <= 0.f ? AvoidBox(G, W, Car, S, Dt) : EAround::Clear;
+					const bool bWasOut = W.bOut;
+					const bool bOut = StepOutOfWay(G, W, &Car, bStands ? 1 : 0, S, Dt);
+					Out.SteppedOut += bOut && !bWasOut ? 1 : 0;
+					const EAround Around = bStands && !bOut && W.Pause <= 0.f ? AvoidBox(G, W, Car, S, Dt) : EAround::Clear;
 					const FWalker Before = W;
-					FStepResult R = Around == EAround::Wait ? FStepResult() : Step(G, W, Dt, Rng, S, false);
-					const bool bHeld = bStands && HoldOutOfCar(G, W, Before, Car, S);
+					FStepResult R = bOut || Around == EAround::Wait ? FStepResult() : Step(G, W, Dt, Rng, S, false);
+					const bool bHeld = bStands && !bOut && HoldOutOfCar(G, W, Before, Car, S, Dt);
 					W.HeldTime = bHeld ? W.HeldTime + Dt : std::max(0.f, W.HeldTime - Dt);
 					if (bHeld)
 					{
@@ -95,10 +111,15 @@ static FSeen Watch(const FSettings& S)
 					}
 					Out.TurnedBack += Around == EAround::Wait && W.bForward != bForward ? 1 : 0;
 					Locate(G, W, Is, Dir);
+					Out.Fastest = std::max(Out.Fastest, static_cast<double>(Distance(Is, Was) / Dt));
 					Out.Entered += Speed <= 0.f && InCarBox(Car, Is, 0.f) && !InCarBox(Car, Was, 0.f) ? 1 : 0;
 					Near[I] = bStands && DepthInCar(Car, Is, 60.f) > 0.f ? Near[I] + Dt : 0.0;
 					Out.Stuck = std::max(Out.Stuck, Near[I]);
-					if (G.Edges[static_cast<size_t>(W.Edge)].Kind == EKind::Crossing)
+					if (bOut)
+					{
+						OnRoad.push_back({Is.X * 0.01f, Is.Y * 0.01f, (Is.X - Was.X) / Dt * 0.01f, (Is.Y - Was.Y) / Dt * 0.01f});
+					}
+					else if (G.Edges[static_cast<size_t>(W.Edge)].Kind == EKind::Crossing)
 					{
 						OnRoad.push_back({Is.X * 0.01f, Is.Y * 0.01f, Dir.X * R.Speed * 0.01f, Dir.Y * R.Speed * 0.01f});
 					}
@@ -120,8 +141,8 @@ static FSeen Watch(const FSettings& S)
 			Out.Trapped += Stood > 25.0 ? 1 : 0;
 		}
 	}
-	std::printf("     %d cars: %d still there 25 s after their light turned green, the longest %.0f s; somebody within 60 cm of one for %.0f s at most; turned back %d times\n",
-		Runs, Out.Trapped, Out.Longest, Out.Stuck, Out.TurnedBack);
+	std::printf("     %d cars: %d still there 25 s after their light turned green, the longest %.0f s; somebody within 60 cm of one for %.0f s at most; turned back %d times, stepped out of its way %d times\n",
+		Runs, Out.Trapped, Out.Longest, Out.Stuck, Out.TurnedBack, Out.SteppedOut);
 	return Out;
 }
 
@@ -129,11 +150,20 @@ int main()
 {
 	FSettings Before;
 	Before.bLeaveCar = false;
+	Before.CarOutSeconds = 0.f;
 	Check(Watch(Before).Trapped > 20, "as it was: cars and people wait for each other", 0.0);
 	const FSeen Now = Watch(FSettings());
 	Check(Now.Trapped == 0, "no car waits for somebody who waits for it", Now.Trapped);
 	Check(Now.Stuck < 20.0, "nobody stays against a car longer than a light lasts (s)", Now.Stuck);
 	Check(Now.Entered == 0, "and nobody walks into one that stands (frames)", Now.Entered);
+	// Where two crossings meet, both ways past the nose: neither left (drive of 26/12, four queues of 33 to 52 s).
+	FSettings Stays;
+	Stays.CarOutSeconds = 0.f;
+	Check(Watch(Stays, true).Trapped > 5, "between two crossings, as it was: neither leaves", 0.0);
+	const FSeen Out = Watch(FSettings(), true);
+	Check(Out.Trapped == 0, "he steps out of the car's way", Out.Trapped);
+	Check(Out.SteppedOut > 0 && Out.Entered == 0, "beside the car, never into it (frames)", Out.Entered);
+	Check(Out.Fastest < 340.0, "and nobody jumps (cm/s)", Out.Fastest);
 	std::printf(Failures ? "%d FAILED\n" : "all good\n", Failures);
 	return Failures ? 1 : 0;
 }

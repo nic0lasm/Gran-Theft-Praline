@@ -238,7 +238,7 @@ public:
 	}
 
 	/** From the move processor, once a frame: people going round a car, standing in front of one, within the body of one, turned back, and heights refused as ground. */
-	void ReportCars(int32 Round, int32 Standing, int32 Inside, int32 TurnedBack, int32 GroundRefused);
+	void ReportCars(int32 Round, int32 Standing, int32 Inside, int32 TurnedBack, int32 SteppedOut, int32 GroundRefused);
 
 	/**
 	 * The cars that come fast near the player (his own from GTPWalk::FSettings::DodgeCarSpeed, the police's and the
@@ -866,6 +866,7 @@ private:
 	int32 InsideCar = 0;
 	int32 MostInsideCar = 0;
 	int32 TurnedBackAtCar = 0;
+	int32 SteppedOutOfWay = 0;
 	int32 GroundRefusals = 0;
 	int32 HighNow = 0;
 	int32 MostHigh = 0;

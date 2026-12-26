@@ -417,6 +417,14 @@ seconds, turned back, was still against it, and stood again; the driver waited f
 his way does not take him nearer to the car. Offline, 186 cars stopped at a light with people crossing at their nose: 64 were
 still there 25 s after it turned green, then none (`tools/pedestrians/car_and_people_test.cpp`).
 
+**Who stands in front of a car that waits for him steps out of its way** (`-CrowdStepOut=0` as before): in thirty minutes of
+driving on 26 December, four queues of 33 to 52 s stood behind a driver who waited "for a person". Between two crossings, both
+ways of that person went past the nose of the car: he turned back every four seconds and neither of them ever left. After
+2.5 s he now walks across its nose to the nearer flank, 65 cm from it, stands there until it has gone (two seconds with no car
+behind him, 40 s at most) and comes back to his way (`GTPWalk::StepOutOfWay`). With another car on both sides he stays. On the
+walkways and the lanes of the map, 10,000 passages of a car among 300 people: 64 waited over 10 s, 39 over 40 s, the
+longest 149; then none over 10, the longest 9. Log: "stepped out of the way of one that waited N" in the line "crowd: cars:".
+
 **The street has a life** (`-CrowdLife=0` as before): out of ten people about three are at something, the others walk
 (`GTPErrand.h`; model `tools/pedestrians/errand_test.cpp`, five minutes of a street of 70 people: 30 to 33 % at something,
 nobody jumps, nobody stands in another). Some stop before a shop window (looked for with three traces towards the fronts: the

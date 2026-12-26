@@ -450,6 +450,15 @@ conducteur l'attendait tout ce temps. Il marche maintenant dès que son chemin n
 voitures arrêtées à un feu avec des gens qui traversent devant leur nez : 64 étaient encore là 25 s après le vert, puis aucune
 (`tools/pedestrians/car_and_people_test.cpp`).
 
+**Celui qui est devant une voiture qui l'attend s'écarte** (`-CrowdStepOut=0` comme avant) : en trente minutes de conduite, le
+26 décembre, quatre files de 33 à 52 s se sont formées derrière un conducteur qui attendait « une personne ». Entre deux
+traversées, les deux chemins de cette personne passaient devant le nez de la voiture : elle faisait demi-tour toutes les quatre
+secondes et aucune des deux ne partait. Au bout de 2,5 s, elle marche maintenant devant le capot jusqu'au flanc le plus proche,
+à 65 cm, y reste jusqu'au départ de la voiture (deux secondes sans voiture derrière elle, 40 s au plus) et revient à son chemin
+(`GTPWalk::StepOutOfWay`). Avec une autre voiture des deux côtés, elle reste. Sur les trottoirs et les voies de la carte,
+10 000 passages d'une voiture parmi 300 personnes : 64 attendaient plus de 10 s, 39 plus de 40 s, la plus longue 149 ; puis
+aucune plus de 10, la plus longue 9. Journal : « stepped out of the way of one that waited N » dans la ligne « crowd: cars: ».
+
 **La rue vit** (`-CrowdLife=0` comme avant) : sur dix personnes, trois environ sont occupées, les autres marchent
 (`GTPErrand.h` ; modèle `tools/pedestrians/errand_test.cpp`, cinq minutes d'une rue de 70 personnes : 30 à 33 % occupées,
 personne ne saute, personne ne se tient dans un autre). Certains s'arrêtent devant une vitrine (cherchée par trois lancers vers
