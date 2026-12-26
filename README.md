@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/readme/pc-getaway-bellecour.jpg" alt="In-game: a blue car drives onto place Bellecour while passers-by run away, three wanted stars on screen" width="100%">
-  <br><sub><i>In-game, place Bellecour, three wanted stars. A frame of the getaway video the game recorded of itself on the reference PC (candidate 104, 26 November 2026), cropped on the left to hide a debug counter, otherwise untouched.</i></sub>
+  <img src="docs/media/readme/2026-12-bellecour-cabin.jpg" alt="In-game, from the driver's seat: the car enters place Bellecour at 70 km/h, passers-by run away, the big wheel on the left, three wanted stars on screen" width="100%">
+  <br><sub><i>In-game, arriving on place Bellecour at 70 km/h with three wanted stars, seen from the driver's seat. Taken by the game itself on the reference PC, build of 26 December 2026, untouched.</i></sub>
 </p>
 
 <p align="center">
@@ -136,33 +136,29 @@ The streets round place Bellecour now go one step further: their fronts are
 made from street photographs of the real buildings, published as open data,
 with windows, balconies and cornices in relief. What the game still lacks,
 honestly: sharp shopfronts at arm's length, and the same care beyond this
-small loop. The pictures on this page were all taken before that work.
+small loop. The pictures [below](#in-pictures) show it.
 
 ## In pictures
 
-These are frames from videos the game recorded of itself during its
-automated tests. The first is from the reference PC (candidate 104, the
-getaway circuit); the others are from a MacBook Pro M1 Pro (versions 0.2
-and 0.3, before the move to PC) and show the street, not today's
-characters or traffic. Nothing is retouched; the PC frame is only cropped
-on the left to hide a debug counter.
+The first three, and the one at the top of the page, come from the build of
+26 December 2026 on the reference PC. The game took them itself while it
+played alone; the street view is cropped, nothing else is retouched. The
+two getaway frames are a month older (candidate 104, 26 November, cropped
+on the left) and are kept to show the way travelled: the corner of place
+Bellecour is the same as at the top of the page, before its real fronts.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/media/readme/pc-getaway-quay.jpg" alt="In-game: a blue car at 99 km/h along the quai, trees on the left, a stone block on the right, two wanted stars" width="100%"><br><sub>Fleeing along the quai at 99 km/h, two wanted stars (candidate 104, PC)</sub></td>
-    <td width="50%"><img src="docs/media/readme/hero-cafe-terrace.jpg" alt="In-game: a café terrace and a car driving down rue de la République, version 0.2" width="100%"><br><sub>A café terrace and a car on rue de la République (0.2)</sub></td>
+    <td width="50%"><img src="docs/media/readme/2026-12-bellecour-square.jpg" alt="In-game: the player on the red ground of place Bellecour, the statue of Louis XIV and the long stone fronts of the square behind it" width="100%"><br><sub>Place Bellecour, the statue of Louis XIV and the fronts of the square</sub></td>
+    <td width="50%"><img src="docs/media/readme/2026-12-rue-gasparin.jpg" alt="In-game: rue Gasparin between stone fronts with balconies, a passer-by looking at her phone at the corner of rue des Archers" width="100%"><br><sub>Rue Gasparin at the corner of rue des Archers: fronts made from street photographs, passers-by with their phones and shopping bags</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/media/readme/0.3-driving-rue-republique.jpg" alt="In-game: driving a car down rue de la République in third person" width="100%"><br><sub>Behind the wheel down rue de la République (0.3)</sub></td>
-    <td><img src="docs/media/readme/0.2-carjack-approach.jpg" alt="In-game: the character walks up to a parked car to steal it" width="100%"><br><sub>Walking up to a parked car to take it (0.2)</sub></td>
+    <td><img src="docs/media/readme/2026-12-bellecour-night.jpg" alt="In-game: place Bellecour at night, the statue lit up, windows and street lamps along the fronts" width="100%"><br><sub>The same square at ten in the evening</sub></td>
+    <td><img src="docs/media/readme/pc-getaway-bellecour.jpg" alt="In-game: a blue car drives onto place Bellecour while passers-by run away, three wanted stars on screen" width="100%"><br><sub>A month earlier: arriving on place Bellecour (candidate 104)</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/media/readme/0.3-square-benches.jpg" alt="In-game: a small square with cast-iron benches, plane trees and a Lyon lamppost" width="100%"><br><sub>Cast-iron benches and a Lyon lamppost, where the real ones are (0.3)</sub></td>
-    <td><img src="docs/media/readme/0.3-plane-trees-lamppost.jpg" alt="In-game: on foot between plane trees and benches, a parked car on the right" width="100%"><br><sub>On foot between the plane trees (0.3)</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/media/readme/0.3-on-foot-crossroads.jpg" alt="In-game: a crossroads with a corner building, benches and a car in the distance" width="100%"><br><sub>A crossroads with traffic in the distance (0.3)</sub></td>
-    <td><img src="docs/media/readme/real-quai-jean-moulin.jpg" alt="Photo of quai Jean-Moulin along the Rhône, plane trees, traffic and the riverside walk" width="100%"><br><sub>The real quai Jean-Moulin by the Rhône, at the end of the 0.3 drive. Photo: Corentin Eustacchi, <a href="https://commons.wikimedia.org/wiki/File:Quai_Jean-Moulin_(Lyon,_2025).jpg">Wikimedia Commons</a>, CC BY-SA 4.0, cropped.</sub></td>
+    <td><img src="docs/media/readme/pc-getaway-quay.jpg" alt="In-game: a blue car at 99 km/h along the quai, trees on the left, a stone block on the right, two wanted stars" width="100%"><br><sub>A month earlier: fleeing along the quai at 99 km/h (candidate 104)</sub></td>
+    <td><img src="docs/media/readme/real-quai-jean-moulin.jpg" alt="Photo of quai Jean-Moulin along the Rhône, plane trees, traffic and the riverside walk" width="100%"><br><sub>The real quai Jean-Moulin by the Rhône. Photo: Corentin Eustacchi, <a href="https://commons.wikimedia.org/wiki/File:Quai_Jean-Moulin_(Lyon,_2025).jpg">Wikimedia Commons</a>, CC BY-SA 4.0, cropped.</sub></td>
   </tr>
 </table>
 
@@ -386,6 +382,9 @@ them the game draws its own. To fetch them: `sh tools/facades/fetch.sh`.
 - Photos of the real city in this README: **Corentin Eustacchi**, Wikimedia
   Commons, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/),
   cropped and resized; the two image files keep that licence.
+- The game pictures of December 2026 (`docs/media/readme/2026-12-*.jpg`)
+  show fronts made from the Panoramax photographs above, and are shared
+  under CC BY-SA 4.0 like them.
 - **Epic Games**: Unreal Engine, the Game Animation Sample, City Sample and
   Lyra are used under the Unreal Engine EULA; they are not in this
   repository and not covered by its licence.

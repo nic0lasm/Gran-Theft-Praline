@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/readme/pc-getaway-bellecour.jpg" alt="En jeu : une voiture bleue arrive sur la place Bellecour pendant que des passants s'enfuient, trois étoiles de recherche à l'écran" width="100%">
-  <br><sub><i>En jeu, place Bellecour, trois étoiles de recherche. Une image de la vidéo de fuite que le jeu a enregistrée de lui-même sur le PC de référence (candidat 104, 26 novembre 2026), recadrée à gauche pour masquer un compteur de débogage, sans autre retouche.</i></sub>
+  <img src="docs/media/readme/2026-12-bellecour-cabin.jpg" alt="En jeu, depuis le siège du conducteur : la voiture entre sur la place Bellecour à 70 km/h, des passants s'enfuient, la grande roue à gauche, trois étoiles de recherche à l'écran" width="100%">
+  <br><sub><i>En jeu, arrivée sur la place Bellecour à 70 km/h avec trois étoiles de recherche, vue du siège du conducteur. Prise par le jeu lui-même sur le PC de référence, version du 26 décembre 2026, sans retouche.</i></sub>
 </p>
 
 <p align="center">
@@ -142,35 +142,31 @@ Les rues autour de la place Bellecour vont maintenant plus loin : leurs
 façades sont faites à partir de photos de rue des vrais immeubles, publiées
 en données ouvertes, avec fenêtres, balcons et corniches en relief. Ce qui
 manque encore, honnêtement : des vitrines nettes à bout de bras, et le même
-soin au-delà de cette petite boucle. Les images de cette page sont toutes
-antérieures à ce travail.
+soin au-delà de cette petite boucle. Les images [plus bas](#en-images) le
+montrent.
 
 ## En images
 
-Ce sont des images extraites des vidéos que le jeu a enregistrées de
-lui-même pendant ses tests automatiques. La première vient du PC de
-référence (candidat 104, circuit de fuite) ; les autres d'un MacBook Pro M1
-Pro (versions 0.2 et 0.3, avant le passage au PC) et montrent la rue, pas
-les personnages ni la circulation d'aujourd'hui. Rien n'est retouché ;
-l'image du PC est seulement recadrée à gauche pour masquer un compteur de
-débogage.
+Les trois premières, et celle du haut de la page, viennent de la version du
+26 décembre 2026 sur le PC de référence. Le jeu les a prises lui-même
+pendant qu'il jouait seul ; la vue de la rue est recadrée, rien d'autre
+n'est retouché. Les deux images de fuite ont un mois de plus (candidat 104,
+26 novembre, recadrées à gauche) et restent là pour montrer le chemin
+parcouru : le coin de la place Bellecour est le même qu'en haut de la page,
+avant ses vraies façades.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/media/readme/pc-getaway-quay.jpg" alt="En jeu : une voiture bleue à 99 km/h le long du quai, des arbres à gauche, un immeuble en pierre à droite, deux étoiles de recherche" width="100%"><br><sub>Fuite le long du quai à 99 km/h, deux étoiles de recherche (candidat 104, PC)</sub></td>
-    <td width="50%"><img src="docs/media/readme/hero-cafe-terrace.jpg" alt="En jeu : une terrasse de café et une voiture qui roule rue de la République, version 0.2" width="100%"><br><sub>Une terrasse de café et une voiture rue de la République (0.2)</sub></td>
+    <td width="50%"><img src="docs/media/readme/2026-12-bellecour-square.jpg" alt="En jeu : le personnage sur le sol rouge de la place Bellecour, la statue de Louis XIV et les longues façades en pierre de la place derrière elle" width="100%"><br><sub>La place Bellecour, la statue de Louis XIV et les façades de la place</sub></td>
+    <td width="50%"><img src="docs/media/readme/2026-12-rue-gasparin.jpg" alt="En jeu : la rue Gasparin entre des façades en pierre à balcons, une passante qui regarde son téléphone au coin de la rue des Archers" width="100%"><br><sub>La rue Gasparin au coin de la rue des Archers : façades faites à partir de photos de rue, passants avec leur téléphone et leurs sacs</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/media/readme/0.3-driving-rue-republique.jpg" alt="En jeu : au volant dans la rue de la République, vue à la troisième personne" width="100%"><br><sub>Au volant dans la rue de la République (0.3)</sub></td>
-    <td><img src="docs/media/readme/0.2-carjack-approach.jpg" alt="En jeu : le personnage s'approche d'une voiture garée pour la voler" width="100%"><br><sub>S'approcher d'une voiture garée pour la prendre (0.2)</sub></td>
+    <td><img src="docs/media/readme/2026-12-bellecour-night.jpg" alt="En jeu : la place Bellecour la nuit, la statue éclairée, des fenêtres et des lampadaires le long des façades" width="100%"><br><sub>La même place à dix heures du soir</sub></td>
+    <td><img src="docs/media/readme/pc-getaway-bellecour.jpg" alt="En jeu : une voiture bleue arrive sur la place Bellecour pendant que des passants s'enfuient, trois étoiles de recherche à l'écran" width="100%"><br><sub>Un mois plus tôt : arrivée sur la place Bellecour (candidat 104)</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/media/readme/0.3-square-benches.jpg" alt="En jeu : une petite place avec des bancs en fonte, des platanes et un lampadaire lyonnais" width="100%"><br><sub>Bancs en fonte et lampadaire lyonnais, là où sont les vrais (0.3)</sub></td>
-    <td><img src="docs/media/readme/0.3-plane-trees-lamppost.jpg" alt="En jeu : à pied entre les platanes et les bancs, une voiture garée à droite" width="100%"><br><sub>À pied entre les platanes (0.3)</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/media/readme/0.3-on-foot-crossroads.jpg" alt="En jeu : un carrefour avec un immeuble d'angle, des bancs et une voiture au loin" width="100%"><br><sub>Un carrefour, la circulation au loin (0.3)</sub></td>
-    <td><img src="docs/media/readme/real-quai-jean-moulin.jpg" alt="Photo du quai Jean-Moulin le long du Rhône, platanes, circulation et promenade" width="100%"><br><sub>Le vrai quai Jean-Moulin au bord du Rhône, au bout du trajet de la 0.3. Photo : Corentin Eustacchi, <a href="https://commons.wikimedia.org/wiki/File:Quai_Jean-Moulin_(Lyon,_2025).jpg">Wikimedia Commons</a>, CC BY-SA 4.0, recadrée.</sub></td>
+    <td><img src="docs/media/readme/pc-getaway-quay.jpg" alt="En jeu : une voiture bleue à 99 km/h le long du quai, des arbres à gauche, un immeuble en pierre à droite, deux étoiles de recherche" width="100%"><br><sub>Un mois plus tôt : fuite le long du quai à 99 km/h (candidat 104)</sub></td>
+    <td><img src="docs/media/readme/real-quai-jean-moulin.jpg" alt="Photo du quai Jean-Moulin le long du Rhône, platanes, circulation et promenade" width="100%"><br><sub>Le vrai quai Jean-Moulin au bord du Rhône. Photo : Corentin Eustacchi, <a href="https://commons.wikimedia.org/wiki/File:Quai_Jean-Moulin_(Lyon,_2025).jpg">Wikimedia Commons</a>, CC BY-SA 4.0, recadrée.</sub></td>
   </tr>
 </table>
 
@@ -411,6 +407,9 @@ sans elles, le jeu dessine les siennes. Pour les récupérer :
 - Photos de la vraie ville dans ce README : **Corentin Eustacchi**,
   Wikimedia Commons, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.fr),
   recadrées et redimensionnées ; les deux fichiers gardent cette licence.
+- Les images du jeu de décembre 2026 (`docs/media/readme/2026-12-*.jpg`)
+  montrent des façades faites à partir des photos de Panoramax ci-dessus, et
+  sont partagées comme elles sous CC BY-SA 4.0.
 - **Epic Games** : Unreal Engine, le Game Animation Sample, City Sample et
   Lyra sont utilisés selon le CLUF d'Unreal Engine ; ils ne sont pas dans
   ce dépôt et ne sont pas couverts par sa licence.
