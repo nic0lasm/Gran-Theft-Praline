@@ -1043,8 +1043,8 @@ environ 2 min par voiture. Limites connues :
 - **LOD du profil M1** : générés par la réduction de maillage squelettique
   d'Unreal à l'import (LOD 1 ≈ 120 k triangles) ; la décimation de Blender
   casse l'ombrage de ces surfaces à ce taux.
-- Logos : peints dans la texture par Tripo, gardés ; leur version en décal
-  hors Git reste à faire.
+- Logos : peints dans la texture par Tripo ; en jeu un ovale neutre couvre
+  chacun (docs/performance/vehicle-cost.fr.md, section 15 ; `-CarBadges=0` les montre).
 
 ## 10. Modèles à générer (proposition transmise au fil Tripo)
 

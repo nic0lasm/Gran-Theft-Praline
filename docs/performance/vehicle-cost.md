@@ -349,3 +349,25 @@ subsystem also puts right a lamp that something else has switched. By night the 
 
 `-CarLampsKept=0`: as before. Log, every 30 s: "car lamps: N cars, N to be lit, N lamps on, N put right since the last line"; by
 day the second and third are 0. Not compiled nor seen in the game when written.
+
+## 15. Treads and plain ovals put on by the code (26/12/2026)
+
+**Holed wheels.** On a picture of a street a wheel showed two thin black sidewalls with the road between them. Read in the
+three source models: the wheels were cut out of a car made as one surface, seen from outside, and there is no tread where the
+wing hid it. The twelve wheels have one on their lower half only, so that each shows its hole at every turn.
+
+**Badges.** They are painted and modelled in the cars, and the brands rule (`docs/qa/brands-rule.md`) keeps them out of any
+build. The models are not in Git and stay as they are.
+
+`UGTPCarTrimSubsystem` puts small pieces on the cars within 30 m of the view (`GTPCarTrim.h`, checked by `car_trim_test`): a
+tread all round each wheel, 4 mm under the modelled one, which still shows where there is one; a plain oval over each badge
+that can be read (Clio and 208 front and rear, Kangoo front), a thin metal rim and a dark dome. They wear the car's own
+material, one point of its textures each: same rubber, same metal, same light. An oval goes in with the dent under it. Left as
+they are: the scribbles of the 208 (edge of the bonnet, right of the tailgate), which spell nothing.
+
+Cost, reckoned and not measured: six draws and about 8,000 triangles per car near the view (each face is there twice, one of
+them culled), no shadow, no ray tracing, one look round every 0.2 s, two cars fitted at most each time.
+
+Switches: `-CarTyres=0` (the holes), `-CarBadges=0` (the badges), `-CarTrimNear=M`. Log: "car trim: ..." at the start, once per
+model (4 treads and 1 or 2 ovals expected, no "NOT THERE" nor "NOT AS MEASURED"), then every 30 s. Checked on the source models
+outside the game: no badge comes through its oval, no hole left at any turn. Not compiled nor seen in the game when written.
