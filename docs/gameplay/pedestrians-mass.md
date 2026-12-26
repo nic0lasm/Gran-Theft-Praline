@@ -78,6 +78,12 @@ Since candidate 64 the crowd wears City Sample's own hair, the way City Sample p
   `AttachmentName` is left empty: it would shrink the bounds to the hair and bring the coarse levels nearer.
 - **Further away, the far hair mesh** of the style on the head: a static mesh is fixed to the `head` bone, put back by
   the inverse of that bone's reference pose; a skeletal one follows the body's pose like a garment.
+  **The inverse alone is right only on a body as broad as it is tall** (`GTPBoneHang.h`, `-CrowdHairOnHead=0`). The engine
+  multiplies scales axis by axis, each in its own space, and the first axis of the head bone points up: the way from the
+  head to the feet took the width of the body, the head its height. Somebody 8 % narrower wore his hair 13 cm over his
+  skull, as a bun; somebody 4 % broader 6 cm too low, a band over his eyes, from ten metres on (film of 2026-12-26). The
+  place is now worked out for the size of the body, again each time it changes (`SetSize`), for the groom too. Log:
+  `crowd: hair on the head: for the width of the bodies it was up to N cm off`. Not compiled nor seen when written.
 - **Under both, painted on the face**: on every material of the face that has the head material's `HairAttributeMap`, a
   dynamic instance takes the baked texture of the style, baked eyebrows (`EyebrowsAttributeMap`) and
   `ShowBakedGroomTextures` (only a texture of the same kind as the one it replaces, virtual or not). A style without a

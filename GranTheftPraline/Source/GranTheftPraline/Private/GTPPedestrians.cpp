@@ -1,4 +1,5 @@
 #include "GTPPedestrians.h"
+#include "GTPBoneHang.h"
 #include "GTPCityMap.h"
 #include "GTPCombat.h"
 #include "GTPDroppedThing.h"
@@ -87,7 +88,7 @@ AGTPPedestrian::AGTPPedestrian()
 
 void AGTPPedestrian::ApplyLook(float HeightScale, const FLinearColor& Clothes, const TArray<FName>& TintParameters, float WidthScale)
 {
-	SetActorScale3D(FVector(HeightScale * WidthScale, HeightScale * WidthScale, HeightScale));
+	SetSize(FVector(HeightScale * WidthScale, HeightScale * WidthScale, HeightScale));
 	// An assembled character (City Sample Crowds) keeps its own cooked materials: a tint parameter it does not have
 	// would only make dynamic instances (suspected of the packaged "uncooked shader map" errors) and cost memory.
 	if (Parts.Num() > 0)
@@ -423,7 +424,50 @@ UMeshComponent* AGTPPedestrian::SetHair(UStaticMesh* Fixed, USkeletalMesh* Skinn
 	HairComponent->AttachToComponent(Body, FAttachmentTransformRules::KeepRelativeTransform, GTPHeadBone);
 	HairComponent->SetRelativeTransform(HeadInMesh.Inverse());
 	HairComponent->RegisterComponent();
+	PlaceHair();
 	return HairComponent;
+}
+
+float AGTPPedestrian::SetSize(const FVector& Scale)
+{
+	SetActorScale3D(Scale);
+	return PlaceHair();
+}
+
+float AGTPPedestrian::PlaceHair()
+{
+	static const bool bOnHead = []()
+	{
+		int32 Asked = 1;
+		GTPCrowdSwitch::Read(TEXT("CrowdHairOnHead"), Asked);
+		return Asked != 0;
+	}();
+	FTransform HeadInMesh = FTransform::Identity;
+	const USkeletalMesh* Reference = FaceComponent && FaceComponent->GetSkeletalMeshAsset() ? FaceComponent->GetSkeletalMeshAsset() : Body->GetSkeletalMeshAsset();
+	if ((!HairComponent && !GroomComponent) || !GTPHeadInMesh(Reference, HeadInMesh))
+	{
+		return 0.f;
+	}
+	const FQuat Q = HeadInMesh.GetRotation();
+	const FVector At = HeadInMesh.GetLocation();
+	const FVector Size = Body->GetComponentScale();
+	const GTPBoneHang::FTurn Turn{Q.X, Q.Y, Q.Z, Q.W};
+	const GTPBoneHang::FVec Place{At.X, At.Y, At.Z};
+	const GTPBoneHang::FVec Scale{Size.X, Size.Y, Size.Z};
+	if (bOnHead)
+	{
+		const GTPBoneHang::FVec Way = GTPBoneHang::Along(Turn, Place, Scale);
+		const FVector There(Way.X, Way.Y, Way.Z);
+		for (USceneComponent* Hair : {static_cast<USceneComponent*>(HairComponent.Get()), static_cast<USceneComponent*>(GroomComponent.Get())})
+		{
+			// Skinned hair and a groom without a head bone hang from no bone: they follow the body as it is.
+			if (Hair && Hair->GetAttachSocketName() == GTPHeadBone)
+			{
+				Hair->SetRelativeLocation(There);
+			}
+		}
+	}
+	return static_cast<float>(GTPBoneHang::WasOff(Turn, Place, Scale));
 }
 
 namespace
@@ -535,6 +579,7 @@ UMeshComponent* AGTPPedestrian::SetGroom(UObject* Groom, UObject* Binding, bool 
 	Part->SetVisibility(false, false);
 	Part->SetComponentTickEnabled(false);
 	GroomComponent = Part;
+	PlaceHair();
 	OutSaid = FString::Printf(TEXT("groom %s, binding %s, %s, %s, pipeline states asked for before it registered"), *Groom->GetName(), Binding ? *Binding->GetName() : TEXT("NONE (it will not follow the head)"),
 		!bCards ? TEXT("strands left to the asset's levels") : (CardsProp ? TEXT("cards asked for (bUseCards)") : TEXT("cards NOT asked for: the component has no bUseCards")),
 		bOnHead ? TEXT("hung from the head bone") : TEXT("NOT hung from the head bone (the face has none)"));

@@ -41,6 +41,8 @@ public:
 
 	/** Height scale and clothing colour of this person (variety from one mesh). */
 	void ApplyLook(float HeightScale, const FLinearColor& Clothes, const TArray<FName>& TintParameters, float WidthScale = 1.f);
+	/** The size of his body (width, depth, height), and his hair on his head again: its place depends on it. Returns what PlaceHair does. */
+	float SetSize(const FVector& Scale);
 
 	/**
 	 * Plays Animation looping at PlayRate (no change when it is already playing), coming to it from the one before over
@@ -131,6 +133,12 @@ public:
 	 * place of its strands. OutSaid: what was done, or why not, for the log. Null when it could not be made.
 	 */
 	UMeshComponent* SetGroom(UObject* Groom, UObject* Binding, bool bCards, FString& OutSaid);
+
+	/**
+	 * Puts the hair hung from the head bone where the head is, whatever the size of the body (GTPBoneHang.h). Returns how far
+	 * from there (cm) it would be, or is with -CrowdHairOnHead=0 (or in DefaultGame.ini, [GTPCrowdSwitches]).
+	 */
+	float PlaceHair();
 
 	/**
 	 * Near the viewer the groom shows and ticks and the far hair mesh (SetHair with a static mesh) is hidden; far
