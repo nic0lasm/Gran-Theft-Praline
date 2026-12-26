@@ -631,6 +631,16 @@ second, on top of whatever he does (sitting, on the phone). A light blow bends h
 30, a bullet 20 (11, 19 and 13 at first, over in a quarter of a second: the direction was right on the films of 25 December, but one had to look for it frame by frame); a bump turns his shoulders, by 9 degrees or, when the hero runs, 17. The feet do not move. Test: `flinch_test.cpp`; log:
 "crowd: bodies that give way". Not seen in the game when written.
 
+**Before a gun** (`CrowdHandsUp`, `CrowdArmedRoom`, `CrowdStepBack`, 0: as before). On the pictures of 26 December a woman with her
+hands up had black teeth at the armpits. There is no hole: the baked loop raises the upper arm to 35 degrees from the vertical, a good
+hundred degrees over the pose the clothes are made in, the pack's small bones that shape the shoulder follow none of our loops, and the
+sleeve goes through the side of the sweater, in its shade. Worked out again on the mesh itself, with its bones and weights, the same teeth
+come at the same place. The hands are now held up by the arms alone (`GTPArms::EGesture::HandsUp`): elbows at the height of the shoulders
+and a little before him, forearms upright, open hands beside the head, no two people alike, a slight tremble. The legs are free under it.
+Everybody but who fights, crouches or lies leaves 120 cm to the player while he aims and 1.5 s after (62 before: one stood against him),
+stepping back at 1.2 m/s at most, not into a wall nor a car; who is held turns with him. Who goes backwards plays his walk backwards. Tests: `arms_test.cpp`,
+`body_space_test.cpp`; log: "crowd: before the gun". Not seen in the game when written.
+
 **He lets go of what he holds** (`GTPLetGo.h`, `AGTPDroppedThing`, `-CrowdLetGo=0`: the bag stays in his hand): somebody held at gunpoint
 raised one hand, the other still had its shopping bag. Hands up, hands before him, fists up or knocked down, he drops the bag and the
 phone he holds; of those who run about six in ten drop the bag and half the phone. The bag comes down upright and topples over, the phone

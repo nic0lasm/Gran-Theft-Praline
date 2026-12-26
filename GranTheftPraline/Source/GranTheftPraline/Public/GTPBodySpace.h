@@ -28,6 +28,8 @@ struct FSettings
 	/** How fast a body is pushed, by a person and by the player, and how fast it goes back to its place. */
 	float PushSpeed = 160.f;
 	float PlayerPushSpeed = 380.f;
+	/** Who stands and must leave more room to an armed player (FPlayer::Room) steps back at a walk, slower as he gets there. */
+	float RoomSpeed = 120.f;
 	/** Who sees the player run up to him steps out of his way before he is there: this long ahead, this far off his line. */
 	float RunSpeed = 250.f;
 	float RunSeconds = 1.1f;
@@ -76,6 +78,8 @@ struct FBody
 	float OutY = 0.f;
 	/** The room he keeps from the player when it is not FSettings::PlayerGap: he fights him. 0: as everybody. */
 	float PlayerGap = 0.f;
+	/** He crouches or lies: he makes no more room for an armed player than for anybody. */
+	bool bStays = false;
 	/** Just given to this person: put out of the wall at once, nobody saw him there. */
 	bool bFresh = true;
 };
@@ -87,6 +91,8 @@ struct FPlayer
 	float Y = 0.f;
 	float VX = 0.f;
 	float VY = 0.f;
+	/** He holds a gun on somebody: the room people leave him, when it is more than the gap they keep anyway. */
+	float Room = 0.f;
 };
 
 inline float Distance(const FBody& A, const FBody& B)
@@ -235,15 +241,24 @@ inline void Step(std::vector<FBody>& Bodies, const FPlayer& Player, float Dt, co
 			float PX = 0.f;
 			float PY = 0.f;
 			const float Gap = B.PlayerGap > 0.f ? B.PlayerGap : S.PlayerGap;
+			const float Room = B.PlayerGap > 0.f || B.bStays ? Gap : std::max(Gap, Player.Room);
 			const float D = std::hypot(Player.X - B.X - B.PushX, Player.Y - B.Y - B.PushY);
-			if (Aside(B, Player.X, Player.Y, 0.f, 0.f, Gap, 1.f, static_cast<int>(I), S, PX, PY))
+			if (Aside(B, Player.X, Player.Y, 0.f, 0.f, Room, 1.f, static_cast<int>(I), S, PX, PY))
 			{
+				const float Asked = std::hypot(PX, PY);
+				if (D >= Gap && Room > Gap && Asked > 0.f && std::hypot(B.VX, B.VY) <= 20.f)
+				{
+					// Nobody touches him: he steps back, he is not thrown.
+					const float Eased = std::min(S.RoomSpeed, 12.f + 4.f * Asked) * Time;
+					PX *= std::min(1.f, Eased / Asked);
+					PY *= std::min(1.f, Eased / Asked);
+				}
 				MX += PX;
 				MY += PY;
 				Most = D < Gap ? S.PlayerPushSpeed * Time : Most;
 				bHeld = true;
 			}
-			bHeld |= D < Gap + S.Slack;
+			bHeld |= D < Room + S.Slack;
 			float RX = 0.f;
 			float RY = 0.f;
 			const float Off = FromRunner(B, Player, S, RX, RY);
@@ -281,7 +296,8 @@ inline void Step(std::vector<FBody>& Bodies, const FPlayer& Player, float Dt, co
 		}
 		// A car may have put him further than that: then no further, and back at a walk.
 		const float Far = std::hypot(N.PushX, N.PushY);
-		const float Cap = std::max(S.MaxPush, std::hypot(B.PushX, B.PushY) - S.PushSpeed * Time);
+		const float Bound = Player.bHere && Player.Room > 0.f ? std::max(S.MaxPush, Player.Room + 2.f * S.Slack) : S.MaxPush;
+		const float Cap = std::max(Bound, std::hypot(B.PushX, B.PushY) - S.PushSpeed * Time);
 		if (Far > Cap)
 		{
 			N.PushX *= Cap / Far;

@@ -42,7 +42,8 @@ enum class EGesture : int
 	Film = 6,    // holds his phone up before him
 	Protest = 7, // both hands out: what are you doing?
 	Easy = 8,    // both hands before him, palms out: calm down
-	Fists = 9    // fists up before his face, and one goes out (Blow)
+	Fists = 9,   // fists up before his face, and one goes out (Blow)
+	HandsUp = 10 // held at gunpoint: elbows at the height of the shoulders, hands open beside the head
 };
 
 /** Where a wrist is counted from. */
@@ -199,6 +200,24 @@ inline FPose PoseOf(EGesture Gesture, float Time, float Own, bool bSpeaks = fals
 			Pose.Arms[Side] = Side == 0 ? Mirror(Arm) : Arm;
 		}
 		Pose.HeadDown = 3.f;
+		return Pose;
+	case EGesture::HandsUp:
+		// Elbows out and before him, hardly over the shoulders: the clothes are made for arms that hang, and with an upper
+		// arm raised straight up the sleeve went through the side of the sweater (black teeth at the armpit).
+		for (int Side = 0; Side < 2; ++Side)
+		{
+			const float Shake = 0.35f * std::sin(17.f * T + 2.f * static_cast<float>(Side)) + 0.8f * std::sin(1.7f * T + static_cast<float>(Side));
+			// Nobody holds both at the same height.
+			const float Lift = 3.f * Own + (Side == (Own < 0.5f ? 0 : 1) ? 1.5f : 0.f);
+			FArm Arm;
+			Arm.bUsed = true;
+			Arm.Wrist = {16.f + 2.f * Own + 0.4f * Shake, 17.f + 0.5f * Shake, 26.f + Lift + 0.5f * Shake};
+			Arm.Elbow = {0.62f, 0.95f, -0.85f};
+			Arm.Fingers = {0.12f, 0.08f, 1.f};
+			Arm.Palm = {1.f, -0.12f, -0.1f};
+			Pose.Arms[Side] = Side == 0 ? Mirror(Arm) : Arm;
+		}
+		Pose.HeadDown = 5.f;
 		return Pose;
 	case EGesture::Fists:
 		for (int Side = 0; Side < 2; ++Side)

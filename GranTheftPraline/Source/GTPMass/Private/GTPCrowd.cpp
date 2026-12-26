@@ -251,6 +251,14 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 WayLean = 1;
 	GTPCrowdSwitch::Read(TEXT("CrowdWayLean"), WayLean);
 	bWayLean = WayLean != 0;
+	int32 StepBack = 1;
+	GTPCrowdSwitch::Read(TEXT("CrowdStepBack"), StepBack);
+	bStepBack = StepBack != 0;
+	int32 HandsWorked = 1;
+	GTPCrowdSwitch::Read(TEXT("CrowdHandsUp"), HandsWorked);
+	bHandsWorked = HandsWorked != 0;
+	GTPCrowdSwitch::Read(TEXT("CrowdArmedRoom"), ArmedRoom);
+	ArmedRoom = FMath::Clamp(ArmedRoom, 0, 200);
 	int32 SameSize = 1;
 	GTPCrowdSwitch::Read(TEXT("CrowdSameSize"), SameSize);
 	bSameSize = SameSize != 0;
@@ -1364,6 +1372,10 @@ GTPArms::EGesture UGTPCrowdSubsystem::GestureWanted(const FGTPCrowdWalkerFragmen
 {
 	bOutSpeaks = false;
 	const bool bStops = W.Walker.Pause > 0.f;
+	if (bStops && W.Walker.PauseKind == GTPWalk::EPause::HandsUp && W.Walker.FleeTimeLeft <= 0.f && W.Walker.Down <= 0.f)
+	{
+		return WorksHandsUp() ? GTPArms::EGesture::HandsUp : GTPArms::EGesture::None;
+	}
 	if (W.Walker.FleeTimeLeft > 0.f || W.Walker.DodgeTimeLeft > 0.f || W.Walker.Down > 0.f || (bStops && W.Walker.PauseKind != GTPWalk::EPause::Gawk))
 	{
 		return GTPArms::EGesture::None;
@@ -3144,6 +3156,7 @@ void UGTPCrowdSubsystem::KeepApart(float DeltaTime)
 		Body.VX = W->Speed * FMath::Cos(Heading);
 		Body.VY = W->Speed * FMath::Sin(Heading);
 		Body.PlayerGap = W->Act.Do == GTPNature::EDo::Fight && !W->Act.IsWaiting() ? GTPNature::FBlows().Room : 0.f;
+		Body.bStays = W->Walker.Down > 0.f || (W->Act.Stands() && W->Act.Do == GTPNature::EDo::Cower);
 		if (Body.bFresh || Now >= NearWallLook[At])
 		{
 			// Four times a second each, not all in the same frame.
@@ -3168,6 +3181,19 @@ void UGTPCrowdSubsystem::KeepApart(float DeltaTime)
 			Player.VX = static_cast<float>(OnFoot->GetVelocity().X);
 			Player.VY = static_cast<float>(OnFoot->GetVelocity().Y);
 		}
+		// He aims: everybody leaves him room, until a moment after he lowers the gun.
+		const UGTPThreatSubsystem* Threat = ArmedRoom > 0 && UGTPThreatSubsystem::IsEnabled() ? World->GetSubsystem<UGTPThreatSubsystem>() : nullptr;
+		if (Threat && Threat->HasThreat() && Threat->IsArmed() && Threat->GetSource() == OnFoot)
+		{
+			ArmedSince = ArmedSince < 0.0 ? Now : ArmedSince;
+			ArmedUntil = Now + 1.5;
+			AimedFor += DeltaTime;
+		}
+		else if (Now >= ArmedUntil)
+		{
+			ArmedSince = -1.0;
+		}
+		Player.Room = ArmedSince >= 0.0 ? static_cast<float>(ArmedRoom) : 0.f;
 	}
 	// The cars that stand; the player's own where it is now, he may roll among people slower than what knocks them down.
 	std::vector<GTPBodySpace::FCar> Cars;
@@ -3247,6 +3273,13 @@ void UGTPCrowdSubsystem::KeepApart(float DeltaTime)
 			const float Kept = FMath::Exp(-6.f * DeltaTime);
 			Body.PushX = NearSpace[At].PushX * Kept;
 			Body.PushY = NearSpace[At].PushY * Kept;
+		}
+		if (Player.Room > 0.f && Body.PlayerGap <= 0.f && !Body.bStays)
+		{
+			// He has had two seconds to step back.
+			const double Away = FMath::Sqrt(FMath::Square(Body.X + Body.PushX - Player.X) + FMath::Square(Body.Y + Body.PushY - Player.Y));
+			NearestToGun = Now - ArmedSince > 2.0 ? FMath::Min(NearestToGun, Away) : NearestToGun;
+			WithinGun += Now - ArmedSince > 2.0 && Away < Player.Room - 10.f ? DeltaTime : 0.f;
 		}
 		NearSpace[At] = Body;
 		const double Aside = FVector::Dist2D(Eye, FVector(Body.X + Body.PushX, Body.Y + Body.PushY, 0.0));
@@ -3579,6 +3612,13 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			}
 			UE_LOG(LogGTPCrowd, Log, TEXT("crowd: room: %s; pairs of people one in the other (under 40 cm) %d now (most %d), %d where the graph has them; since the start: %d put out of a wall, %d not drawn because the camera was in them"),
 				bBodySpace ? TEXT("on") : TEXT("off (-CrowdSpace=0)"), PairsInOneAnother, MostPairsInOneAnother, PairsWithoutSpace, PutOutOfWalls, HiddenAtCamera);
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: before the gun: %s; the player aimed for %.1f s since the last line; two seconds later the nearest was at %.0f cm (0: nobody near), %.1f people on average nearer than they should; hands up: %s; %d step back now, %d at most"),
+				ArmedRoom > 0 ? *FString::Printf(TEXT("people leave him %d cm"), ArmedRoom) : TEXT("the room of everybody (CrowdArmedRoom=0)"), AimedFor, NearestToGun < 1.e8 ? NearestToGun : 0.0,
+				AimedFor > 0.0 ? WithinGun / AimedFor : 0.0, WorksHandsUp() ? TEXT("elbows at the shoulders") : TEXT("the baked loop (CrowdHandsUp=0 or -CrowdLife=0)"), SteppingBack, MostSteppingBack);
+			AimedFor = 0.0;
+			NearestToGun = 1.e9;
+			WithinGun = 0.0;
+			MostSteppingBack = 0;
 			// And of the bodies thrown by the player's car: none higher than a car's roof, none left lying on a car.
 			const AGTPPedestrian::FRagdollTally& Thrown = AGTPPedestrian::GetRagdollTally();
 			UE_LOG(LogGTPCrowd, Log, TEXT("crowd: run over: %d people hit by the player's car, %d bodies fell; highest a pelvis went above its ground %.0f cm (bound %.0f), fastest part found %.0f cm/s, %d frames brought back within bounds, %d bodies slid off a car, %d dropped through one; %d kept with their person while they fell, %d taken still moving"),
@@ -3593,6 +3633,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 	SharePoses(DeltaTime);
 	// Follow the entities: position, and the animation that matches what the person does.
 	int32 ShownGrooms = 0;
+	SteppingBack = 0;
 	LetGoNow = 0;
 	for (int32 Slot = 0; Slot < NearActors.Num(); ++Slot)
 	{
@@ -3668,6 +3709,12 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			}
 			if (bHeld)
 			{
+				if (WorksHandsUp() && HoldUp->HasThreat())
+				{
+					// He keeps his eyes on whoever holds the gun, who walks round him.
+					const FVector Holder = HoldUp->GetSource()->GetActorLocation();
+					W->Walker.Threat = GTPWalk::FPoint{static_cast<float>(Holder.X), static_cast<float>(Holder.Y)};
+				}
 				// Standing since this very frame: the pose must not wait for the walker's next step.
 				W->Speed = 0.f;
 			}
@@ -3772,6 +3819,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 		}
 	}
 	GroomsShown = ShownGrooms;
+	MostSteppingBack = FMath::Max(MostSteppingBack, SteppingBack);
 	MostGroomsShown = FMath::Max(MostGroomsShown, ShownGrooms);
 	if (AGTPPedestrian::FacesLive() && AGTPPedestrian::BlendsLoops() && FaceRules.Most > 0)
 	{
@@ -4113,10 +4161,21 @@ void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPC
 	else if (DeltaTime > UE_KINDA_SMALL_NUMBER)
 	{
 		const float Went = FMath::Min(static_cast<float>(FVector::Dist2D(Drawn, Legs.Place)) / DeltaTime, 700.f);
-		if (Went > 60.f && Legs.bWalks && PlayerDistance < 2500.f)
+		if (Went > 60.f && Legs.bWalks && !Legs.bBack && PlayerDistance < 2500.f)
 		{
 			ReadShoulders(*Actor, Drawn - Legs.Place);
 		}
+		if (Went > 20.f)
+		{
+			const double Heading = FMath::DegreesToRadians(static_cast<double>(W.Yaw));
+			const float Before = static_cast<float>((Drawn.X - Legs.Place.X) * FMath::Cos(Heading) + (Drawn.Y - Legs.Place.Y) * FMath::Sin(Heading)) / (Went * DeltaTime);
+			Legs.Way += (FMath::Clamp(Before, -1.f, 1.f) - Legs.Way) * (1.f - FMath::Exp(-DeltaTime / 0.12f));
+		}
+		else if (Legs.Speed < 12.f)
+		{
+			Legs.Way = 1.f;
+		}
+		Legs.bBack = bStepBack && Legs.Way < (Legs.bBack ? -0.1f : -0.35f);
 		Legs.Speed += (Went - Legs.Speed) * (1.f - FMath::Exp(-DeltaTime / 0.12f));
 		Legs.Turns += (FMath::FindDeltaAngleDegrees(Legs.Yaw, W.Yaw) / DeltaTime - Legs.Turns) * (1.f - FMath::Exp(-DeltaTime / 0.1f));
 		Legs.Yaw = W.Yaw;
@@ -4129,7 +4188,8 @@ void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPC
 	const int32 Own = NearOwnWalk.IsValidIndex(Slot) && OwnWalks.IsValidIndex(NearOwnWalk[Slot]) && OwnWalks[NearOwnWalk[Slot]] ? NearOwnWalk[Slot] : INDEX_NONE;
 	const bool bOther = OtherWalk && (Slot / 2) % 2 == 1;
 	UAnimSequenceBase* HisWalk = Own != INDEX_NONE ? OwnWalks[Own].Get() : (bOther ? OtherWalk.Get() : Walk.Get());
-	const bool bHandsUp = W.Walker.PauseKind == GTPWalk::EPause::HandsUp && W.Walker.Pause > 0.f && HandsUp;
+	// Worked out by the arms alone, the legs are free to step back; else the baked loop, which stands.
+	const bool bHandsUp = !WorksHandsUp() && W.Walker.PauseKind == GTPWalk::EPause::HandsUp && W.Walker.Pause > 0.f && HandsUp;
 	const bool bRuns = (W.Walker.FleeTimeLeft > 0.f || W.Walker.DodgeTimeLeft > 0.f) && Run && Legs.Speed > 170.f;
 	if (bHandsUp || !Legs.bWalks)
 	{
@@ -4157,13 +4217,14 @@ void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPC
 	// The two loops are made for a brisk walk and are toned down with the standing loop; his own goes at the pace of the street.
 	const GTPGait::FStride Stride = bRuns ? GTPGait::RunFor(Legs.Speed, Natural) : (Own != INDEX_NONE ? GTPGait::StrideFor(Legs.Speed, Natural, 1.f) : GTPGait::StrideFor(Legs.Speed, Natural));
 	const bool bSame = Actor->GetLoop() == Loop && Actor->IsLoopSettled();
-	Actor->PlayLoop(Loop, Stride.Rate, Idle, Stride.Share);
+	SteppingBack += Legs.bBack && !bRuns ? 1 : 0;
+	Actor->PlayLoop(Loop, Legs.bBack && !bRuns ? -Stride.Rate : Stride.Rate, Idle, Stride.Share);
 	if (!bRuns)
 	{
 		SayWhatIsPlayed(Actor, Loop, TEXT("walk"));
 	}
 	// Read where the pose is made anew every frame, and once he is at his pace.
-	if (bSame && PlayerDistance < 1400.f && Actor->GetAnimInterval() <= 0.f && Actor->GetBody() && Actor->GetBody()->WasRecentlyRendered(0.1f) && FMath::Abs(Stride.Rate - Legs.Rate) < 0.05f)
+	if (bSame && !Legs.bBack && PlayerDistance < 1400.f && Actor->GetAnimInterval() <= 0.f && Actor->GetBody() && Actor->GetBody()->WasRecentlyRendered(0.1f) && FMath::Abs(Stride.Rate - Legs.Rate) < 0.05f)
 	{
 		ReadFeet(Legs, bRuns ? nullptr : &NearTrim[Slot], *Actor, Feet, bRuns ? TEXT("run") : TEXT("walk"), Legs.bMayHold && !bRuns, DeltaTime);
 	}

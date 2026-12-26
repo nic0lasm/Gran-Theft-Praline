@@ -141,6 +141,56 @@ int main()
 			Check(D > 58.f, "nor stands in somebody", D);
 		}
 		{
+			// He aims a gun, half a metre from one, a metre from another and over a third one's own place: they step back.
+			FPlayer P;
+			P.bHere = true;
+			P.Room = 120.f;
+			std::vector<FBody> B{At(50.f, 0.f), At(-20.f, 100.f), At(-3.f, -4.f), At(0.f, -300.f)};
+			Run(B, P, 0.f, 0.5f, 0.f, Fps, Jump);
+			Run(B, P, 0.f, 2.f, 0.f, Fps, Jump);
+			Check(Jump < S.RoomSpeed + 1.f, "before a gun they step back at a walk (cm/s once nobody touches him)", Jump);
+			float Least = 1.e9f;
+			for (const FBody& Body : B)
+			{
+				Least = std::min(Least, std::hypot(Body.X + Body.PushX, Body.Y + Body.PushY));
+			}
+			Check(Least > 118.f, "to over a metre and nearly twenty", Least);
+			Check(std::hypot(B[3].PushX, B[3].PushY) < 0.1f, "not who stands three metres away", B[3].PushY);
+			Run(B, P, 0.f, 2.f, 0.f, Fps, Jump);
+			Check(Jump < 1.f, "and they do not tremble there", Jump);
+			// He walks up to one of them, slowly: that one gives way before him.
+			std::vector<FBody> One{At(160.f, 0.f)};
+			Run(One, P, 80.f, 1.5f, 0.f, Fps, Jump);
+			Check(One[0].X + One[0].PushX - P.X > 85.f, "he walks up to one of them: that one goes backwards before him", One[0].X + One[0].PushX - P.X);
+			Check(Jump < S.RoomSpeed + 1.f, "at a walk", Jump);
+			// Somebody who walks by goes round him; who crouches is left where he is; and the gun lowered they come back.
+			P.X = 0.f;
+			std::vector<FBody> By{At(-400.f, 10.f, 140.f)};
+			float Near = 1.e9f;
+			for (float T = 0.f; T < 5.f; T += 1.f / Fps)
+			{
+				By[0].X += 140.f / Fps;
+				Step(By, P, 1.f / Fps, S);
+				Near = std::min(Near, std::hypot(By[0].X + By[0].PushX, By[0].Y + By[0].PushY));
+			}
+			Check(Near > 100.f, "who walks by leaves him his room", Near);
+			std::vector<FBody> Low{At(80.f, 0.f)};
+			Low[0].bStays = true;
+			Run(Low, P, 0.f, 1.f, 0.f, Fps, Jump);
+			Check(std::hypot(Low[0].PushX, Low[0].PushY) < 0.1f, "who crouches stays", Low[0].PushX);
+			// A wall behind him: against it, not in it.
+			std::vector<FBody> Wall{At(70.f, 0.f)};
+			Wall[0].bWall = true;
+			Wall[0].WallX = 120.f;
+			Wall[0].OutX = -1.f;
+			Run(Wall, P, 0.f, 2.f, 0.f, Fps, Jump);
+			Run(Wall, P, 0.f, 1.f, 0.f, Fps, Jump);
+			Check(Wall[0].X + Wall[0].PushX < 120.f - S.WallGap + 1.f && Jump < 1.f, "a wall behind him: against it, not in it, still", Wall[0].X + Wall[0].PushX);
+			P.Room = 0.f;
+			Run(B, P, 0.f, 4.f, 0.f, Fps, Jump);
+			Check(std::hypot(B[1].PushX, B[1].PushY) < 0.1f && Jump < S.PlayerPushSpeed, "the gun down: back to their place", B[1].PushY);
+		}
+		{
 			// The player runs at 4.4 m/s along the pavement: whoever is before him has stepped aside when he gets there.
 			// He behind whose back it happens is only pushed when touched.
 			for (const float Aside : {0.f, 25.f, -40.f})

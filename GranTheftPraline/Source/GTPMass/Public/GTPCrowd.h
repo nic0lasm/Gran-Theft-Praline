@@ -784,6 +784,9 @@ private:
 		bool bLooked = false;
 		/** How far his body is turned from the way he walks towards the way he goes (degrees). */
 		float Lean = 0.f;
+		/** Of the way he goes, how much is before him (1) or behind his back (-1), and whether he steps back. */
+		float Way = 1.f;
+		bool bBack = false;
 		/** And his head. */
 		GTPGaze::FGaze Gaze;
 		/** The player stands against him since the last frame. */
@@ -852,6 +855,22 @@ private:
 	int32 FeetHeld = 8;
 	/** People turned towards the way they really go (CrowdWayLean=0: always along their walkway, moved aside like a crab). */
 	bool bWayLean = true;
+	/** Who goes backwards steps back (CrowdStepBack=0: the walk played forwards, and who has his hands up slides). */
+	bool bStepBack = true;
+	/** Hands up by the elbows, worked out over the standing loop (GTPArms; CrowdHandsUp=0: the baked loop, arms straight up). */
+	bool bHandsWorked = true;
+	/** Is it so? The gestures come with -CrowdLife. */
+	bool WorksHandsUp() const { return bHandsWorked && bLife; }
+	/** The room people leave the player while he aims a gun and a moment after (cm; CrowdArmedRoom=N, 0: that of everybody). */
+	int32 ArmedRoom = 120;
+	double ArmedUntil = -1.0;
+	/** Since the last line of the log: how long he aimed, the nearest anybody was to him once there was time to step back, for how long how many were too near all the same. */
+	double ArmedSince = -1.0;
+	double AimedFor = 0.0;
+	double NearestToGun = 1.e9;
+	double WithinGun = 0.0;
+	int32 SteppingBack = 0;
+	int32 MostSteppingBack = 0;
 	/** Of those held: how many now, how far their feet slip and would have, a step. */
 	int32 HeldNow = 0;
 	double HeldSlip = 0.0;

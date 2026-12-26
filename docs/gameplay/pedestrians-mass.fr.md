@@ -685,6 +685,17 @@ seconde environ, par-dessus ce qu'il fait (assis, au téléphone). Un coup lége
 30, une balle de 20 (11, 19 et 13 au début, finis en un quart de seconde : le sens était bon sur les films du 25 décembre, mais il fallait les chercher image par image) ; une bousculade lui tourne les épaules, de 9 degrés ou, si le héros court, de 17. Les pieds ne bougent pas. Test :
 `flinch_test.cpp` ; journal : « crowd: bodies that give way ». Pas vu en jeu à l'écriture.
 
+**Devant une arme** (`CrowdHandsUp`, `CrowdArmedRoom`, `CrowdStepBack`, 0 : comme avant). Sur les images du 26 décembre, une passante aux
+mains levées avait des dents noires aux aisselles. Ce n'est pas un trou : la boucle préparée monte le bras à 35 degrés de la verticale,
+une bonne centaine de degrés au-dessus de la pose dans laquelle les vêtements sont faits, les petits os du pack qui modèlent l'épaule ne
+suivent aucune de nos boucles, et la manche traverse le côté du pull, à l'ombre. Refait par le calcul sur le maillage lui-même, avec ses
+os et ses poids, les mêmes dents sortent au même endroit. Les mains sont maintenant levées par les bras seuls
+(`GTPArms::EGesture::HandsUp`) : coudes à hauteur d'épaule et un peu en avant, avant-bras droits, mains ouvertes à côté de la tête, jamais
+deux personnes pareilles, un léger tremblement. Dessous, les jambes sont libres. Tout le monde, sauf qui se bat, est accroupi ou à terre,
+laisse 120 cm au joueur pendant qu'il vise et 1,5 s après (62 avant : quelqu'un était collé à lui), en reculant à 1,2 m/s au plus, ni dans
+un mur ni dans une voiture ; qui est tenu en joue tourne avec lui. Qui va en arrière joue sa marche à l'envers. Tests : `arms_test.cpp`, `body_space_test.cpp` ;
+journal : « crowd: before the gun ». Pas vu en jeu à l'écriture.
+
 **Il lâche ce qu'il tient** (`GTPLetGo.h`, `AGTPDroppedThing`, `-CrowdLetGo=0` : le sac reste dans sa main) : quelqu'un tenu en joue
 levait une seule main, l'autre gardait son sac de courses. Les mains en l'air, les mains devant lui, les poings levés ou jeté à terre, il
 lâche le sac et le téléphone qu'il tient ; parmi ceux qui courent, six sur dix environ lâchent le sac et la moitié le téléphone. Le sac
