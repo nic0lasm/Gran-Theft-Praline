@@ -425,6 +425,20 @@ behind him, 40 s at most) and comes back to his way (`GTPWalk::StepOutOfWay`). W
 walkways and the lanes of the map, 10,000 passages of a car among 300 people: 64 waited over 10 s, 39 over 40 s, the
 longest 149; then none over 10, the longest 9. Log: "stepped out of the way of one that waited N" in the line "crowd: cars:".
 
+**Out of the way for good, and a driver who comes on** (26/12, quai Jean Moulin). In ten minutes on foot, a car in the middle
+of the crossroads stood over six minutes "for a person" and shut four lanes. The rule above was the cause: who walks beside his
+line, round a bench or somebody (up to about a metre), stepped out by his line only. He was beside the car by his reckoning and
+before it on the road, up to 40 s, then again. Where the walkways of the map meet in the middle of the road, others took over
+in between. What he walks beside his line now counts. And a driver no longer waits for ever for people who cross one after another
+(`GTPPersonAhead::Wait`): after 5 s of standing he comes on at a walk, up to 1.2 m from them; nobody enters the 2.5 m before his
+nose any more and who is there steps out at once; after 25 s he goes on at 0.7 m/s whoever of the crowd is there. A red light, a
+junction in use or a car ahead does not count: people cross in peace before it. The player on foot always stops him. `-TrafficPatience=0`: he waits as before.
+
+On the walkways and the lanes of the map, a car that crosses there among 450 people for 6 times 10 minutes: longest wait 226 s,
+25 waits over 40 s in 82 passages; then 6 s, none over 10 in 274. The model draws how people walk beside their line, and has no
+other cars that move. Not compiled nor seen in the game when written. Log: "traffic people: ... comes on at a walk after 5 s:
+person N of the crowd, who ..."; the line "traffic heads" names the person, what he does and how many it has been.
+
 **The street has a life** (`-CrowdLife=0` as before): out of ten people about three are at something, the others walk
 (`GTPErrand.h`; model `tools/pedestrians/errand_test.cpp`, five minutes of a street of 70 people: 30 to 33 % at something,
 nobody jumps, nobody stands in another). Some stop before a shop window (looked for with three traces towards the fronts: the

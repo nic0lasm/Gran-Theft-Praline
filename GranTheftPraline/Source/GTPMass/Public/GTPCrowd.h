@@ -212,6 +212,8 @@ public:
 	 * (GTPWalk::AvoidBox). Empty with -CrowdAvoidCars=0.
 	 */
 	const TArray<GTPWalk::FCarBox>& GetStandingCars() const { return StandingCars; }
+	/** One of them comes on at a walk (GTPWalk::FCarBox::bComes). */
+	bool HasCarThatComes() const { return bCarComes; }
 	/** What stands on the pavements, or nothing when people are to walk through it. */
 	const GTPStreetThings::FStore* GetStreetThings() const { return bThings ? &StreetScan.GetStore() : nullptr; }
 	/** People stop at windows, read their phones, talk (-CrowdLife=0: they only walk). */
@@ -852,6 +854,7 @@ private:
 	int32 MostRunnersAtKerb = 0;
 	/** Cars to walk round (LookAtCars), and what people do about them, now and since the start. */
 	TArray<GTPWalk::FCarBox> StandingCars;
+	bool bCarComes = false;
 	bool bAvoidCars = true;
 	/** Nobody is drawn within a standing car, nor steps into one sideways (-CrowdCarBody=0: as before). */
 	bool bCarBody = true;

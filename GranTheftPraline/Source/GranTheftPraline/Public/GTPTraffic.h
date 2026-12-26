@@ -8,6 +8,7 @@
 #include "GTPDriveLogic.h"
 #include "GTPFlightCircuit.h"
 #include "GTPGoRound.h"
+#include "GTPPersonAhead.h"
 #include "GTPSirenRoom.h"
 #include "GTPTrafficReactLogic.h"
 #include "GTPTrafficHeld.h"
@@ -329,6 +330,9 @@ public:
 	/** What held the car back at its last decision (none when nothing within the probe or the lane's stops). */
 	GTPTrafficStop::ELimit GetLimit() const { return Limit; }
 
+	/** How long it has waited for people of the crowd, and for whom (GTPPersonAhead::Wait). */
+	const GTPPersonAhead::FWait& GetPersonWait() const { return PersonWait; }
+
 	/** What the sweep ahead met at the last decision (a car, a person, a thing), whatever stopped the car in the end; null: nothing, or a ghost. */
 	const AActor* GetAhead() const { return AheadActor.Get(); }
 
@@ -406,6 +410,9 @@ private:
 	int Closest = 0;
 	bool bAtDeadEnd = false;
 	float StoppedTime = 0.f;
+	GTPPersonAhead::FWait PersonWait;
+	/** Metres to the nearest of what else stopped it at the last decision (a car, a red light, a junction in use); negative: nothing. */
+	float OtherStopM = -1.f;
 	FGTPDriveSettings Settings;
 	FGTPJunctionClaims Junctions;
 
@@ -756,6 +763,8 @@ public:
 	/** Jams undone (GTPTrafficJam.h); -TrafficUnjam=0: as until 24 December. */
 	bool bUndoJams = true;
 	GTPTrafficJam::FSettings JamRules;
+	/** A driver does not wait for ever for people who cross one after another (GTPPersonAhead::Wait); -TrafficPatience=0: he does, as until 26 December. */
+	GTPPersonAhead::FWaitRules PersonRules;
 	/** What stands in a lane is gone round on a way planned beforehand, or the lane is given up (GTPGoRound.h); -TrafficGoRound=0: as until 25 December. */
 	bool bGoRound = true;
 	GTPGoRound::FSettings RoundRules;

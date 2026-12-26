@@ -4,6 +4,7 @@
 #include "GTPPersonAhead.h"
 
 #include <cstdio>
+#include <utility>
 
 static int Failures = 0;
 
@@ -49,6 +50,47 @@ int main()
 	}
 	Check(Closest > 1.5f, "nearest it came to him while he was before it (m)", Closest);
 	Check(Car > 5.f, "and it has gone on since (m)", Car);
+	// People who cross one after another, with never the 4 m a driver keeps between them: he comes on, then he goes.
+	const auto Stream = [](const FWaitRules& Rules, bool bLetThrough)
+	{
+		FWait Waits;
+		bool bGiven = false;
+		float At = 0.f, Goes = 0.f, Least = 99.f, Time = 0.f;
+		for (; Time < 60.f && At < 8.f; Time += 1.f / 30.f)
+		{
+			// One every 2 s, 5 m before where the car stood; they let it through once it comes on, or never do.
+			const float Side = 1.4f * (std::fmod(Time, 2.f) - 1.f);
+			bGiven = bGiven || (bLetThrough && Waits.Comes(Rules) && Waits.Waited > Rules.ComesAfter + 1.f);
+			const std::vector<FPerson> People = !bGiven ? std::vector<FPerson>{{5.f, Side, 0.f, 1.4f, static_cast<int>(Time / 2.f)}} : std::vector<FPerson>();
+			int Who = -1;
+			const float Before = Find(At, 0.f, 0.f, Goes, People, FSettings(), &Who);
+			const float Stop = Wait(Waits, 1.f / 30.f, Goes, Before, Who >= 0 ? &People[static_cast<size_t>(Who)] : nullptr, Rules);
+			const float Wanted = std::min(SpeedThen(Waits, 8.f, Rules), Stop < 0.f ? 8.f : std::sqrt(4.f * std::max(Stop - 4.f, 0.f)));
+			Goes = std::max(0.f, std::min(Goes + 2.f / 30.f, Wanted));
+			At += Goes / 30.f;
+			Least = Before >= 0.f && !Waits.Goes(Rules) ? std::min(Least, Before) : Least;
+		}
+		return std::pair<float, float>(Time, Least);
+	};
+	FWaitRules ForEver;
+	ForEver.ComesAfter = 0.f;
+	Check(Stream(ForEver, true).first >= 59.f, "as it was: he waits for as long as people cross (s)", Stream(ForEver, true).first);
+	const std::pair<float, float> Through = Stream(FWaitRules(), true);
+	Check(Through.first < 20.f, "they let him through (s)", Through.first);
+	Check(Through.second > 1.f, "and he keeps a metre to them until then (m)", Through.second);
+	Check(Stream(FWaitRules(), false).first < 45.f, "nobody lets him: he goes on in the end (s)", Stream(FWaitRules(), false).first);
+	FWait Short;
+	for (int Tick = 0; Tick < 60; ++Tick)
+	{
+		(void)Wait(Short, 1.f / 30.f, 0.f, 2.f, nullptr);
+	}
+	FWait AtLight;
+	for (int Tick = 0; Tick < 1800; ++Tick)
+	{
+		(void)Wait(AtLight, 1.f / 30.f, 0.f, 2.f, nullptr, FWaitRules(), 1.f);
+	}
+	Check(!AtLight.Comes(FWaitRules()), "a minute at a red light with people before him: he does not come on", AtLight.Waited);
+	Check(std::fabs(Wait(Short, 1.f / 30.f, 0.f, 2.f, nullptr) - 2.f) < 0.01f, "in the first seconds he waits as he always did", Short.Waited);
 	std::printf(Failures ? "%d FAILED\n" : "all good\n", Failures);
 	return Failures ? 1 : 0;
 }

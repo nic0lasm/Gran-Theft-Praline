@@ -396,6 +396,7 @@ struct FSettings
 	float CarOutSide = 65.f;        // where he stands then, this far from its flank: a driver waits for whoever is under 60 (GTPPersonAhead)
 	float CarOutClear = 2.f;        // he comes back once no car has stood behind him for so long
 	float CarOutMost = 40.f;        // or after that
+	float CarComesAhead = 250.f;    // nobody walks this near the nose of a car that comes on (FCarBox::bComes), and who is there steps out at once
 	float CarTouch = 20.f;          // no step, sideways or to a place at the kerb, takes a walker this near its body (HoldOutOfCar)
 	// A car coming fast at somebody (InTheWay, Dodge): he gets out of its way. Seen DodgeSeconds before its front
 	// reaches him and never further than DodgeReach; "out of its way" is DodgeClear from its flank. Each person takes
@@ -1210,6 +1211,8 @@ struct FCarBox
 	FPoint Forward{1.f, 0.f};
 	float HalfLength = 230.f;
 	float HalfWidth = 95.f;
+	/** Its driver has waited for people long enough and comes on at a walk (GTPPersonAhead::Wait): he is let through. */
+	bool bComes = false;
 };
 
 inline bool InCarBox(const FCarBox& Box, const FPoint& P, float Margin)
@@ -1265,6 +1268,18 @@ inline EAround AvoidBox(const FGraph& G, FWalker& W, const FCarBox& Box, const F
 	}
 	FPoint Pos, Dir;
 	Locate(G, W, Pos, Dir);
+	if (Box.bComes)
+	{
+		// The room before its nose is the car's too, for whoever is not in it yet.
+		FCarBox Longer = Box;
+		Longer.bComes = false;
+		Longer.Center = {Box.Center.X + Box.Forward.X * S.CarComesAhead * 0.5f, Box.Center.Y + Box.Forward.Y * S.CarComesAhead * 0.5f};
+		Longer.HalfLength = Box.HalfLength + S.CarComesAhead * 0.5f;
+		if (!InCarBox(Longer, Pos, S.CarMargin))
+		{
+			return AvoidBox(G, W, Longer, S, Dt);
+		}
+	}
 	if (InCarBox(Box, Pos, 0.f))
 	{
 		return EAround::Inside;
@@ -1415,20 +1430,45 @@ inline bool FindWayOut(const FPoint& Pos, const FCarBox& Holds, const FCarBox* C
  * a driver who waits for him: he turned round every four seconds and neither of them ever left. He steps out of the
  * car's way across its nose, beside its flank, stands there until it has gone and walks back to his walkway. Call it
  * before AvoidBox with all the cars that stand near. True: he steps aside or stands there, neither AvoidBox nor Step.
+ * Aside: how far he walks beside his line, round a thing or somebody (GTPStreetThings::FAside); it becomes part of his
+ * way out. Until 26 December it was left out: he stood beside the car by his line and in front of it on the road, the
+ * driver waited for him and he for the driver, over six minutes on quai Jean Moulin.
  */
-inline bool StepOutOfWay(const FGraph& G, FWalker& W, const FCarBox* Cars, int NumCars, const FSettings& S, float Dt)
+inline bool StepOutOfWay(const FGraph& G, FWalker& W, const FCarBox* Cars, int NumCars, const FSettings& S, float Dt, FPoint* Aside = nullptr)
 {
 	if (S.CarOutSeconds <= 0.f || !G.IsValidEdge(W.Edge) || W.FleeTimeLeft > 0.f || W.Down > 0.f || W.DodgeTimeLeft > 0.f || W.Pause > 0.f)
 	{
 		W.bOut = false;
 		return false;
 	}
-	if (!W.bOut && (W.AtCarTime < S.CarOutSeconds || G.Edges[W.Edge].Kind != EKind::Crossing))
+	if (!W.bOut && G.Edges[W.Edge].Kind != EKind::Crossing)
 	{
 		return false;
 	}
+	const FPoint Beside = Aside ? *Aside : FPoint{0.f, 0.f};
+	const auto TakeAside = [&W, &Beside, Aside](float Sign)
+	{
+		W.Out = {W.Out.X + Beside.X * Sign, W.Out.Y + Beside.Y * Sign};
+		W.OutTo = {W.OutTo.X + Beside.X * Sign, W.OutTo.Y + Beside.Y * Sign};
+		if (Aside)
+		{
+			*Aside = Sign > 0.f ? FPoint{0.f, 0.f} : Beside;
+		}
+	};
 	FPoint Pos, Dir;
 	Locate(G, W, Pos, Dir);
+	Pos = {Pos.X + Beside.X, Pos.Y + Beside.Y};
+	bool bAsked = W.bOut || W.AtCarTime >= S.CarOutSeconds;
+	for (int Car = 0; Car < NumCars && !bAsked; ++Car)
+	{
+		const float Nose = Cars[Car].bComes ? InFrontOf(Cars[Car], Pos, S) : -1.f;
+		bAsked = Nose >= 0.f && Nose < S.CarComesAhead + S.CarMargin;
+	}
+	if (!bAsked)
+	{
+		return false;
+	}
+	TakeAside(1.f);
 	// Standing beside a car that turns as it leaves, he may be in front of it again: a few steps more.
 	const bool bThere = W.bOut && std::fabs(W.OutTo.X - W.Out.X) + std::fabs(W.OutTo.Y - W.Out.Y) < 1.f;
 	if (!W.bOut || bThere)
@@ -1453,6 +1493,7 @@ inline bool StepOutOfWay(const FGraph& G, FWalker& W, const FCarBox* Cars, int N
 		else if (!W.bOut)
 		{
 			W.AtCarTime = Holds ? 0.f : W.AtCarTime; // a car on each side: he looks again later
+			TakeAside(-1.f);
 			return false;
 		}
 	}

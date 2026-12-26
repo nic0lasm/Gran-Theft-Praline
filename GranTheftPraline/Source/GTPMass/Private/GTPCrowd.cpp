@@ -1321,6 +1321,7 @@ void UGTPCrowdSubsystem::LookAtCars()
 	// traffic's, the police's), as the box of its body seen from above, and the slow MassTraffic cars that have no
 	// such actor. A fast car is not walked round: people run from it or are knocked down.
 	StandingCars.Reset();
+	bCarComes = false;
 	PlayerCarBox = INDEX_NONE;
 	if (bAvoidCars)
 	{
@@ -1337,6 +1338,10 @@ void UGTPCrowdSubsystem::LookAtCars()
 			if (GTPCrowdCars::BoxOf(**It, *Body, Box))
 			{
 				PlayerCarBox = *It == UGameplayStatics::GetPlayerPawn(World, 0) ? StandingCars.Num() : PlayerCarBox;
+				// Its driver has waited long enough: people let him through (GTPPersonAhead::Wait).
+				const UGTPAIDriverComponent* Driver = It->HasAIDriver() ? It->FindComponentByClass<UGTPAIDriverComponent>() : nullptr;
+				Box.bComes = Driver && Driver->GetNetwork() && Driver->GetPersonWait().Comes(Driver->GetNetwork()->PersonRules);
+				bCarComes |= Box.bComes;
 				StandingCars.Add(Box);
 			}
 		}
@@ -1676,7 +1681,10 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			// Nor for who has his place at a kerb: the cars before him are on the road he waits to cross.
 			// The one whose driver waits for him while he waits for it: out of its way (GTPWalk::StepOutOfWay).
 			const bool bWasOut = W.Walker.bOut;
-			const bool bStepsOut = !bAtErrand && (bWasOut || W.Walker.AtCarTime > 0.f) && GTPWalk::StepOutOfWay(Graph, W.Walker, CarBoxes.GetData(), CarBoxes.Num(), Settings, Dt);
+			GTPWalk::FPoint Beside{W.Aside.X, W.Aside.Y};
+			const bool bStepsOut = !bAtErrand && (bWasOut || W.Walker.AtCarTime > 0.f || Crowd->HasCarThatComes()) && GTPWalk::StepOutOfWay(Graph, W.Walker, CarBoxes.GetData(), CarBoxes.Num(), Settings, Dt, &Beside);
+			W.Aside.X = Beside.X;
+			W.Aside.Y = Beside.Y;
 			SteppedOut += bStepsOut && !bWasOut ? 1 : 0;
 			if (!bAtErrand && !bStepsOut && W.Walker.Pause <= 0.f && W.Walker.DodgeTimeLeft <= 0.f && W.Walker.WaitSlot < 0)
 			{
@@ -1839,7 +1847,9 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			if (bTellDrivers && !R.bWaitingToCross && W.Walker.Down <= 0.f && Graph.IsValidEdge(W.Walker.Edge) && Graph.Edges[W.Walker.Edge].Kind == GTPWalk::EKind::Crossing)
 			{
 				const FVector Way = FVector(D.X, D.Y, 0.f).GetSafeNormal2D() * W.Speed * 0.01;
-				OnRoad.push_back({static_cast<float>(W.Location.X * 0.01), static_cast<float>(W.Location.Y * 0.01), static_cast<float>(Way.X), static_cast<float>(Way.Y)});
+				const char* const Does = bStepsOut ? "stands aside for a car" : bAtErrand ? "is at something" : Around == GTPWalk::EAround::Wait ? "stands at a car" : W.Walker.HeldTime > 0.f && !R.bMoving ? "is held back by a car"
+					: W.Walker.Pause > 0.f ? "has stopped" : W.Speed <= 5.f ? "stands" : "walks";
+				OnRoad.push_back({static_cast<float>(W.Location.X * 0.01), static_cast<float>(W.Location.Y * 0.01), static_cast<float>(Way.X), static_cast<float>(Way.Y), Chunk.GetEntity(Index).Index, Does});
 			}
 			// For the log: somebody standing well above the player's ground near him walks in the air or on something.
 			if (W.GroundZ > PlayerGround + 150.f && FVector::DistSquared2D(W.Location, Player) < FMath::Square(6000.0))

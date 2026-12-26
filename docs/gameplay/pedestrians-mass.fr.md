@@ -459,6 +459,23 @@ secondes et aucune des deux ne partait. Au bout de 2,5 s, elle marche maintenant
 10 000 passages d'une voiture parmi 300 personnes : 64 attendaient plus de 10 s, 39 plus de 40 s, la plus longue 149 ; puis
 aucune plus de 10, la plus longue 9. Journal : « stepped out of the way of one that waited N » dans la ligne « crowd: cars: ».
 
+**Écarté pour de bon, et un conducteur qui avance** (26/12, quai Jean Moulin). En dix minutes à pied, une voiture au milieu du
+carrefour est restée plus de six minutes « pour une personne » et a fermé quatre voies. La règle ci-dessus en était la cause :
+celui qui marche à côté de sa ligne, pour contourner un banc ou quelqu'un (jusqu'à un mètre environ), s'écartait d'après sa ligne
+seulement. Il se croyait à côté de la voiture, il était devant elle sur la route, jusqu'à 40 s, puis de nouveau. Là où les
+trottoirs de la carte se rejoignent au milieu de la chaussée, d'autres prenaient le relais entre-temps. Son écart compte
+maintenant. Et un conducteur n'attend plus sans fin des gens qui traversent l'un après l'autre (`GTPPersonAhead::Wait`) : après 5 s
+d'arrêt il avance au pas, jusqu'à 1,2 m d'eux ; plus personne n'entre dans les 2,5 m devant son capot et celui qui y est s'écarte
+aussitôt ; après 25 s il passe à 0,7 m/s, quel que soit le passant. Un feu rouge, un carrefour occupé ou une voiture devant ne
+comptent pas : les gens traversent en paix devant lui. Le joueur à pied l'arrête toujours. `-TrafficPatience=0` : il
+attend comme avant.
+
+Sur les trottoirs et les voies de la carte, une voiture qui passe là parmi 450 personnes, 6 fois 10 minutes : plus longue attente
+226 s, 25 attentes de plus de 40 s pour 82 passages ; puis 6 s, aucune de plus de 10 pour 274. Le modèle tire au sort l'écart des
+gens à leur ligne, et n'a pas d'autre voiture qui roule. Ni compilé ni vu en jeu à l'écriture. Journal : « traffic people: ...
+comes on at a walk after 5 s: person N of the crowd, who ... » ; la ligne « traffic heads » nomme la personne, dit ce qu'elle
+fait et combien il y en a eu.
+
 **La rue vit** (`-CrowdLife=0` comme avant) : sur dix personnes, trois environ sont occupées, les autres marchent
 (`GTPErrand.h` ; modèle `tools/pedestrians/errand_test.cpp`, cinq minutes d'une rue de 70 personnes : 30 à 33 % occupées,
 personne ne saute, personne ne se tient dans un autre). Certains s'arrêtent devant une vitrine (cherchée par trois lancers vers
