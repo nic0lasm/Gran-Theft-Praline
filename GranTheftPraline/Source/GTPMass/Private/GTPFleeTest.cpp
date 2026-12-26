@@ -320,7 +320,7 @@ void UGTPFleeTestSubsystem::EndFlight()
 	}
 	else
 	{
-		Others.push_back(Elsewhere);
+		OthersShares.push_back(Elsewhere);
 		const GTPFleeScene::FCount C = GTPFleeScene::Count(Images, static_cast<std::size_t>(FlightStarts.Last()));
 		GTP_TRACE(LogGTPFleeTest, TEXT("FleeTest: flight %d of %d: %d images in %.1f s; %.1f bodies posed an image (most %.1f); median %.2f ms, 99th centile %.2f ms, %.1f %% of the images under 58 a second; graphics card median %.2f ms; %.1f people ran within 30 m of him, he ran %.1f m; other programs took %.1f %% of the processor, the same work %.2f ms"),
 			Flights, Wanted, C.Images, C.Seconds, C.Poses, C.MostPoses, C.Median, C.Worst99, C.SlowShare, C.CardMedian, C.Runners, Ran.Last() / 100.f,
@@ -355,12 +355,12 @@ void UGTPFleeTestSubsystem::Tell(const UGTPCrowdSubsystem& Crowd)
 		Why.IsEmpty() ? TEXT("done") : *FString::Printf(TEXT("VOID (%s)"), *Why),
 		Crowd.PoseRules.Whole > 0 ? *FString::Printf(TEXT("-CrowdPoses=%d"), Crowd.PoseRules.Whole) : TEXT("-CrowdPoses=0"),
 		Ran.Num(), C.Images, C.Seconds, C.Poses, C.MostPoses, C.Median, C.Worst99, C.SlowShare, C.Slow, C.GameMedian, C.Game99, C.CardMedian, C.Card99, C.Runners, Actors, Least / 100.f, Furthest / 100.f);
-	std::sort(Others.begin(), Others.end());
+	std::sort(OthersShares.begin(), OthersShares.end());
 	std::sort(SameWorkMs.begin(), SameWorkMs.end());
-	const float Most = Others.empty() ? 0.f : Others.back();
+	const float Most = OthersShares.empty() ? 0.f : OthersShares.back();
 	GTP_TRACE(LogGTPFleeTest, TEXT("FleeTest: the machine: %s: other programs took %.1f %% of the processor (most in a flight %.1f), the same work took %.2f ms (most %.2f): compare it between two launches before their images (%u)"),
 		Most > GTPFleeScene::OthersMatter ? TEXT("BUSY ELSEWHERE, measure again") : TEXT("quiet"),
-		GTPFleeScene::Centile(Others, 0.5), Most, GTPFleeScene::Centile(SameWorkMs, 0.5), SameWorkMs.empty() ? 0.f : SameWorkMs.back(), SameWorkSaid);
+		GTPFleeScene::Centile(OthersShares, 0.5), Most, GTPFleeScene::Centile(SameWorkMs, 0.5), SameWorkMs.empty() ? 0.f : SameWorkMs.back(), SameWorkSaid);
 	const double Of = FMath::Max(1, CardReadings);
 	GTP_TRACE(LogGTPFleeTest, TEXT("FleeTest: the people on the card: %.0f thousand vertices posed, %.0f draws; in the shadows %.0f thousand triangles, %.0f draws; %.1f grooms; bodies at level 0 %.1f, 1 %.1f, 2 %.1f, coarser %.1f"),
 		CardVertices / Of / 1000.0, CardDraws / Of, CardShadowTriangles / Of / 1000.0, CardShadowDraws / Of, CardGrooms / Of,
