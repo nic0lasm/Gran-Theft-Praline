@@ -95,7 +95,7 @@ private:
 	/** How busy the machine is with anything else, or it is the machine that is measured. */
 	GTPFleeScene::FWork WorkAtStart;
 	/** Shares of the flights counted (%), and what the same work took before each (ms). */
-	std::vector<float> Others;
+	std::vector<float> OthersShares;
 	std::vector<float> SameWorkMs;
 	std::vector<uint32> SameWorkTable;
 	uint32 SameWorkSaid = 0;
