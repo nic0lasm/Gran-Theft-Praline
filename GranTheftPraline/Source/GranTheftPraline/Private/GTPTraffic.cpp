@@ -1165,6 +1165,14 @@ bool UGTPAIDriverComponent::GiveJunctionBack(float Seconds)
 
 namespace
 {
+	/** What a car stands for, in the words of the log. */
+	const TCHAR* SayTrafficLimit(GTPTrafficStop::ELimit Limit)
+	{
+		static const TCHAR* const Words[static_cast<int32>(GTPTrafficStop::ELimit::Num)] = {TEXT("nothing ahead"), TEXT("a car ahead"), TEXT("a person"), TEXT("something else ahead"),
+			TEXT("the queue along the lanes"), TEXT("a red light"), TEXT("a junction in use"), TEXT("held (reaction or stop asked)"), TEXT("wedged")};
+		return Words[static_cast<int32>(Limit)];
+	}
+
 	/** What stands or drives within 20 m of the car and could be on its way: the cars, the people, the things (GTPTrafficJam.h). */
 	void BodiesNear(const AGTPVehicle& Vehicle, float CreepKmh, const AActor* AtTheWheel, TArray<const AActor*>& Who, std::vector<GTPTrafficJam::FBody>& Bodies)
 	{
@@ -4444,8 +4452,6 @@ void AGTPTrafficNetwork::LogCars(const APawn* Player)
 	if (Heads.Num() > 0)
 	{
 		Heads.Sort([](const FHead& A, const FHead& B) { return A.Driver->GetStoppedTime() > B.Driver->GetStoppedTime(); });
-		static const TCHAR* const LimitNames[static_cast<int32>(ELimit::Num)] = {TEXT("nothing ahead"), TEXT("a car ahead"), TEXT("a person"), TEXT("something else ahead"),
-			TEXT("the queue along the lanes"), TEXT("a red light"), TEXT("a junction in use"), TEXT("held (reaction or stop asked)"), TEXT("wedged")};
 		FString Text;
 		for (int32 Index = 0; Index < Heads.Num() && Index < 6; ++Index)
 		{
@@ -4456,11 +4462,60 @@ void AGTPTrafficNetwork::LogCars(const APawn* Player)
 				UTF8_TO_TCHAR(ForPeople.Does), ForPeople.Side, ForPeople.People, ForPeople.Waited, ForPeople.bHeld ? TEXT(", and a light, a junction or a car stops it anyway") : TEXT("")) : FString();
 			Text += FString::Printf(TEXT("%s%s%s on lane %d, %.0f s for %s%s%s, %s from the player"), Index > 0 ? TEXT("; ") : TEXT(""), *Head.Car->GetName(),
 				Head.Driver->IsGhost() ? TEXT(" (ghost)") : TEXT(""), Head.Driver->GetLane(), Head.Driver->GetStoppedTime(),
-				LimitNames[static_cast<int32>(Head.Driver->GetLimit())], Met ? TEXT(": ") : TEXT(""), Met ? *Met->GetName() : *OfCrowd,
+				SayTrafficLimit(Head.Driver->GetLimit()), Met ? TEXT(": ") : TEXT(""), Met ? *Met->GetName() : *(OfCrowd + SayWhoCrosses(*Head.Driver)),
 				Player ? *FString::Printf(TEXT("%.0f m"), FVector::Dist(Head.Car->GetActorLocation(), PlayerAt) / 100.0) : TEXT("no distance"));
 		}
 		GTP_TRACE(LogGTPTraffic, TEXT("traffic heads t=%.0fs: %d car(s) stopped over 20 s for something other than the queue ahead: %s"), Now, Heads.Num(), *Text);
 	}
+}
+
+FString AGTPTrafficNetwork::SayWhoCrosses(const UGTPAIDriverComponent& Driver) const
+{
+	if (Driver.GetLimit() != GTPTrafficStop::ELimit::Junction || !Lanes.IsValidIndex(Driver.GetLane()))
+	{
+		return FString();
+	}
+	const int Holder = JunctionTable.HolderOtherThan(Lanes[Driver.GetLane()].ToJunction, static_cast<int>(Driver.GetOwner()->GetUniqueID()));
+	if (Holder == 0)
+	{
+		return TEXT(", empty now: another lane has its turn");
+	}
+	for (const AGTPVehicle* Car : Cars)
+	{
+		const UGTPAIDriverComponent* Crosses = IsValid(Car) && static_cast<int>(Car->GetUniqueID()) == Holder ? Car->FindComponentByClass<UGTPAIDriverComponent>() : nullptr;
+		if (Crosses)
+		{
+			return FString::Printf(TEXT(", kept by %s on lane %d, %.0f km/h, stopped %.0f s for %s"), *Car->GetName(), Crosses->GetLane(), FMath::Abs(Car->GetSpeedKmh()),
+				Crosses->GetStoppedTime(), SayTrafficLimit(Crosses->GetLimit()));
+		}
+	}
+	return TEXT(", kept by a car that is not in the traffic");
+}
+
+const UGTPAIDriverComponent* AGTPTrafficNetwork::FindQueueHead(const AGTPVehicle* Car, FString* OutSaid) const
+{
+	const UGTPAIDriverComponent* Head = Car ? Car->FindComponentByClass<UGTPAIDriverComponent>() : nullptr;
+	const AActor* Behind = nullptr;
+	int32 Before = 0;
+	// Cars that wait for each other in a ring have no first one: the search ends on any of them.
+	for (; Head && Before < 40; ++Before)
+	{
+		Behind = Head->GetWaitsBehind();
+		const AGTPVehicle* Next = Cast<AGTPVehicle>(Behind);
+		const UGTPAIDriverComponent* NextDriver = Next && Next->HasAIDriver() ? Next->FindComponentByClass<UGTPAIDriverComponent>() : nullptr;
+		if (!NextDriver)
+		{
+			break;
+		}
+		Head = NextDriver;
+	}
+	if (OutSaid && Head)
+	{
+		*OutSaid = Before >= 40 ? FString(TEXT("a ring of cars that wait for each other"))
+			: FString::Printf(TEXT("%s on lane %d, %d car(s) further, stopped %.0f s for %s%s%s%s"), *Head->GetOwner()->GetName(), Head->GetLane(), Before, Head->GetStoppedTime(),
+				SayTrafficLimit(Head->GetLimit()), Behind ? TEXT(": ") : TEXT(""), Behind ? *Behind->GetName() : TEXT(""), *SayWhoCrosses(*Head));
+	}
+	return Head;
 }
 
 void AGTPTrafficNetwork::LogOverturned(const AGTPVehicle* Car, const APawn* Player, const TCHAR* What) const

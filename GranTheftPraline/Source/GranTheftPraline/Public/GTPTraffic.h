@@ -818,6 +818,12 @@ public:
 	float GetLightTime() const;
 
 	/**
+	 * The first car of the queue Car stands in, found from one car to the one it waits behind; Car itself when it waits
+	 * behind none. nullptr: Car has no driver of the traffic. OutSaid, for the log: that car, its lane, what stops it, since when.
+	 */
+	const UGTPAIDriverComponent* FindQueueHead(const AGTPVehicle* Car, FString* OutSaid = nullptr) const;
+
+	/**
 	 * Pedestrian crossings: may someone walk across the road at Location now,
 	 * heading WalkDirection? True away from any signalled junction (JunctionRadiusCm),
 	 * else true only while the roads being crossed have a red light.
@@ -1284,6 +1290,8 @@ private:
 	void LogCars(const APawn* Player);
 	/** One line on an overturned driven car: which, where, simulated or not, its reaction, its last placement. */
 	void LogOverturned(const AGTPVehicle* Car, const APawn* Player, const TCHAR* What) const;
+	/** For the log: the car that keeps the junction Driver stands before, and what stops that one; empty: none does. */
+	FString SayWhoCrosses(const UGTPAIDriverComponent& Driver) const;
 	double NextCarsLogTime = 10.0;
 	int32 RecycledStuck = 0;
 	int32 RecycledFar = 0;

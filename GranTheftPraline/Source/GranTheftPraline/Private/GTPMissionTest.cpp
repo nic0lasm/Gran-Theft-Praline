@@ -37,6 +37,9 @@ namespace
 	constexpr double LongestPlay = 700.0;
 	constexpr double NearStartCm = 6000.0;
 	constexpr float TestKmh = 45.f;
+	/** Held up for this long he does something about it; with less than PressingClock on the clock, in a queue too (s). */
+	constexpr double HeldUpAfter = 4.0;
+	constexpr float PressingClock = 180.f;
 	/** The way is walked from point to point; one is reached this near (cm). */
 	constexpr double PointReachedCm = 120.0;
 	constexpr int32 MostWalkTries = 30;
@@ -52,6 +55,7 @@ void UGTPMissionTest::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		FParse::Value(FCommandLine::Get(), TEXT("MissionTestRuns="), Rounds);
 		FParse::Value(FCommandLine::Get(), TEXT("MissionTestOnly="), Only);
+		FParse::Value(FCommandLine::Get(), TEXT("MissionTestPatience="), LongestInQueue);
 		bQuit = FParse::Param(FCommandLine::Get(), TEXT("MissionTestQuit"));
 		Rounds = FMath::Clamp(Rounds, 1, 50);
 		Handle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UGTPMissionTest::Tick), 0.f);
@@ -177,6 +181,15 @@ void UGTPMissionTest::Over()
 		GTP_TRACE(LogGTPMissionTest, TEXT("mission test: %s %d/%d %s"), *Id.ToString(), Done, Rounds, Done == Rounds ? TEXT("done") : TEXT("NOT SURE"));
 	}
 	GTP_TRACE(LogGTPMissionTest, TEXT("mission test: over, %d/%d plays done, give up %s, death %s"), Won, Ids.Num() * Rounds, bGiveUpOk ? TEXT("ok") : TEXT("FAILED"), bDeathOk ? TEXT("ok") : TEXT("FAILED"));
+	int32 NumTaken = 0;
+	FString Causes;
+	for (const TPair<FString, int32>& Each : Taken)
+	{
+		NumTaken += Each.Value;
+		Causes += FString::Printf(TEXT("%s%s=%d"), Causes.IsEmpty() ? TEXT("") : TEXT(", "), *Each.Key, Each.Value);
+	}
+	GTP_TRACE(LogGTPMissionTest, TEXT("mission test: %d car(s) taken off the road before him, %d of them with the clock running, %d by his own choice after %.0f s in a queue; the first car of the queue stood for: %s; queues waited out: %d, longest %.0f s"),
+		NumTaken, TakenOnClock, NumTaken - TakenOnClock, LongestInQueue, Causes.IsEmpty() ? TEXT("none") : *Causes, QueuesWaited, LongestStood);
 	Go(EPhase::Done);
 	if (bQuit)
 	{
@@ -318,6 +331,21 @@ void UGTPMissionTest::LeaveCar(AGTPVehicle& Car)
 	TapKey(EKeys::F);
 }
 
+bool UGTPMissionTest::WaitsInQueue(const AGTPVehicle& Other) const
+{
+	// Thirty seconds of red light were nine cars taken away, one every six seconds (26 December). A player stays behind them.
+	const bool bPressed = ClockLeft >= 0.f && ClockLeft < PressingClock;
+	return !bPressed && Other.HasAIDriver() && LastTime - (QueueSince > 0.0 ? QueueSince : SlowSince) < LongestInQueue;
+}
+
+double UGTPMissionTest::LeaveQueue()
+{
+	const double Stood = QueueSince > 0.0 ? LastTime - QueueSince : 0.0;
+	LongestStood = FMath::Max(LongestStood, Stood);
+	QueueSince = 0.0;
+	return Stood;
+}
+
 void UGTPMissionTest::DriveTo(AGTPVehicle& Car, const FVector& Goal)
 {
 	const FVector At = Car.GetActorLocation();
@@ -327,6 +355,7 @@ void UGTPMissionTest::DriveTo(AGTPVehicle& Car, const FVector& Goal)
 	{
 		AtWheelSince = LastTime;
 		SlowSince = 0.0;
+		QueueSince = 0.0;
 		BackUntil = 0.0;
 		HeldUps = 0;
 		NextJoin = 0.0;
@@ -357,19 +386,40 @@ void UGTPMissionTest::DriveTo(AGTPVehicle& Car, const FVector& Goal)
 			JoinYaw = static_cast<float>((Join - At).Rotation().Yaw);
 		}
 	}
-	// Held up: back off with the wheels turned. What still stands there of the traffic after 8 s goes, the rest is said.
+	// Held up: behind the traffic he waits as a player does, unless the clock presses. Else he backs off with the wheels
+	// turned; what still stands there of the traffic then goes, the rest is said.
 	if (LastTime - AtWheelSince > 3.0 && FMath::Abs(Kmh) < 3.f)
 	{
 		SlowSince = SlowSince <= 0.0 ? LastTime : SlowSince;
-		if (LastTime - SlowSince > 4.0)
+		AActor* Ahead = nullptr;
+		if (LastTime - SlowSince > HeldUpAfter)
 		{
-			AActor* Ahead = nullptr;
 			UGTPAIDriverComponent::ProbeAhead(&Car, 800.f, 90.f, &Ahead);
+		}
+		AGTPVehicle* Other = Cast<AGTPVehicle>(Ahead);
+		if (Other && WaitsInQueue(*Other))
+		{
+			// His pedals go on as on the road, so that he follows it when it leaves; what holds him up after that counts anew.
+			QueueSince = QueueSince > 0.0 ? QueueSince : SlowSince;
+			SlowSince = LastTime - HeldUpAfter * 0.5;
+		}
+		else if (LastTime - SlowSince > HeldUpAfter)
+		{
+			const double Stood = FMath::Max(LeaveQueue(), LastTime - SlowSince);
 			++HeldUps;
-			AGTPVehicle* Other = Cast<AGTPVehicle>(Ahead);
-			const bool bTaken = HeldUps >= 2 && Other && Network && Other->HasAIDriver() && Network->Recycle(Other);
-			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: held up at %s by %s%s"), *At.ToCompactString(), Ahead ? *Ahead->GetName() : TEXT("something fixed"),
-				bTaken ? TEXT(", taken off the road") : TEXT(", backing off"));
+			FString Said;
+			const UGTPAIDriverComponent* Head = Other && Network ? Network->FindQueueHead(Other, &Said) : nullptr;
+			const FString Cause = !Head ? FString(TEXT("something else")) : (Head->GetLimit() == GTPTrafficStop::ELimit::RedLight ? FString(TEXT("a red light"))
+				: (Head->GetLimit() == GTPTrafficStop::ELimit::Junction ? FString(TEXT("a junction in use"))
+				: (Head->GetLimit() == GTPTrafficStop::ELimit::PersonAhead ? FString(TEXT("a person")) : FString(TEXT("something else")))));
+			const bool bTaken = (HeldUps >= 2 || Stood > 2.0 * HeldUpAfter) && Other && Network && Other->HasAIDriver() && Network->Recycle(Other);
+			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: held up at %s by %s%s after %.0f s%s%s"), *At.ToCompactString(), Ahead ? *Ahead->GetName() : TEXT("something fixed"),
+				bTaken ? TEXT(", taken off the road") : TEXT(", backing off"), Stood, Said.IsEmpty() ? TEXT("") : TEXT("; first of the queue: "), *Said);
+			if (bTaken)
+			{
+				++Taken.FindOrAdd(Cause);
+				TakenOnClock += ClockLeft >= 0.f && ClockLeft < PressingClock ? 1 : 0;
+			}
 			SlowSince = 0.0;
 			if (!bTaken)
 			{
@@ -387,6 +437,11 @@ void UGTPMissionTest::DriveTo(AGTPVehicle& Car, const FVector& Goal)
 	}
 	else
 	{
+		if (QueueSince > 0.0)
+		{
+			++QueuesWaited;
+			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: the queue moves again after %.0f s, at %s"), LeaveQueue(), *At.ToCompactString());
+		}
 		SlowSince = 0.0;
 	}
 	FGTPDriveCommand Command;
@@ -440,6 +495,7 @@ void UGTPMissionTest::StepPlay(UGTPMissionSubsystem& Missions, APawn& Pawn)
 	}
 	if (AGTPVehicle* Car = Cast<AGTPVehicle>(&Pawn))
 	{
+		ClockLeft = Missions.GetTimeLeft();
 		DriveTo(*Car, Goal);
 		return;
 	}

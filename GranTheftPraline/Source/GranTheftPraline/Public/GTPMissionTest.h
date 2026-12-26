@@ -74,6 +74,10 @@ private:
 	void Pedals(AGTPVehicle& Car, float Throttle, float Brake, float Steering, bool bReverse) const;
 	/** The car given back to the player's own pedals. */
 	void LeaveCar(AGTPVehicle& Car);
+	/** He stands behind Other, a car of the traffic: true while a player would wait there for the queue to move (LongestInQueue). */
+	bool WaitsInQueue(const AGTPVehicle& Other) const;
+	/** His time in a queue ends: counted. Seconds he stood there. */
+	double LeaveQueue();
 	AGTPPlayerController* GetController() const;
 
 	FTSTicker::FDelegateHandle Handle;
@@ -125,4 +129,16 @@ private:
 	float JoinYaw = 0.f;
 	int32 HeldUps = 0;
 	double NextSaid = 0.0;
+	/** Seconds he stays behind a car that does not move before it is taken off the road; with a clock that presses, 4. */
+	float LongestInQueue = 45.f;
+	/** Seconds the clock of the activity leaves him; negative: no clock runs. */
+	float ClockLeft = -1.f;
+	/** Cars taken off the road so that he gets on, by what stopped the first car of their queue, and with the clock running. */
+	TMap<FString, int32> Taken;
+	int32 TakenOnClock = 0;
+	/** Queues he waited out, and the longest time he stood in one (s). */
+	int32 QueuesWaited = 0;
+	double LongestStood = 0.0;
+	/** Since when he stands behind a car of the traffic; 0: he does not. */
+	double QueueSince = 0.0;
 };
