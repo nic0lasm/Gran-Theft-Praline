@@ -124,7 +124,9 @@ la bible garde le tonemapper filmique du moteur et ne laisse bouger que la balan
   budget peut afficher le dôme 2D (`bCloudDomeAtNight`) ou réduire les échantillons des
   nuages (`NightCloudSampleScale`) ; A/B : `-NightClouds=volumetric|dome|half`. Budget des
   lumières de nuit forçable : `-NightLights=N`, `-NightShadows=N`, `-NightDistance=cm`,
-  `-LitCars=N`. Mesure Mac en une commande : `tools/environment/slot-night-mac.sh` (`MODE=clouds`).
+  `-LitCars=N`. La lumière d'une vitrine est un panneau invisible à 60 cm devant elle : la vitrine d'en face le montrait,
+  un rectangle blanc aux bords nets (Gerard Darel, rue Émile-Zola, 26/12). Seuls 5 % de sa lumière vont maintenant dans ce
+  qui brille ; le trottoir et les murs la gardent toute. `-ShopGloss=1` : comme avant. Mesure Mac en une commande : `tools/environment/slot-night-mac.sh` (`MODE=clouds`).
   Mesuré sur le M1 (2026-11-11) : la nuit, les nuages volumétriques sont presque invisibles
   (0,9/255 d'écart moyen d'image sans eux) mais coûtent 4 ms au p50 et 24 ms au p95. Sans
   les assets du dôme, `bCloudDomeAtNight` masque les nuages au lieu de les garder. La nuit,

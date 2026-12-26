@@ -119,6 +119,9 @@ and lets only the white balance move.
   budget can show the 2D dome (`bCloudDomeAtNight`) or scale the cloud samples
   (`NightCloudSampleScale`); A/B: `-NightClouds=volumetric|dome|half`. Night light budget
   overrides: `-NightLights=N`, `-NightShadows=N`, `-NightDistance=cm`, `-LitCars=N`.
+  The light of a shop window is an unseen panel 60 cm before it: the window across the street showed it as a sharp white
+  rectangle (Gerard Darel, rue Émile-Zola, 26/12). Only 5 % of its light goes into what shines; the pavement and the walls
+  keep all of it. `-ShopGloss=1`: as before.
   Mac measurement in one command: `tools/environment/slot-night-mac.sh` (`MODE=clouds`).
   Measured on the M1 (2026-11-11): at night the volumetric clouds are close to invisible
   (0.9/255 mean image difference without them) but cost 4 ms at p50 and 24 ms at p95.

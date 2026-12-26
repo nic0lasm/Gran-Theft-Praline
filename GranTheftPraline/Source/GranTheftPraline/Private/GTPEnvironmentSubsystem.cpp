@@ -557,6 +557,10 @@ void UGTPEnvironmentSubsystem::LoadNightLights(UWorld& World)
 	// kind,x,y,z,yaw,pitch,width_cm,height_cm,lumens,kelvin,radius_cm,shadow,map
 	const FString MapName = GTPCityDataName(UWorld::RemovePIEPrefix(World.GetMapName()));
 	int32 Streets = 0, Shops = 0;
+	// The panel that lights the pavement before a shop window hangs in the air: the window across the street showed it, a
+	// white rectangle with sharp edges. A twentieth of it is lost in the pane. -ShopGloss=1: the whole of it, as before.
+	float ShopGloss = 0.05f;
+	FParse::Value(FCommandLine::Get(), TEXT("ShopGloss="), ShopGloss);
 	for (int32 i = 1; i < Lines.Num(); ++i)
 	{
 		TArray<FString> C;
@@ -582,6 +586,7 @@ void UGTPEnvironmentSubsystem::LoadNightLights(UWorld& World)
 			Rect->SourceHeight = FCString::Atof(*C[7]);
 			Rect->BarnDoorAngle = 70.f;
 			Rect->BarnDoorLength = 30.f;
+			Rect->SpecularScale = FMath::Clamp(ShopGloss, 0.f, 1.f);
 			Light = Rect;
 			++Shops;
 		}
@@ -610,7 +615,7 @@ void UGTPEnvironmentSubsystem::LoadNightLights(UWorld& World)
 		Entry.FullIntensity = Light->Intensity;
 		Entry.bCanShadow = C[11].TrimStartAndEnd() == TEXT("1");
 	}
-	UE_LOG(LogGTPEnvironment, Log, TEXT("Night lights for %s: %d street lamps, %d shop windows"), *MapName, Streets, Shops);
+	GTP_TRACE(LogGTPEnvironment, TEXT("Night lights for %s: %d street lamps, %d shop windows, %.0f %% of their light in what shines"), *MapName, Streets, Shops, FMath::Clamp(ShopGloss, 0.f, 1.f) * 100.f);
 }
 
 void UGTPEnvironmentSubsystem::AdoptTaggedLights(UWorld& World)
