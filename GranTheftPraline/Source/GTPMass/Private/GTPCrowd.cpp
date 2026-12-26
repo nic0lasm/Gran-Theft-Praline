@@ -240,6 +240,8 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 AllHeads = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdHeads="), AllHeads);
 	bHeads = AllHeads != 0;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdFacesMost="), FaceRules.Most);
+	FaceRules.Most = FMath::Clamp(FaceRules.Most, 0, 24);
 	int32 SameSize = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdSameSize="), SameSize);
 	bSameSize = SameSize != 0;
@@ -2460,6 +2462,8 @@ void UGTPCrowdSubsystem::SetupNearActors(UWorld& InWorld)
 		NearActors.Add(Actor);
 		NearEntity.Add(INDEX_NONE);
 		NearWoman.Add(bLastWoman);
+		NearFaces.AddDefaulted();
+		FaceAlive.Add(false);
 		NearBuild.Add(NextBuild);
 		NearOwnWalk.Add(GTPBodyKinds::WalkOfBody(BodiesOf[bLastWoman ? 1 : 0][static_cast<int32>(NextBuild)]++, bLastWoman, NextBuild, bWalkThere));
 		NextBuild = GTPBodyKinds::EBuild::Normal;
@@ -3233,6 +3237,9 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			if (NearWoman.IsValidIndex(Slot))
 			{
 				NearWoman.RemoveAt(Slot);
+				NearFaces.RemoveAt(Slot);
+				FaceAlive.RemoveAt(Slot);
+				LidOf = INDEX_NONE;
 				NearBuild.RemoveAt(Slot);
 				NearOwnWalk.RemoveAt(Slot);
 				NearTrim.RemoveAt(Slot);
@@ -3390,6 +3397,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			BodiesOfAnotherBuild += Far->Build != NearBuild[Free] ? 1 : 0;
 		}
 		NearEntity[Free] = EntityIndex;
+		NearFaces[Free].Begin(static_cast<uint32>(EntityIndex));
 		if (static_cast<std::size_t>(Free) < NearSpace.size())
 		{
 			NearSpace[static_cast<std::size_t>(Free)] = GTPBodySpace::FBody();
@@ -3480,6 +3488,9 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				bColours ? TEXT("the same from afar and near") : TEXT("those of the body (-CrowdColours=0)"), BodiesColoured, GarmentsDyed, SameBodyAgain, LooksPassedOver);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: builds: %s; %d bodies given since the start, %d of another build for want of a free one"),
 				bBuilds ? TEXT("on") : TEXT("off (-CrowdBuilds=0)"), BodiesGiven, BodiesOfAnotherBuild);
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: faces: %s; %d live now, %d at most of %d, within %.0f m; woken %d times, %.2f ms the slowest; an upper lid went %.2f cm when it shut%s"),
+				AGTPPedestrian::FacesLive() ? TEXT("on") : TEXT("off (-CrowdFaces=0)"), FacesNow, MostFaces, FaceRules.Most, FaceRules.Within / 100.f, FacesWoken, 1000.0 * SlowestWake, LidMoved,
+				FacesWoken > 20 && LidMoved < 0.2 ? TEXT(": THE FACES DO NOT ANSWER") : TEXT(""));
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: street things: %s; %d known around the player in %d squares, looking for them takes %.2f ms at most; %d people beside their line for one now, %d without a way past; %d drawn within one now (most at once %d)"),
 				bThings ? TEXT("walked round") : TEXT("walked through (-CrowdThings=0)"), static_cast<int32>(StreetScan.GetStore().Num()), static_cast<int32>(StreetScan.GetStore().NumSquares()),
 				StreetScan.GetSlowest(), GoingRoundThing, NoWayPastThing, DrawnInThing, MostDrawnInThing);
@@ -3662,6 +3673,83 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 	}
 	GroomsShown = ShownGrooms;
 	MostGroomsShown = FMath::Max(MostGroomsShown, ShownGrooms);
+	if (AGTPPedestrian::FacesLive() && AGTPPedestrian::BlendsLoops() && FaceRules.Most > 0)
+	{
+		LiveFaces(DeltaTime);
+	}
+}
+
+void UGTPCrowdSubsystem::LiveFaces(float DeltaTime)
+{
+	const int32 Count = NearActors.Num();
+	FaceAway.SetNum(Count);
+	for (int32 Slot = 0; Slot < Count; ++Slot)
+	{
+		const AGTPPedestrian* Actor = NearActors[Slot];
+		const FGTPCrowdWalkerFragment* W = Actor && NearEntity[Slot] != INDEX_NONE ? WalkerOf(NearEntity[Slot]) : nullptr;
+		// Who lies where a car threw him has his eyes open: his body follows the physics, his face with it.
+		const bool bMay = W && Actor->GetFace() && !Actor->IsRagdoll() && !Actor->IsHidden();
+		const GTPWalk::FPoint At = bMay ? GTPWalk::FPoint{static_cast<float>(Actor->GetActorLocation().X), static_cast<float>(Actor->GetActorLocation().Y)} : GTPWalk::FPoint();
+		const float Away = bMay ? GTPWalk::Distance(At, Sight.Eye) : -1.f;
+		FaceAway[Slot] = bMay && (Away < 200.f || GTPWalk::IsLookedAt(Sight, At)) ? Away : -1.f;
+	}
+	FacesNow = GTPFaceLife::Choose(FaceRules, FaceAway, FaceAlive, Count);
+	MostFaces = FMath::Max(MostFaces, FacesNow);
+	for (int32 Slot = 0; Slot < Count; ++Slot)
+	{
+		AGTPPedestrian* Actor = NearActors[Slot];
+		if (!Actor || (!FaceAlive[Slot] && !Actor->IsFaceAlive()))
+		{
+			continue;
+		}
+		if (FaceAlive[Slot] != Actor->IsFaceAlive())
+		{
+			const double Began = FPlatformTime::Seconds();
+			const bool bLives = Actor->SetFaceAlive(FaceAlive[Slot]);
+			if (bLives)
+			{
+				++FacesWoken;
+				SlowestWake = FMath::Max(SlowestWake, FPlatformTime::Seconds() - Began);
+				if (FacesWoken == 1)
+				{
+					GTP_TRACE(LogGTPCrowd, TEXT("crowd: faces: the first that lives: %s"), *Actor->SayFace());
+				}
+			}
+			if (LidOf == Slot)
+			{
+				LidOf = INDEX_NONE;
+			}
+		}
+		const FGTPCrowdWalkerFragment* W = NearEntity[Slot] != INDEX_NONE ? WalkerOf(NearEntity[Slot]) : nullptr;
+		if (!W || !Actor->IsFaceAlive())
+		{
+			continue;
+		}
+		GTPFaceLife::FAsked Asked;
+		GestureOf(*W, Asked.bSpeaks);
+		const bool bHandsUp = W->Walker.PauseKind == GTPWalk::EPause::HandsUp && W->Walker.Pause > 0.f;
+		const bool bCowers = W->Act.Stands() && (W->Act.Do == GTPNature::EDo::Cower || W->Act.Do == GTPNature::EDo::Easy);
+		const bool bCross = W->Act.Stands() && (W->Act.Do == GTPNature::EDo::Fight || W->Act.Do == GTPNature::EDo::Protest);
+		Asked.Mood = W->Walker.FleeTimeLeft > 0.f || bHandsUp || bCowers ? GTPFaceLife::EMood::Afraid : (bCross ? GTPFaceLife::EMood::Angry : GTPFaceLife::EMood::Calm);
+		Asked.ToTurn = bNotice ? NearLegs[Slot].Gaze.Want - NearLegs[Slot].Gaze.Yaw : 0.f;
+		// What the face showed until now, against where its lid was: the proof in the log that the rig answers.
+		FVector Lid = FVector::ZeroVector;
+		const float Shut = NearFaces[Slot].Get().Blink;
+		if ((LidOf == INDEX_NONE || LidOf == Slot) && Actor->GetLid(Lid))
+		{
+			if (Shut <= 0.f)
+			{
+				LidOpen = Lid;
+				LidOf = Slot;
+			}
+			else if (Shut >= 1.f && LidOf == Slot)
+			{
+				LidMoved = FMath::Max(LidMoved, FVector::Dist(Lid, LidOpen));
+			}
+		}
+		NearFaces[Slot].Advance(DeltaTime, Asked);
+		Actor->SetFace(NearFaces[Slot].Get());
+	}
 }
 
 void UGTPCrowdSubsystem::ReadFeet(FLegs& Legs, GTPGait::FTrim* Trim, const AGTPPedestrian& Actor, GTPGait::FFootSpeed& Feet, const TCHAR* What, float DeltaTime)

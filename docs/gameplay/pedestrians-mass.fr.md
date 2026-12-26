@@ -491,6 +491,16 @@ sorte de corps, et un corps garde celle qu'il a reçue. C'est du contenu d'Epic,
 les pas restent où ils se posent ; sur leur propre corps, un pied glisse de 0,4 à 2,5 cm par pas. Journal :
 `crowd: own walks: ...`. `-CrowdOwnWalks=0` : les deux boucles.
 
+**Des visages qui vivent.** Un visage ne faisait rien : les yeux grands ouverts et fixes, la bouche fermée de quelqu'un qui
+parle. Les six plus proches de la caméra, à moins de 6 m et dans l'image, clignent maintenant des yeux toutes les 2 à 6 s,
+regardent là où la tête va se tourner, ouvrent la bouche par syllabes quand ils parlent, et montrent la peur ou la colère
+(`GTPFaceLife.h`, vérifié par `tools/pedestrians/face_life_test.cpp`). Les visages de City Sample portent un rig
+(`Face_PostProcess_AnimBP`) qui traduit des commandes de 0 à 1 en os des paupières et de la bouche, et ses animations de visage
+ne sont que de telles courbes : `UGTPFaceAnim` les écrit lui-même, avec le cou et la tête pris sur le corps, donc aucune
+animation n'est nécessaire. Les autres visages suivent le corps comme avant et ne coûtent rien. Journal : `crowd: faces: ...`,
+avec ce dont le premier est fait, le temps pour en réveiller un, et de combien une paupière descend quand elle se ferme.
+`-CrowdFacesMost=N` ; `-CrowdFaces=0` : aucun.
+
 **Les trottoirs doivent mener quelque part.** Ils s'arrêtaient à 60 m des maisons générées, au milieu de la plupart des rues de
 côté : au bout de la rue Simon Maupin (la « rue des Archers » des films), personne ne pouvait tourner le coin, et tout ce qui
 restait caché était plus loin que le chemin permis : 0 personne envoyée en 74 s. `pedestrians.py --join 140` suit une telle rue

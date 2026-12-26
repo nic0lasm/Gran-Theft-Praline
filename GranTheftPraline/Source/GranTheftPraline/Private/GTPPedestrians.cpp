@@ -2,6 +2,7 @@
 #include "GTPCityMap.h"
 #include "GTPCombat.h"
 #include "GTPDroppedThing.h"
+#include "GTPFaceAnim.h"
 #include "GTPPersonAnim.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -139,6 +140,7 @@ void AGTPPedestrian::Dress(USkeletalMesh* BodyMesh, const TArray<USkeletalMesh*>
 	}
 	Parts.Reset();
 	FaceComponent = nullptr;
+	bFaceAlive = false;
 	if (HairComponent)
 	{
 		HairComponent->DestroyComponent();
@@ -187,7 +189,8 @@ void AGTPPedestrian::Dress(USkeletalMesh* BodyMesh, const TArray<USkeletalMesh*>
 			Part->bSyncAttachParentLOD = true;
 		}
 	}
-	if (USkeletalMeshComponent* FacePart = AddPart(Face, TEXT("Face"), !FaceAnim))
+	// A face that may live is registered to tick, and stands still until it does.
+	if (USkeletalMeshComponent* FacePart = AddPart(Face, TEXT("Face"), !FaceAnim && !FacesLive()))
 	{
 		// The face has 15 material slots on its finest level: seen from 3 m or more, a coarse level is the same face.
 		FacePart->SetForcedLOD(FaceNearLevel + 1);
@@ -230,6 +233,99 @@ void AGTPPedestrian::Dress(USkeletalMesh* BodyMesh, const TArray<USkeletalMesh*>
 	{
 		FaceTriangles[Level] = Count(Face, static_cast<int32>(Level));
 	}
+}
+
+bool AGTPPedestrian::FacesLive()
+{
+	static const bool bLive = []()
+	{
+		int32 Asked = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("CrowdFaces="), Asked);
+		return Asked != 0;
+	}();
+	return bLive;
+}
+
+bool AGTPPedestrian::SetFaceAlive(bool bAlive)
+{
+	const bool bWanted = bAlive && FacesLive() && FaceComponent && FaceComponent->PrimaryComponentTick.bCanEverTick;
+	if (bWanted == bFaceAlive || !FaceComponent)
+	{
+		return bFaceAlive;
+	}
+	bFaceAlive = bWanted;
+	if (!bWanted)
+	{
+		FaceComponent->SetComponentTickEnabled(false);
+		FaceComponent->SetLeaderPoseComponent(Body, true);
+		return false;
+	}
+	FaceComponent->SetLeaderPoseComponent(nullptr);
+	FaceComponent->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+	// The head is where the body has it in the same frame: the body first.
+	FaceComponent->AddTickPrerequisiteComponent(Body);
+	if (!Cast<UGTPFaceAnim>(FaceComponent->GetAnimInstance()))
+	{
+		FaceComponent->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+		FaceComponent->SetAnimInstanceClass(UGTPFaceAnim::StaticClass());
+	}
+	FaceComponent->SetComponentTickEnabled(true);
+	// A pose at once: the reference pose would be drawn for a frame.
+	FaceComponent->TickPose(0.f, false);
+	FaceComponent->RefreshBoneTransforms(nullptr);
+	return true;
+}
+
+void AGTPPedestrian::SetFace(const GTPFaceLife::FFace& Look)
+{
+	if (UGTPFaceAnim* Living = bFaceAlive && FaceComponent ? Cast<UGTPFaceAnim>(FaceComponent->GetAnimInstance()) : nullptr)
+	{
+		Living->SetFace(Look);
+	}
+}
+
+FString AGTPPedestrian::SayFace() const
+{
+	const USkeletalMesh* Mesh = FaceComponent ? FaceComponent->GetSkeletalMeshAsset() : nullptr;
+	if (!Mesh)
+	{
+		return TEXT("no face");
+	}
+	const FReferenceSkeleton& Skeleton = Mesh->GetRefSkeleton();
+	int32 Lids = 0, Eyes = 0, Jaws = 0;
+	for (const FBoneIndexType Bone : FaceComponent->RequiredBones)
+	{
+		const FString Name = Skeleton.IsValidIndex(Bone) ? Skeleton.GetBoneName(Bone).ToString() : FString();
+		Lids += Name.Contains(TEXT("Eyelid")) ? 1 : 0;
+		Eyes += Name.EndsWith(TEXT("_Eye")) ? 1 : 0;
+		Jaws += Name.Contains(TEXT("Jaw")) ? 1 : 0;
+	}
+	const UAnimInstance* After = FaceComponent->GetPostProcessInstance();
+	return FString::Printf(TEXT("%s at level %d: %d bones posed of %d, lids %d, eyes %d, jaw %d; controls turned into bones by %s"), *Mesh->GetName(), FaceComponent->GetPredictedLODLevel(),
+		FaceComponent->RequiredBones.Num(), Skeleton.GetNum(), Lids, Eyes, Jaws, After ? *After->GetClass()->GetName() : TEXT("NOTHING: the face will not move"));
+}
+
+bool AGTPPedestrian::GetLid(FVector& OutPlace) const
+{
+	const USkeletalMesh* Mesh = bFaceAlive && FaceComponent ? FaceComponent->GetSkeletalMeshAsset() : nullptr;
+	if (!Mesh)
+	{
+		return false;
+	}
+	// The one in the middle of the left upper lid of the pack's faces.
+	static const FName Lid(TEXT("FACIAL_L_EyelidUpperA2"));
+	static const FName Other(TEXT("FACIAL_L_EyelidUpperA"));
+	static const FName HeadBone(TEXT("head"));
+	const TArray<FTransform>& At = FaceComponent->GetComponentSpaceTransforms();
+	int32 Bone = FaceComponent->GetBoneIndex(Lid);
+	Bone = Bone != INDEX_NONE && FaceComponent->RequiredBones.Contains(static_cast<FBoneIndexType>(Bone)) ? Bone : FaceComponent->GetBoneIndex(Other);
+	const int32 Head = FaceComponent->GetBoneIndex(HeadBone);
+	if (!At.IsValidIndex(Bone) || !At.IsValidIndex(Head))
+	{
+		return false;
+	}
+	OutPlace = At[Head].InverseTransformPosition(At[Bone].GetLocation());
+	return true;
 }
 
 void AGTPPedestrian::SetLevels(int32 Least, int32 Face)

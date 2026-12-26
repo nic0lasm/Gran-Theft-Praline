@@ -233,6 +233,12 @@ jobs:
           python3 tools/pedestrians/make_far_clothes.py
           printf '#include "GTPWinterClothes.h"\nint main() { return 0; }\n' > /tmp/hdr_winter_clothes.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_winter_clothes.cpp
+      - name: Faces blink, look and speak, each at his own time
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/face_life_test.cpp -o /tmp/face_life_test
+          /tmp/face_life_test
+          printf '#include "GTPFaceLife.h"\nint main() { return 0; }\n' > /tmp/hdr_face_life.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_face_life.cpp
       - name: The heads go round and one in four is strong, one in five thin
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/body_kinds_test.cpp -o /tmp/body_kinds_test

@@ -453,6 +453,14 @@ before. `probe_bodies.py` read how fast each goes (137 to 147 cm/s, where the tw
 where they land; read on their own bodies, a foot slips 0.4 to 2.5 cm a step. Log: `crowd: own walks: ...`.
 `-CrowdOwnWalks=0`: the two loops.
 
+**Faces that live.** A face did nothing: eyes wide open and fixed, the mouth shut on somebody who talks. The six nearest to the
+camera, within 6 m and in the picture, now blink every 2 to 6 s, look where the head is about to turn, open their mouth on
+syllables when they speak, and show fear or anger (`GTPFaceLife.h`, tested by `tools/pedestrians/face_life_test.cpp`). City
+Sample's faces carry a rig (`Face_PostProcess_AnimBP`) that turns 0 to 1 controls into the bones of the lids and the mouth, and
+its facial clips are only such curves: `UGTPFaceAnim` writes them itself, with the neck and the head taken from the body, so no
+clip is needed. The other faces follow the body as before and cost nothing. Log: `crowd: faces: ...`, with what the first one is
+made of, how long it takes to wake one, and how far an upper lid goes when it shuts. `-CrowdFacesMost=N`; `-CrowdFaces=0`: none.
+
 **The walkways must lead somewhere.** They stopped 60 m from the generated houses, in the middle of most side streets: at the end
 of rue Simon Maupin (the "rue des Archers" of the films) nobody could come round the corner, and all that was left hidden was
 further than the way allowed: 0 people sent in 74 s. `pedestrians.py --join 140` follows such a street to the next one (rue

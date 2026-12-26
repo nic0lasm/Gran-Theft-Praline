@@ -8,6 +8,7 @@
 #include "GTPFarPeople.h"
 #include "GTPBodySpace.h"
 #include "GTPErrand.h"
+#include "GTPFaceLife.h"
 #include "GTPGaze.h"
 #include "GTPNature.h"
 #include "GTPPassBy.h"
@@ -734,6 +735,23 @@ private:
 	/** The player who runs is looked at and let through, and people look round them (-CrowdNotice=0: straight ahead). */
 	bool bNotice = true;
 	int32 LookedAtPlayer = 0;
+	/**
+	 * The faces of the few people nearest to the camera blink, look and speak (GTPFaceLife.h; -CrowdFaces=0: none,
+	 * -CrowdFacesMost=N: how many at once). Each costs a pose of its own and what City Sample's face rig makes of it.
+	 */
+	void LiveFaces(float DeltaTime);
+	GTPFaceLife::FRules FaceRules;
+	TArray<GTPFaceLife::FLife> NearFaces;
+	TArray<float> FaceAway;
+	TArray<bool> FaceAlive;
+	int32 FacesNow = 0;
+	int32 MostFaces = 0;
+	int32 FacesWoken = 0;
+	double SlowestWake = 0.0;
+	/** Where the lid of the last living face was while open, and how far from there it was seen shut (cm). */
+	FVector LidOpen = FVector::ZeroVector;
+	int32 LidOf = INDEX_NONE;
+	double LidMoved = 0.0;
 	void MoveHead(FLegs& Legs, AGTPPedestrian* Actor, const FGTPCrowdWalkerFragment& W, const FVector& Drawn, bool bReads, float DeltaTime);
 	TArray<FLegs> NearLegs;
 	/** Of each slot, a woman's body. */

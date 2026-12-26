@@ -44,6 +44,7 @@ struct FGaze
 {
 	/** Where the head is turned (degrees, + = to his right) and where it goes. */
 	float Yaw = 0.f;
+	float Want = 0.f;
 	float Aside = 0.f;
 	float NextAside = 0.f;
 	float Looked = 0.f;
@@ -86,6 +87,7 @@ inline bool Step(FGaze& G, const FSeen& Seen, bool bWalks, bool bBusy, float Dra
 	{
 		Want = std::max(-S.Most, std::min(Seen.Side, S.Most));
 	}
+	G.Want = Want;
 	const float Most = S.Fastest * Dt;
 	const float Turn = (Want - G.Yaw) * (1.f - std::exp(-S.Follow * Dt));
 	G.Yaw += std::max(-Most, std::min(Turn, Most));
