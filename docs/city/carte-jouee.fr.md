@@ -35,10 +35,12 @@ n'ont donc pas d'entrée. `-NoInteriors` évite de les reconstruire pour rien.
 Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque script refuse l'originale.
 
 1. `place_photo_fronts.py`, avec `GTP_PHOTO_FRONTS_MAP` : les façades en relief, dont les six de l'ouest de la place
-   (`bellecour-ouest`), les deux côtés de la rue Gasparin (`rue-gasparin`), ceux de la rue
+   (`bellecour-ouest`), les deux côtés de la rue Gasparin (`rue-gasparin`) et leur
+   suite au nord de la rue des Archers, 74 m à l'ouest et 60 m à l'est (`rue-gasparin-nord`), ceux de la rue
    Émile-Zola au départ de la place, 79 m à l'ouest et 51 m à l'est (`rue-emile-zola`), et le nord de la place, sur 200 m à
-   l'ouest de Pizza Pino (`bellecour-nord`, `bellecour-nord-ouest`). Ces quatre derniers se posent avec les immeubles réels du même lot
-   (étape 6) : les façades relevées d'avion y sont retirées. Attendu au rapport : 12 entrées dans `blocks` avec les
+   l'ouest de Pizza Pino (`bellecour-nord`, `bellecour-nord-ouest`). Sauf `rue-gasparin-nord`, posé devant
+   les murs de la carte, ceux de ces rues et du nord de la place vont avec les immeubles réels du même lot
+   (étape 6) : les façades relevées d'avion y sont retirées. Attendu au rapport : 13 entrées dans `blocks` avec les
    enseignes, `errors` vide ;
 2. `fix_blade_signs.py`, avec `GTP_BLADE_MAP` et `GTP_BLADE_FIX=1` ;
 3. `fix_perched_props.py`, avec `GTP_PERCHED_MAP` et `GTP_PERCHED_FIX=1` : redescend ce qui était posé sur un parasol, et
@@ -115,10 +117,10 @@ Hors de l'éditeur aussi, après l'étape 5 : `python tools/city/square_night.py
 le milieu des rues de la République et Édouard-Herriot, jusque-là noir entre deux rangées de vitrines : 25 lueurs sans mât, à
 9 m, tous les 20 m, là où pendent les vraies lanternes. Les projecteurs sont 1,5 m au-dessus du haut du socle (6,95 m) et tournés
 vers le cavalier : il garde sa lumière, la pierre blanche en reçoit douze fois moins (1,6 lux en moyenne au lieu de 20).
-Rue Gasparin et rue Émile-Zola, elles aussi noires, il ajoute les 9 lanternes accrochées aux façades, chacune à la place et à
-la hauteur relevées sur les photos de rue (OpenStreetMap n'en a aucune), et 25 vitrines allumées devant les façades
+Rue Gasparin et rue Émile-Zola, elles aussi noires, il ajoute les 12 lanternes accrochées aux façades, chacune à la place et à
+la hauteur relevées sur les photos de rue (OpenStreetMap n'en a aucune), les 5 petites de l'hôtel Globe et Cecil, et 39 vitrines allumées devant les façades
 photographiées : 0,3 lumière par mètre de rue, contre 0,35 rue des Archers. Le jeu n'allume toujours que les plus proches.
-Attendu : 103 lampes, 49 lueurs, 4 projecteurs, 25 vitrines, environ 3,5 lux au milieu de la place, 5 au milieu de la rue de la
+Attendu : 103 lampes, 57 lueurs, 4 projecteurs, 39 vitrines, environ 3,5 lux au milieu de la place, 5 au milieu de la rue de la
 République, 4 rue Gasparin et 3 rue Émile-Zola. Aucune ombre portée de plus. À relancer si l'étape 5 est refaite ; `--undo` rend le fichier.
 
 ## Le contrôle des murs

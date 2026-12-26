@@ -39,7 +39,8 @@ openings, string courses and cornices in relief. Nothing is removed from the map
      both sides of the street at once, or the front comes out too long wherever a scaffolding or a row of like windows
      deceived the matching: compare the houses with the plots of the map. A third value is the light of the strip.
      There, the sixth value of `patches` is how far out of the wall the thing hangs, in metres (the valance of an
-     awning, cut by a post): the pictures only agree on its own plane. `feet`, `[[u, seen, wanted], ...]`, is for a
+     awning, cut by a post): the pictures only agree on its own plane. `out`, `[metres, height]`, is the same for a whole ground
+     floor of wooden shopfronts that stand that far before the wall, up to that height. `feet`, `[[u, seen, wanted], ...]`, is for a
      street that climbs more on the pictures than on the map: the pavement seen at `u` goes to the height `wanted`,
      and the ground floor is stretched between it and the storeys, column by column;
    - `awnings`: `[[u0, u1, y] top edge, [u0, u1, y] bottom edge, valance height, reach]`, as the

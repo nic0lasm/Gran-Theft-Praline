@@ -71,14 +71,15 @@ class Night(unittest.TestCase):
 
     def test_the_two_streets_of_the_photographed_fronts_can_be_seen(self):
         rows = n.lit([], n.ring())
-        for (x0, y0), (x1, y1) in (((-790, 47000), (-1250, 52500)), ((-5160, 43000), (-6500, 50700))):
+        for (x0, y0), (x1, y1) in (((-790, 47000), (-1250, 52500)), ((-5160, 43000), (-6500, 50700)),
+                                     ((-730, 45900), (-220, 39900))):
             seen = [n.lux(rows, x0 + (x1 - x0) * k / 20, y0 + (y1 - y0) * k / 20, -70.0) for k in range(21)]
             self.assertGreater(min(seen), 1.0)
             self.assertTrue(2.5 < sum(seen) / len(seen) < 6.0, sum(seen) / len(seen))
 
     def test_no_more_lights_there_than_in_rue_des_archers(self):
         """15 rows on 43 m of rue des Archers: 0.35 a metre."""
-        for name, count, metres in (("rue-gasparin", 5, 60), ("rue-emile-zola", 4, 80)):
+        for name, count, metres in (("rue-gasparin", 5, 60), ("rue-gasparin-nord", 3 + len(n.HOTEL), 67), ("rue-emile-zola", 4, 80)):
             self.assertLessEqual((len(n.WINDOWS[name]) + count) / metres, 0.35)
         self.assertEqual(len(n.windows()), sum(len(w) for w in n.WINDOWS.values()))
 
@@ -104,6 +105,8 @@ class Night(unittest.TestCase):
 
         for x, y, _ in n.LANTERNS:
             self.assertGreater(out(x, y), 80, (x, y))
+        for x, y, _ in n.HOTEL:
+            self.assertAlmostEqual(out(x, y), 60, delta=3)
         for r in n.windows():
             yaw = math.radians(r["yaw"])
             self.assertAlmostEqual(out(r["x"], r["y"]), 60, delta=2)
