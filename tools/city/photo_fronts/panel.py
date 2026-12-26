@@ -34,7 +34,7 @@ def join_of(spec, block):
 def relief(spec, block, y_cut, seed):
     """Height field of a front: cuts along u and y, depth, slot and random number of every cell."""
     fix = lambda y: to_world(y, spec, block, y_cut)
-    length, y0, y1 = spec["L"], block["ground"] - SKIRT, block["attic"]["top"]
+    length, y0, y1 = spec["L"], block["ground"] - SKIRT, block["attic"].get("wall", block["attic"]["top"])
     holes = [(b, "Window") for b in spec["windows"]] + [(b, "Shop") for b in spec["shop"]] + \
         [(b, "Wall") for b in spec.get("blind", [])]
     holes = [((max(0, b[0]), fix(b[1]), min(length, b[2]), fix(b[3])), s) for b, s in holes if b[0] < length - 0.1]
@@ -68,11 +68,12 @@ class Mesh:
         s = self.slots[slot]
         k = len(s["P"])
         s["P"] += p
-        s["N"] += [n] * 4
+        s["N"] += [n] * len(p)
         s["T"] += uv
-        s["C"] += [[r, 0.0, 0.0, 1.0]] * 4
+        s["C"] += [[r, 0.0, 0.0, 1.0]] * len(p)
         g = np.cross(np.subtract(p[1], p[0]), np.subtract(p[2], p[0]))
-        s["I"] += [k, k + 1, k + 2, k, k + 2, k + 3] if g @ np.array(n) > 0 else [k, k + 2, k + 1, k, k + 3, k + 2]
+        faces = [k, k + 1, k + 2, k, k + 2, k + 3] if g @ np.array(n) > 0 else [k, k + 2, k + 1, k, k + 3, k + 2]
+        s["I"] += faces[:3 * (len(p) - 2)]          # three corners make a single triangle
 
 
 def corners(specs, walls):
@@ -220,6 +221,34 @@ def add_awnings(mesh, spec, at, uv_of, fix):
                   paint(a - reach, a, (u0, a - reach), (u1, a - reach), (u1, a), (u0, a)))
         mesh.quad("Awning", [at(u0, b, 0), at(u1, b, 0), at(u1, b, reach), at(u0, b, reach)], [0.0, 1.0, 0.0],
                   paint(b - 0.05, b, (u0, b), (u1, b), (u1, b - 0.05), (u0, b - 0.05)))
+
+
+def add_dormers(mesh, wall, spec, attic, uv_of, deep=2.2, reach=0.05):
+    """Dormers that rise above the wall of the map ("wall" of the attic): the outline of each one, cut in
+    the picture, stands on the eaves and goes back over the roof. The lower ones are only painted."""
+    t = wall["t"]
+    n = np.array([-t[1], t[0]])
+    (g0, g1), (s0, s1) = spec.get("gap", [0, 0]), spec.get("shift", [0, 0])
+
+    def at(u, y, d):
+        f = u / spec["L"]
+        q = wall["org"] + t * (u + s0 + (s1 - s0) * f) + n * (OUT + d + g0 + (g1 - g0) * f)
+        return [float(q[0]), float(y), float(q[1])]
+
+    slate = attic["top"] - 0.05         # the picture has nothing but roof up there
+    for d in attic.get("dormers", []):
+        line = d["line"]
+        if max(y for _, y in line) <= attic.get("wall", attic["top"]):
+            continue
+        u, y = (line[0][0] + line[-1][0]) / 2, line[0][1]
+        for a, b in zip(line, line[1:]):
+            mesh.quad("Wall", [at(u, y, reach), at(*a, reach), at(*b, reach)], [float(n[0]), 0.0, float(n[1])],
+                      [uv_of(u, y, False), uv_of(*a, False), uv_of(*b, False)])
+            along, up = b[0] - a[0], b[1] - a[1]
+            size = float(np.hypot(along, up))
+            out = [float(-t[0] * up / size), along / size, float(-t[1] * up / size)]
+            mesh.quad("Wall", [at(*a, reach), at(*b, reach), at(*b, -deep), at(*a, -deep)], out,
+                      [uv_of(v, slate, False) for v in (a[0], b[0], b[0], a[0])])
 
 
 def write_glb(path, name, mesh):

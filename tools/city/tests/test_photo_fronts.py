@@ -106,6 +106,35 @@ class PhotoFronts(unittest.TestCase):
         self.assertEqual((here["ground"], here["attic"]["top"]), (0.1, SPEC["top"]))
         self.assertEqual(BLOCK["ground"], -0.6)
 
+    def test_only_the_dormers_rise_above_the_wall_of_the_map(self):
+        top = SPEC["top"]
+        low, high = ([[u, top], [u, top + h], [u + 1, top + h], [u + 1, top]] for u, h in ((1, 0.5), (3, 2.0)))
+        attic = dict(top=top + 2.2, wall=top + 1, roof=[0, 0, 0], dormers=[dict(line=low), dict(line=high)])
+        us, ys, _ = relief_panel.relief(SPEC, dict(BLOCK, attic=attic), 0.0, 1)
+        self.assertEqual(max(ys), top + 1)
+        mesh = relief_panel.Mesh()
+        wall = dict(org=np.zeros(2), t=np.array([1.0, 0.0]))
+        relief_panel.add_dormers(mesh, wall, SPEC, attic, lambda u, y, low: [u, y])
+        s = mesh.slots["Wall"]
+        P, N = np.array(s["P"]), np.array(s["N"])
+        self.assertEqual((P[:, 0].min(), P[:, 0].max(), P[:, 1].max()), (3, 4, top + 2))
+        face = P[N[:, 2] > 0.9]
+        self.assertEqual(len(face), 9)                      # three triangles, turned to the street
+        self.assertTrue((face[:, 2] > P[:, 2].min() + 2).all())
+        tri = P[np.array(s["I"]).reshape(-1, 3)]
+        g = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+        self.assertTrue(((g * N[np.array(s["I"])[::3]]).sum(1) > 0).all())      # none is flat or turned inside out
+
+    @unittest.skipIf(build is None, "needs opencv")
+    def test_the_sky_between_the_dormers_becomes_a_roof(self):
+        sky = np.full((400, 400, 3), 255, np.uint8)
+        attic = dict(top=12.0, wall=11.0, roof=[90, 90, 90], dormers=[dict(line=[[1, 10], [1, 11.5], [2, 11.5], [2, 10]])])
+        out = build.roof_strip(sky, 12.0, 10.0, attic, 300)
+        px = build.PX
+        self.assertEqual(out.shape, (int(2 * px), 300, 3))
+        self.assertGreater(out[int(1.5 * px), int(1.5 * px)].min(), 250)
+        self.assertLess(np.delete(out, np.s_[int(px) - 3:int(2 * px) + 4], 1).max(), 100)
+
     def test_the_ground_floor_reaches_the_pavement(self):
         self.assertAlmostEqual(relief_panel.to_world(-0.5, SPEC, BLOCK, 3.5), -0.6)
         self.assertAlmostEqual(relief_panel.to_world(5.0, SPEC, BLOCK, 3.5), 5.0)

@@ -68,7 +68,11 @@ openings, string courses and cornices in relief. Nothing is removed from the map
      how much further behind the wall the sides and the top go, where the storeys of the map stand back
      from its ground floor (1.3 m west of place Bellecour);
    - `ground`: pavement of this front, where the street slopes; `attic`: `false` when the front is shown up
-     to its eaves.
+     to its eaves. Where the wall of the map is higher than the real eaves, its drawn windows show above the cornice
+     from afar: `{"top", "wall", "roof", "dormers"}` covers it with the foot of the roof up to `wall`, in slate of the
+     colour `roof` (blue, green, red). Each dormer is its outline on the picture, `line`, from one foot to the other
+     (`from`: metres to the place where the picture shows it straight); one that rises above `wall` is built and goes
+     back over the roof, the others are painted. `top` is the head of that picture, just above the highest dormer.
 4. `gap.py <block> --src <pictures> --city <gen folder>` prints those gaps.
 5. `build.py <block> --src <pictures> --out <folder>` writes `<block>.glb`,
    `T_PhotoFronts_<block>.png` and `<block>.manifest.json`; the ground floors get the sharpest scale
