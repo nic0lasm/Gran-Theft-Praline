@@ -14,6 +14,7 @@ Without the editor (python3 make_far_clothes.py) the search in the graph is chec
 """
 import os
 import re
+import struct
 
 try:
     import unreal
@@ -42,11 +43,25 @@ def lost(before, after, swapped):
     return sorted(set(before) - set(after) - set(swapped))
 
 
+def names(data, package):
+    """
+    Is this package among the names written in the file of an asset? Each is written after its length, with a zero at
+    its end; the engine writes the number at the end of a name (_2) apart. Capitals do not count, as for the engine.
+    """
+    for said in {package, re.sub(r"_(0|[1-9][0-9]*)$", "", package)}:
+        if (struct.pack("<i", len(said) + 1) + said.encode("ascii", "replace") + b"\0").lower() in data.lower():
+            return True
+    return False
+
+
 def selftest():
     described = {5: "B - ShoesColor", 11: "B - BottomsColor", 15: "B - TopsColor", 20: "A-HairColor", 21: None}
     assert (mix_of(described, "TopsColor"), mix_of(described, "BottomsColor")) == (15, 11)
     assert mix_of(described, "HatsColor") is None and mix_of({1: "TopsColor", 2: "B - TopsColor"}, "TopsColor") is None
     assert lost(["/a", "/b", "/m"], ["/a", "/copy"], ["/m"]) == ["/b"]
+    written = b"".join(struct.pack("<i", len(one) + 1) + one + b"\0" + b"hash" for one in (b"/Game/A/TX_Bone", b"/Game/B/Far"))
+    assert names(written, "/Game/A/TX_Bone") and names(written, "/game/b/far") and names(written, "/Game/A/TX_Bone_2")
+    assert not names(written, "/Game/A/TX") and not names(written, "/Game/A/TX_Bone_02") and not names(b"", "/Game/B/Far")
     header = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "GranTheftPraline", "Source", "GranTheftPraline",
                           "Public", "GTPWinterClothes.h")
     with open(header, encoding="utf-8") as text:
@@ -125,8 +140,18 @@ def leans_on(path):
     return [str(name) for name in registry.get_dependencies(path, unreal.AssetRegistryDependencyOptions()) or []]
 
 
+def written_in(path):
+    """The file of an asset of the project, as it was just saved."""
+    file = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir() + path[len("/Game/"):] + ".uasset")
+    if not os.path.isfile(file):
+        raise Bad("no file %s" % file)
+    with open(file, "rb") as content:
+        return content.read()
+
+
 def make():
     assets, lib = unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary
+    unreal.AssetRegistryHelpers.get_asset_registry().wait_for_completion()
     surfaces = []
     for mesh_path, target in PEOPLE:
         mesh = unreal.load_asset(mesh_path)
@@ -166,13 +191,16 @@ def make():
                 raise Bad("%s: %s is %s instead of %s" % (target, name, now, was))
         if not assets.save_loaded_asset(made, False):
             raise Bad("cannot save %s" % target)
-        # The layer that moves the body, and its textures: without them he would stand with his arms out.
-        unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous([FOLDER], True)
-        before, after = leans_on(source), leans_on(target)
+        # The layer that moves the body, and its textures: without them he would stand with his arms out. What the copy
+        # leans on is read in its file: asked in the same run, the editor's registry may not know the new file yet.
+        before, content = leans_on(source), written_in(target)
+        if not before:
+            raise Bad("the registry says nothing of %s" % source)
+        after = [one for one in before + [MATERIAL] if names(content, one)]
         log("%s leans on %s" % (made.get_name(), ", ".join(after)))
-        gone = lost(before, after, [base_path])
-        if gone or not after:
-            raise Bad("%s lost %s" % (target, ", ".join(gone) or "everything"))
+        gone = lost(before + [MATERIAL], after, [base_path])
+        if gone:
+            raise Bad("%s lost %s" % (target, ", ".join(gone)))
 
 
 def main():
