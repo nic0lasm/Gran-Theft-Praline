@@ -175,12 +175,13 @@ int main()
 			{
 				const int Is = WalkOfBody(Nth, Kind % 2 == 1, static_cast<EBuild>(Kind / 2), There);
 				bRight &= Is >= 0 && Walks[Is].bWoman == (Kind % 2 == 1) && Walks[Is].Build == static_cast<EBuild>(Kind / 2);
+				bRight &= Is >= 0 && Walks[Is].Speed > 130.f && Walks[Is].Speed < 150.f;
 				Seen.insert(Is);
 			}
 			bThree &= Seen.size() >= 3u;
 			All.insert(Seen.begin(), Seen.end());
 		}
-		Check(bRight, "a walk recorded for his sex and his build");
+		Check(bRight, "a walk for his sex and his build, whose speed was read");
 		Check(bThree && All.size() == static_cast<std::size_t>(NumWalks), "three walks at least for each, and all of them are seen");
 		std::fill(std::begin(There), std::end(There), false);
 		Check(WalkOfBody(0, true, EBuild::Thin, There) == -1, "none in the project: he walks as before");

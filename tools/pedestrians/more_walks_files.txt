@@ -5,7 +5,6 @@ Crowd/Character/Anims/Loco/MTN_Set/MTN_N_Walk_F_VarB.uasset
 Crowd/Character/Anims/Loco/MTN_Set/MTN_N_Walk_F_VarE.uasset
 Crowd/Character/Anims/Loco/MTN_Set/MTN_N_Walk_F_VarF.uasset
 Crowd/Character/Anims/Loco/MTO_Set/MTO_N_Walk_F_VarB.uasset
-Crowd/Character/Anims/Loco/MTO_Set/MTO_N_Walk_F_VarE.uasset
 Crowd/Character/Anims/Loco/MTO_Set/MTO_N_Walk_F_VarF.uasset
 Crowd/Character/Anims/Loco/MTU_Set/MTU_N_Walk_F_VarB.uasset
 Crowd/Character/Anims/Loco/MTU_Set/MTU_N_Walk_F_VarE.uasset

@@ -449,7 +449,8 @@ them (about 320 MB). A build the project lacks is not used. Log: `crowd: builds:
 **Each his own walk.** Two loops, recorded on a man, walked everybody, women included. City Sample recorded walks for each sex and
 each build: `GTPBodyKinds::Walks` lists 19 of them, three at least for each kind of body, and a body keeps the one it was given.
 They are Epic content, out of Git (`tools/pedestrians/more_walks_files.txt`, 18 MB); a kind with none in the project walks as
-before. `probe_bodies.py` reads how fast each goes, which the steps need to stay where they land. Log: `crowd: own walks: ...`.
+before. `probe_bodies.py` read how fast each goes (137 to 147 cm/s, where the two loops go 206 and 170), which the steps need to stay
+where they land; read on their own bodies, a foot slips 0.4 to 2.5 cm a step. Log: `crowd: own walks: ...`.
 `-CrowdOwnWalks=0`: the two loops.
 
 **The walkways must lead somewhere.** They stopped 60 m from the generated houses, in the middle of most side streets: at the end

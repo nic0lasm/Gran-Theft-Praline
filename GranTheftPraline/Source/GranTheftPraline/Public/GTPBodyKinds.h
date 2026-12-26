@@ -142,30 +142,35 @@ struct FWalk
 	EBuild Build = EBuild::Normal;
 	/** Under the pack's Anims/Loco. */
 	const char* Clip = "";
-	/** What it goes when it is played as it is (cm/s), as probe_bodies.py reads it; 0: not read yet. */
+	/** What it goes when it is played as it is (cm/s), as probe_bodies.py read it. */
 	float Speed = 0.f;
 };
+/**
+ * Two are not what their name says. The strong men's own VarE slips 5 cm a step, the normal men's 1.7 on the same body: they
+ * borrow it. The strong women's VarA stays on the spot, the same steps as the two others otherwise: the crowd moves the
+ * bodies itself, so it is given the speed of those.
+ */
 constexpr int NumWalks = 19;
 constexpr FWalk Walks[NumWalks] = {
-	{false, EBuild::Normal, "MTN_N_Walk_F", 0.f},
-	{false, EBuild::Normal, "MTN_Set/MTN_N_Walk_F_VarB", 0.f},
-	{false, EBuild::Normal, "MTN_Set/MTN_N_Walk_F_VarE", 0.f},
-	{false, EBuild::Normal, "MTN_Set/MTN_N_Walk_F_VarF", 0.f},
-	{false, EBuild::Strong, "MTO_Set/MTO_N_Walk_F_VarB", 0.f},
-	{false, EBuild::Strong, "MTO_Set/MTO_N_Walk_F_VarE", 0.f},
-	{false, EBuild::Strong, "MTO_Set/MTO_N_Walk_F_VarF", 0.f},
-	{false, EBuild::Thin, "MTU_Set/MTU_N_Walk_F_VarB", 0.f},
-	{false, EBuild::Thin, "MTU_Set/MTU_N_Walk_F_VarE", 0.f},
-	{false, EBuild::Thin, "MTU_Set/MTU_N_Walk_F_VarF", 0.f},
-	{true, EBuild::Normal, "FTN_Set/FTN_N_Walk_F", 0.f},
-	{true, EBuild::Normal, "FTN_Set/FTN_N_Walk_F_VarA", 0.f},
-	{true, EBuild::Normal, "FTN_Set/FTN_N_Walk_F_VarB", 0.f},
-	{true, EBuild::Strong, "FTO_Set/FTO_N_Walk_F", 0.f},
-	{true, EBuild::Strong, "FTO_Set/FTO_N_Walk_F_VarA", 0.f},
-	{true, EBuild::Strong, "FTO_Set/FTO_N_Walk_F_VarB", 0.f},
-	{true, EBuild::Thin, "FTU_Set/FTU_N_Walk_F", 0.f},
-	{true, EBuild::Thin, "FTU_Set/FTU_N_Walk_F_VarA", 0.f},
-	{true, EBuild::Thin, "FTU_Set/FTU_N_Walk_F_VarB", 0.f},
+	{false, EBuild::Normal, "MTN_N_Walk_F", 140.f},
+	{false, EBuild::Normal, "MTN_Set/MTN_N_Walk_F_VarB", 137.f},
+	{false, EBuild::Normal, "MTN_Set/MTN_N_Walk_F_VarE", 147.f},
+	{false, EBuild::Normal, "MTN_Set/MTN_N_Walk_F_VarF", 140.f},
+	{false, EBuild::Strong, "MTO_Set/MTO_N_Walk_F_VarB", 137.f},
+	{false, EBuild::Strong, "MTN_Set/MTN_N_Walk_F_VarE", 147.f},
+	{false, EBuild::Strong, "MTO_Set/MTO_N_Walk_F_VarF", 140.f},
+	{false, EBuild::Thin, "MTU_Set/MTU_N_Walk_F_VarB", 137.f},
+	{false, EBuild::Thin, "MTU_Set/MTU_N_Walk_F_VarE", 147.f},
+	{false, EBuild::Thin, "MTU_Set/MTU_N_Walk_F_VarF", 140.f},
+	{true, EBuild::Normal, "FTN_Set/FTN_N_Walk_F", 140.f},
+	{true, EBuild::Normal, "FTN_Set/FTN_N_Walk_F_VarA", 140.f},
+	{true, EBuild::Normal, "FTN_Set/FTN_N_Walk_F_VarB", 141.f},
+	{true, EBuild::Strong, "FTO_Set/FTO_N_Walk_F", 140.f},
+	{true, EBuild::Strong, "FTO_Set/FTO_N_Walk_F_VarA", 140.f},
+	{true, EBuild::Strong, "FTO_Set/FTO_N_Walk_F_VarB", 141.f},
+	{true, EBuild::Thin, "FTU_Set/FTU_N_Walk_F", 140.f},
+	{true, EBuild::Thin, "FTU_Set/FTU_N_Walk_F_VarA", 140.f},
+	{true, EBuild::Thin, "FTU_Set/FTU_N_Walk_F_VarB", 141.f},
 };
 
 /**

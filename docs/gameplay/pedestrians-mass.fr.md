@@ -487,7 +487,8 @@ utilisée. Journal : `crowd: builds: ...`. `-CrowdBuilds=0` : un seul corps pour
 Sample a enregistré des marches pour chaque sexe et chaque corpulence : `GTPBodyKinds::Walks` en liste 19, au moins trois par
 sorte de corps, et un corps garde celle qu'il a reçue. C'est du contenu d'Epic, hors Git
 (`tools/pedestrians/more_walks_files.txt`, 18 Mo) ; une sorte de corps qui n'en a aucune dans le projet marche comme avant.
-`probe_bodies.py` lit la vitesse de chacune, nécessaire pour que les pas restent où ils se posent. Journal :
+`probe_bodies.py` a lu la vitesse de chacune (137 à 147 cm/s, contre 206 et 170 pour les deux boucles), nécessaire pour que
+les pas restent où ils se posent ; sur leur propre corps, un pied glisse de 0,4 à 2,5 cm par pas. Journal :
 `crowd: own walks: ...`. `-CrowdOwnWalks=0` : les deux boucles.
 
 **Les trottoirs doivent mener quelque part.** Ils s'arrêtaient à 60 m des maisons générées, au milieu de la plupart des rues de
