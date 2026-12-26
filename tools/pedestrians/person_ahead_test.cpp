@@ -78,7 +78,7 @@ int main()
 	const std::pair<float, float> Through = Stream(FWaitRules(), true);
 	Check(Through.first < 20.f, "they let him through (s)", Through.first);
 	Check(Through.second > 1.f, "and he keeps a metre to them until then (m)", Through.second);
-	Check(Stream(FWaitRules(), false).first < 45.f, "nobody lets him: he goes on in the end (s)", Stream(FWaitRules(), false).first);
+	Check(Stream(FWaitRules(), false).first < 35.f, "nobody lets him: he goes on in the end (s)", Stream(FWaitRules(), false).first);
 	FWait Short;
 	for (int Tick = 0; Tick < 60; ++Tick)
 	{
@@ -89,6 +89,28 @@ int main()
 	{
 		(void)Wait(AtLight, 1.f / 30.f, 0.f, 2.f, nullptr, FWaitRules(), 1.f);
 	}
+	// A junction taken by turns: another car has it 6 s out of 9, and somebody is before the car all along (quai Jean Moulin, 26/12).
+	FWait InTurn;
+	float Longest = 0.f, Stands = 0.f;
+	bool bPushed = false;
+	for (int Tick = 0; Tick < 30 * 60; ++Tick)
+	{
+		const float Time = static_cast<float>(Tick) / 30.f;
+		const bool bTaken = std::fmod(Time, 9.f) < 6.f;
+		(void)Wait(InTurn, 1.f / 30.f, 0.f, 2.f, nullptr, FWaitRules(), bTaken ? 1.f : -1.f);
+		bPushed = bPushed || (bTaken && InTurn.Comes(FWaitRules()));
+		Stands = InTurn.Comes(FWaitRules()) ? 0.f : Stands + 1.f / 30.f;
+		Longest = std::max(Longest, Stands);
+	}
+	Check(Longest < 20.f, "a junction taken by turns: his patience does not start again each time (s)", Longest);
+	Check(!bPushed, "and he comes on only when the junction is his", 0.0);
+	const std::vector<FPerson> Beside{{5.f, 1.4f, 0.f, 0.f, 1, "stands aside for a car", true}};
+	Check(Find(0.f, 0.f, 0.f, 0.f, Beside) < 0.f, "who stands aside just beside its way is passed", 0.0);
+	Check(Find(0.f, 0.f, 0.f, 0.f, {{5.f, 0.9f, 0.f, 0.f, 1, "stands aside for a car", true}}) >= 0.f, "but not where the car would touch him", 0.0);
+	FWait Coming;
+	Coming.Waited = 6.f;
+	const std::vector<FPerson> Arrives{{8.f, 3.5f, 0.f, -1.4f}};
+	Check(Find(0.f, 0.f, 0.f, 0.f, Arrives) >= 0.f && Find(0.f, 0.f, 0.f, 0.f, Arrives, LooksAt(Coming)) < 0.f, "as he comes on, who arrives and will stop short of his way does not hold him", 0.0);
 	Check(!AtLight.Comes(FWaitRules()), "a minute at a red light with people before him: he does not come on", AtLight.Waited);
 	Check(std::fabs(Wait(Short, 1.f / 30.f, 0.f, 2.f, nullptr) - 2.f) < 0.01f, "in the first seconds he waits as he always did", Short.Waited);
 	std::printf(Failures ? "%d FAILED\n" : "all good\n", Failures);

@@ -1703,17 +1703,24 @@ void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	// He waits for them, but not for ever: then he comes on at a walk and they let him through.
 	const std::vector<GTPPersonAhead::FPerson>& OnRoad = GTPStreetPeople::OnRoad(GetWorld());
 	int WhoAhead = -1;
-	const float FreeToPerson = bGhost ? -1.f : GTPPersonAhead::Find(X, Y, Yaw, Speed, OnRoad, GTPPersonAhead::FSettings(), &WhoAhead);
+	const float FreeToPerson = bGhost ? -1.f : GTPPersonAhead::Find(X, Y, Yaw, Speed, OnRoad, GTPPersonAhead::LooksAt(PersonWait, Network->PersonRules), &WhoAhead);
+	if (WhoAhead >= 0)
+	{
+		const GTPPersonAhead::FPerson& Him = OnRoad[static_cast<size_t>(WhoAhead)];
+		PersonWait.Side = FMath::Abs((Him.Y - Y) * FMath::Cos(Yaw) - (Him.X - X) * FMath::Sin(Yaw));
+	}
 	const bool bCame = PersonWait.Comes(Network->PersonRules), bWent = PersonWait.Goes(Network->PersonRules);
 	const float Person = GTPPersonAhead::Wait(PersonWait, DeltaTime, Speed, FreeToPerson, WhoAhead >= 0 ? &OnRoad[static_cast<size_t>(WhoAhead)] : nullptr, Network->PersonRules, OtherStopM);
 	if ((PersonWait.Comes(Network->PersonRules) && !bCame) || (PersonWait.Goes(Network->PersonRules) && !bWent))
 	{
-		GTP_TRACE(LogGTPTraffic, TEXT("traffic people: %s on lane %d %s after %.0f s: person %d of the crowd, who %s, %.1f m from its bumper, is the last of %d"), *Vehicle->GetName(), Route[0],
-			PersonWait.Goes(Network->PersonRules) ? TEXT("goes on whoever is there") : TEXT("comes on at a walk"), PersonWait.Waited, PersonWait.Who, UTF8_TO_TCHAR(PersonWait.Does), FreeToPerson, PersonWait.People);
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic people: %s on lane %d %s after %.0f s: person %d of the crowd, who %s, %.1f m from its bumper and %.1f m from the middle of its way, is the last of %d"), *Vehicle->GetName(), Route[0],
+			PersonWait.Goes(Network->PersonRules) ? TEXT("goes on whoever is there") : TEXT("comes on at a walk"), PersonWait.Waited, PersonWait.Who, UTF8_TO_TCHAR(PersonWait.Does), FreeToPerson, PersonWait.Side, PersonWait.People);
 	}
-	if (Person >= 0.f && !Reaction.bIgnoreSignals && (Obstacle < 0.f || Person < Obstacle))
+	const bool bForCrowd = Person >= 0.f && !Reaction.bIgnoreSignals && (Obstacle < 0.f || Person < Obstacle);
+	if (bForCrowd)
 	{
 		Obstacle = Person;
+		AheadActor = nullptr;
 		Limit = GTPTrafficStop::ELimit::PersonAhead;
 	}
 	const AActor* QueueCar = nullptr;
@@ -1772,7 +1779,9 @@ void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	// What stops the car so far is on its own way (a car, a queue, a person, a thing): standing behind it, the car
 	// gives back the junction it asked for on its way in (FGTPJunctionClaims::HeldUpSeconds).
 	const GTPTrafficStop::ELimit BehindWhat = Limit;
-	const bool bBehindSomething = BehindWhat == GTPTrafficStop::ELimit::CarAhead || BehindWhat == GTPTrafficStop::ELimit::PersonAhead
+	// Not once he comes on among people: they let him through, and he would find the junction taken by another each time.
+	const bool bAmongPeople = bForCrowd && PersonWait.Ready(Network->PersonRules);
+	const bool bBehindSomething = BehindWhat == GTPTrafficStop::ELimit::CarAhead || (BehindWhat == GTPTrafficStop::ELimit::PersonAhead && !bAmongPeople)
 		|| BehindWhat == GTPTrafficStop::ELimit::OtherAhead || BehindWhat == GTPTrafficStop::ELimit::Queue;
 	// On a link inside the crossroads it is in it already: it keeps the junction, and no line stops it there.
 	const float AskedLine = bIgnoreSignals ? -1.f : Junctions.Update(Network->GetJunctionTable(), static_cast<int>(Vehicle->GetUniqueID()), LightStop >= 0.f || LetGoLeft > 0.f || GoFirstLeft > 0.f ? -1 : Lane.ToJunction,
@@ -4443,7 +4452,8 @@ void AGTPTrafficNetwork::LogCars(const APawn* Player)
 			const FHead& Head = Heads[Index];
 			const AActor* Met = Head.Driver->GetAhead();
 			const GTPPersonAhead::FWait& ForPeople = Head.Driver->GetPersonWait();
-			const FString OfCrowd = !Met && ForPeople.People > 0 ? FString::Printf(TEXT(": person %d of the crowd, who %s, the last of %d"), ForPeople.Who, UTF8_TO_TCHAR(ForPeople.Does), ForPeople.People) : FString();
+			const FString OfCrowd = !Met && ForPeople.People > 0 ? FString::Printf(TEXT(": person %d of the crowd, who %s, %.1f m from the middle of its way, the last of %d; %.0f s of it for people%s"), ForPeople.Who,
+				UTF8_TO_TCHAR(ForPeople.Does), ForPeople.Side, ForPeople.People, ForPeople.Waited, ForPeople.bHeld ? TEXT(", and a light, a junction or a car stops it anyway") : TEXT("")) : FString();
 			Text += FString::Printf(TEXT("%s%s%s on lane %d, %.0f s for %s%s%s, %s from the player"), Index > 0 ? TEXT("; ") : TEXT(""), *Head.Car->GetName(),
 				Head.Driver->IsGhost() ? TEXT(" (ghost)") : TEXT(""), Head.Driver->GetLane(), Head.Driver->GetStoppedTime(),
 				LimitNames[static_cast<int32>(Head.Driver->GetLimit())], Met ? TEXT(": ") : TEXT(""), Met ? *Met->GetName() : *OfCrowd,

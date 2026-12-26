@@ -141,6 +141,10 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 SeeTraffic = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdTraffic="), SeeTraffic);
 	bSeeTraffic = SeeTraffic != 0;
+	// Who goes over a road away from a crossing is seen by the drivers too (-CrowdTellAll=0: on the crossings only).
+	int32 TellAll = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdTellAll="), TellAll);
+	bTellAll = TellAll != 0;
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: people appear %s; legs %s; traffic and people %s"),
 		bUnseen ? TEXT("out of the player's sight") : TEXT("anywhere (-CrowdUnseen=0)"),
 		AGTPPedestrian::BlendsLoops() ? TEXT("at the pace of their speed") : TEXT("one loop at a time (-CrowdGait=0)"),
@@ -1561,7 +1565,7 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 	const double DodgeWithin = FMath::Square(static_cast<double>(Settings.DodgeReach) + 800.0);
 	int32 InWay = 0, Leapt = 0, Ran = 0, HeldAtKerb = 0;
 	std::vector<GTPPersonAhead::FPerson> OnRoad;
-	const bool bTellDrivers = Crowd->TellsDrivers();
+	const bool bTellDrivers = Crowd->TellsDrivers(), bTellAll = Crowd->TellsAll();
 	const double Started = FPlatformTime::Seconds();
 	const GTPStreetThings::FStore* const Things = Crowd->GetStreetThings();
 	const GTPStreetThings::FSettings PastThings;
@@ -1573,7 +1577,7 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 	Crowd->StartPutting();
 	Query.ForEachEntityChunk(Context, [this, Crowd, &Graph, &Settings, Player, Recycle, Now, &Waiting, &OnCrossing, &GaveUp, &LongestWait,
 		&CarBoxes, &RoundCar, &AtCar, &InCar, &BackAtCar, &SteppedOut, &GroundRefused, &HeldOut, bCarBody, &High, &UnderSomething, &Highest, PlayerGround,
-		&FastCars, bDodge, WaitRoom, DodgeWithin, &InWay, &Leapt, &Ran, &HeldAtKerb, &OnRoad, bTellDrivers,
+		&FastCars, bDodge, WaitRoom, DodgeWithin, &InWay, &Leapt, &Ran, &HeldAtKerb, &OnRoad, bTellDrivers, bTellAll,
 		Things, &NoThings, bLife, bEase, &PastThings, &Scratch, &RoundThing, &NoWayPast](FMassExecutionContext& Chunk)
 	{
 		const float Dt = Chunk.GetDeltaTimeSeconds();
@@ -1844,12 +1848,15 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 				}
 			}
 			Crowd->CountPerson(W.Walker);
-			if (bTellDrivers && !R.bWaitingToCross && W.Walker.Down <= 0.f && Graph.IsValidEdge(W.Walker.Edge) && Graph.Edges[W.Walker.Edge].Kind == GTPWalk::EKind::Crossing)
+			if (bTellDrivers && !R.bWaitingToCross && W.Walker.Down <= 0.f && Graph.IsValidEdge(W.Walker.Edge) && (bTellAll || Graph.Edges[W.Walker.Edge].Kind == GTPWalk::EKind::Crossing))
 			{
-				const FVector Way = FVector(D.X, D.Y, 0.f).GetSafeNormal2D() * W.Speed * 0.01;
+				// On his pavement he counts only where he is, for a car whose body would touch him: four in ten of the places
+				// where a walkway of the map goes over a lane are no crossing.
+				const bool bCrosses = GTPWalk::IsOnRoad(Graph, W.Walker);
+				const FVector Way = bCrosses ? FVector(D.X, D.Y, 0.f).GetSafeNormal2D() * W.Speed * 0.01 : FVector::ZeroVector;
 				const char* const Does = bStepsOut ? "stands aside for a car" : bAtErrand ? "is at something" : Around == GTPWalk::EAround::Wait ? "stands at a car" : W.Walker.HeldTime > 0.f && !R.bMoving ? "is held back by a car"
 					: W.Walker.Pause > 0.f ? "has stopped" : W.Speed <= 5.f ? "stands" : "walks";
-				OnRoad.push_back({static_cast<float>(W.Location.X * 0.01), static_cast<float>(W.Location.Y * 0.01), static_cast<float>(Way.X), static_cast<float>(Way.Y), Chunk.GetEntity(Index).Index, Does});
+				OnRoad.push_back({static_cast<float>(W.Location.X * 0.01), static_cast<float>(W.Location.Y * 0.01), static_cast<float>(Way.X), static_cast<float>(Way.Y), Chunk.GetEntity(Index).Index, Does, bStepsOut || !bCrosses});
 			}
 			// For the log: somebody standing well above the player's ground near him walks in the air or on something.
 			if (W.GroundZ > PlayerGround + 150.f && FVector::DistSquared2D(W.Location, Player) < FMath::Square(6000.0))

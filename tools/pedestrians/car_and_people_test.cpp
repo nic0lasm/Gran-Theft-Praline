@@ -147,7 +147,7 @@ static FSeen Watch(const FSettings& S, bool bCorner = false)
 }
 
 /** Somebody who walks Aside of his line, round a thing, stands before a car: does its driver still wait for him once he has stepped out of its way? */
-static float LeftBefore(const FPoint& Aside, bool bTold, bool bComes, float Seconds, float& OutFastest)
+static float LeftBefore(const FPoint& Aside, bool bTold, bool bComes, float Seconds, float& OutFastest, float HalfWidth = 95.f, EKind Kind = EKind::Crossing)
 {
 	constexpr float Dt = 1.f / 30.f;
 	const FSettings S;
@@ -155,11 +155,12 @@ static float LeftBefore(const FPoint& Aside, bool bTold, bool bComes, float Seco
 	FEdge E;
 	E.NodeA = 0;
 	E.NodeB = 1;
-	E.Kind = EKind::Crossing;
+	E.Kind = Kind;
 	E.Points = {{0.f, -600.f}, {0.f, 600.f}};
 	G.Edges.push_back(E);
 	G.Finalize();
 	FCarBox Car;
+	Car.HalfWidth = HalfWidth;
 	Car.Center = {-330.f, 0.f};
 	Car.bComes = bComes;
 	FWalker W;
@@ -210,6 +211,45 @@ int main()
 	Check(bClear, "wherever he walks, out of the way of the car once he has stepped out", 0.0);
 	Check(Fastest < 200.f, "and nobody jumps (cm/s)", Fastest);
 	Check(LeftBefore({0.f, 0.f}, true, true, 3.f, Fastest) < 0.f, "a car that comes on at a walk: he steps out at once", 0.0);
+	// The body of our cars is 80 to 90 cm on each side: 65 cm from it he was still where the driver waits for him, 25 s each time.
+	bClear = true;
+	for (const float HalfWidth : {75.f, 80.f, 85.f, 87.f, 95.f, 110.f})
+	{
+		bClear = bClear && LeftBefore({0.f, 0.f}, true, true, 4.f, Fastest, HalfWidth) < 0.f && LeftBefore({0.f, -60.f}, true, false, 6.f, Fastest, HalfWidth) < 0.f;
+	}
+	Check(bClear, "however narrow the car, its driver waits for him no more", 0.0);
+	Check(LeftBefore({0.f, 0.f}, true, true, 4.f, Fastest, 85.f, EKind::Sidewalk) < 0.f, "nor where a walkway goes over the road away from a crossing", 0.0);
+	// Who arrives while the car comes on stops where the driver does not count him.
+	{
+		const FSettings S;
+		FGraph G;
+		FEdge E;
+		E.NodeA = 0;
+		E.NodeB = 1;
+		E.Kind = EKind::Crossing;
+		E.Points = {{0.f, -900.f}, {0.f, 900.f}};
+		G.Edges.push_back(E);
+		G.Finalize();
+		FCarBox Car;
+		Car.Center = {-330.f, 0.f};
+		Car.HalfWidth = 85.f;
+		Car.bComes = true;
+		FWalker W;
+		W.Edge = 0;
+		W.S = 300.f;
+		float Nearest = 1e9f;
+		for (float Time = 0.f; Time < 3.9f; Time += 1.f / 30.f)
+		{
+			if (AvoidBox(G, W, Car, S, 1.f / 30.f) != EAround::Wait)
+			{
+				W.S += 140.f / 30.f;
+			}
+			FPoint At, Dir;
+			Locate(G, W, At, Dir);
+			Nearest = std::min(Nearest, std::fabs(At.Y));
+		}
+		Check(Nearest > 150.f, "who arrives before a car that comes on stops short of its way (cm from its middle)", Nearest);
+	}
 	std::printf(Failures ? "%d FAILED\n" : "all good\n", Failures);
 	return Failures ? 1 : 0;
 }

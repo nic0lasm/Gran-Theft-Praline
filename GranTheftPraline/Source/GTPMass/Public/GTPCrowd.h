@@ -203,6 +203,8 @@ public:
 
 	/** The drivers of the traffic are to be told who is on the road (GTPStreetPeople.h). */
 	bool TellsDrivers() const { return bSeeTraffic; }
+	/** And of everybody, not only of who is on a crossing. */
+	bool TellsAll() const { return bTellAll; }
 
 	/** From the move processor, once a frame: who waits at the kerb of a crossing, who is on one, who stopped waiting. */
 	void ReportCrossings(int32 Waiting, int32 Crossing, float LongestWait, int32 GaveUp);
@@ -732,6 +734,7 @@ private:
 
 	/** The traffic at any speed is seen from the crossings, and the drivers are told who is on the road (-CrowdTraffic=0). */
 	bool bSeeTraffic = true;
+	bool bTellAll = true;
 	FGTPCrowdWalkerFragment* WalkerOf(int32 EntityIndex);
 	FGTPCrowdLookFragment* LookOf(int32 EntityIndex);
 
