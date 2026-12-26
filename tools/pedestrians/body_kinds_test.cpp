@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <iterator>
 #include <set>
 #include <vector>
 
@@ -161,6 +162,30 @@ int main()
 		}
 		std::printf("     36 near of 46 bodies: %d bodies given, %.1f %% of another build, %.1f %% of the opposite one\n", Given, 100.0 * Wrong / Given, 100.0 * Opposite / Given);
 		Check(Wrong * 100 < Given * 25, "most people find a body of their build even in the fullest street");
+	}
+	{
+		bool There[NumWalks];
+		std::fill(std::begin(There), std::end(There), true);
+		bool bRight = true, bThree = true;
+		std::set<int> All;
+		for (int Kind = 0; Kind < 2 * NumBuilds; ++Kind)
+		{
+			std::set<int> Seen;
+			for (int Nth = 0; Nth < 4; ++Nth)
+			{
+				const int Is = WalkOfBody(Nth, Kind % 2 == 1, static_cast<EBuild>(Kind / 2), There);
+				bRight &= Is >= 0 && Walks[Is].bWoman == (Kind % 2 == 1) && Walks[Is].Build == static_cast<EBuild>(Kind / 2);
+				Seen.insert(Is);
+			}
+			bThree &= Seen.size() >= 3u;
+			All.insert(Seen.begin(), Seen.end());
+		}
+		Check(bRight, "a walk recorded for his sex and his build");
+		Check(bThree && All.size() == static_cast<std::size_t>(NumWalks), "three walks at least for each, and all of them are seen");
+		std::fill(std::begin(There), std::end(There), false);
+		Check(WalkOfBody(0, true, EBuild::Thin, There) == -1, "none in the project: he walks as before");
+		There[11] = true;
+		Check(WalkOfBody(0, true, EBuild::Normal, There) == 11 && WalkOfBody(5, true, EBuild::Normal, There) == 11 && WalkOfBody(0, true, EBuild::Strong, There) == -1, "the only one there is for everybody of the kind, not for the others");
 	}
 	std::printf("%s\n", Failures == 0 ? "all good" : "FAILED");
 	return Failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

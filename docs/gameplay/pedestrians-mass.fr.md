@@ -483,6 +483,13 @@ autre, dessiné aussi large qu'il l'était. Les corps sont du contenu d'Epic, ho
 utilisée. Journal : `crowd: builds: ...`. `-CrowdBuilds=0` : un seul corps pour tous. `tools/pedestrians/probe_bodies.py`
 (lecture seule, dans l'éditeur) dit à l'avance si les marches vont aux trois corps.
 
+**À chacun sa démarche.** Deux boucles, enregistrées sur un homme, faisaient marcher tout le monde, femmes comprises. City
+Sample a enregistré des marches pour chaque sexe et chaque corpulence : `GTPBodyKinds::Walks` en liste 19, au moins trois par
+sorte de corps, et un corps garde celle qu'il a reçue. C'est du contenu d'Epic, hors Git
+(`tools/pedestrians/more_walks_files.txt`, 18 Mo) ; une sorte de corps qui n'en a aucune dans le projet marche comme avant.
+`probe_bodies.py` lit la vitesse de chacune, nécessaire pour que les pas restent où ils se posent. Journal :
+`crowd: own walks: ...`. `-CrowdOwnWalks=0` : les deux boucles.
+
 **Les trottoirs doivent mener quelque part.** Ils s'arrêtaient à 60 m des maisons générées, au milieu de la plupart des rues de
 côté : au bout de la rue Simon Maupin (la « rue des Archers » des films), personne ne pouvait tourner le coin, et tout ce qui
 restait caché était plus loin que le chemin permis : 0 personne envoyée en 74 s. `pedestrians.py --join 140` suit une telle rue

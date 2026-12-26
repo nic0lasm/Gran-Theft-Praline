@@ -871,6 +871,12 @@ private:
 	/** Another way of walking for one body in two, and other ways of standing (-CrowdMoves=0, or not in the project: none). */
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimSequenceBase> OtherWalk;
+	/** City Sample's own walks, one entry for each of GTPBodyKinds::Walks, null when the project has it not (-CrowdOwnWalks=0: none). */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UAnimSequenceBase>> OwnWalks;
+	TArray<GTPGait::FFootSpeed> OwnWalkFeet;
+	/** Of each slot, his walk among them; INDEX_NONE: one of the two of everybody. */
+	TArray<int32> NearOwnWalk;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UAnimSequenceBase>> Stills;
 	UPROPERTY(Transient)

@@ -446,6 +446,12 @@ another one, drawn as wide as he was. The bodies are Epic content, out of Git: `
 them (about 320 MB). A build the project lacks is not used. Log: `crowd: builds: ...`. `-CrowdBuilds=0`: one body for all.
 `tools/pedestrians/probe_bodies.py` (read only, in the editor) says beforehand whether the walks suit the three bodies.
 
+**Each his own walk.** Two loops, recorded on a man, walked everybody, women included. City Sample recorded walks for each sex and
+each build: `GTPBodyKinds::Walks` lists 19 of them, three at least for each kind of body, and a body keeps the one it was given.
+They are Epic content, out of Git (`tools/pedestrians/more_walks_files.txt`, 18 MB); a kind with none in the project walks as
+before. `probe_bodies.py` reads how fast each goes, which the steps need to stay where they land. Log: `crowd: own walks: ...`.
+`-CrowdOwnWalks=0`: the two loops.
+
 **The walkways must lead somewhere.** They stopped 60 m from the generated houses, in the middle of most side streets: at the end
 of rue Simon Maupin (the "rue des Archers" of the films) nobody could come round the corner, and all that was left hidden was
 further than the way allowed: 0 people sent in 74 s. `pedestrians.py --join 140` follows such a street to the next one (rue

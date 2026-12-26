@@ -1,0 +1,21 @@
+# City Sample's walks, recorded for each sex and build (Epic content, out of Git), about 18 MB. Editor closed:
+#   python tools/vehicles/copy_citysample_content.py --src <CitySample>/Content --dst GranTheftPraline/Content --list tools/pedestrians/more_walks_files.txt --dry-run
+Crowd/Character/Anims/Loco/MTN_N_Walk_F.uasset
+Crowd/Character/Anims/Loco/MTN_Set/MTN_N_Walk_F_VarB.uasset
+Crowd/Character/Anims/Loco/MTN_Set/MTN_N_Walk_F_VarE.uasset
+Crowd/Character/Anims/Loco/MTN_Set/MTN_N_Walk_F_VarF.uasset
+Crowd/Character/Anims/Loco/MTO_Set/MTO_N_Walk_F_VarB.uasset
+Crowd/Character/Anims/Loco/MTO_Set/MTO_N_Walk_F_VarE.uasset
+Crowd/Character/Anims/Loco/MTO_Set/MTO_N_Walk_F_VarF.uasset
+Crowd/Character/Anims/Loco/MTU_Set/MTU_N_Walk_F_VarB.uasset
+Crowd/Character/Anims/Loco/MTU_Set/MTU_N_Walk_F_VarE.uasset
+Crowd/Character/Anims/Loco/MTU_Set/MTU_N_Walk_F_VarF.uasset
+Crowd/Character/Anims/Loco/FTN_Set/FTN_N_Walk_F.uasset
+Crowd/Character/Anims/Loco/FTN_Set/FTN_N_Walk_F_VarA.uasset
+Crowd/Character/Anims/Loco/FTN_Set/FTN_N_Walk_F_VarB.uasset
+Crowd/Character/Anims/Loco/FTO_Set/FTO_N_Walk_F.uasset
+Crowd/Character/Anims/Loco/FTO_Set/FTO_N_Walk_F_VarA.uasset
+Crowd/Character/Anims/Loco/FTO_Set/FTO_N_Walk_F_VarB.uasset
+Crowd/Character/Anims/Loco/FTU_Set/FTU_N_Walk_F.uasset
+Crowd/Character/Anims/Loco/FTU_Set/FTU_N_Walk_F_VarA.uasset
+Crowd/Character/Anims/Loco/FTU_Set/FTU_N_Walk_F_VarB.uasset

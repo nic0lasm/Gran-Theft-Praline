@@ -2304,6 +2304,33 @@ void UGTPCrowdSubsystem::SetupNearActors(UWorld& InWorld)
 	{
 		WalkFeet[1].Set(170.f);
 	}
+	int32 WantOwnWalks = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdOwnWalks="), WantOwnWalks);
+	OwnWalks.Reset();
+	OwnWalkFeet.Reset();
+	bool bWalkThere[GTPBodyKinds::NumWalks] = {};
+	int32 WalksFound = 0;
+	for (int32 Each = 0; Each < GTPBodyKinds::NumWalks; ++Each)
+	{
+		const FString Clip = ANSI_TO_TCHAR(GTPBodyKinds::Walks[Each].Clip);
+		const FString Package = CrowdCharacterRoot / TEXT("Anims/Loco") / Clip;
+		UAnimSequence* Own = WantOwnWalks != 0 && bAssembled && FPackageName::DoesPackageExist(Package)
+			? Cast<UAnimSequence>(FSoftObjectPath(Package + TEXT(".") + FPaths::GetBaseFilename(Clip)).TryLoad()) : nullptr;
+		if (Own)
+		{
+			// The clip goes forward by its root, the crowd moves the actor: the root is held where it is.
+			Own->bForceRootLock = true;
+			++WalksFound;
+		}
+		bWalkThere[Each] = Own != nullptr;
+		OwnWalks.Add(Own);
+		GTPGait::FFootSpeed& Feet = OwnWalkFeet.AddDefaulted_GetRef();
+		if (GTPBodyKinds::Walks[Each].Speed > 0.f)
+		{
+			Feet.Set(GTPBodyKinds::Walks[Each].Speed);
+		}
+	}
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: own walks: %s; %d of %d in the project"), WantOwnWalks != 0 ? TEXT("each sex and build its own") : TEXT("off (-CrowdOwnWalks=0)"), WalksFound, static_cast<int32>(GTPBodyKinds::NumWalks));
 	Stills.Reset();
 	for (int32 Each = 1; Each <= 8; ++Each)
 	{
@@ -2394,6 +2421,7 @@ void UGTPCrowdSubsystem::SetupNearActors(UWorld& InWorld)
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdBodyYaw="), BodyYaw);
 	const bool bSexes = bUnseen && bAssembled && bFarPeople;
 	const int32 Bodies = NearCount > 0 && bSexes ? NearCount + FMath::Clamp(NearSpare, 0, 32) : NearCount;
+	int32 BodiesOf[2][GTPBodyKinds::NumBuilds] = {};
 	for (int32 Slot = 0; Slot < Bodies; ++Slot)
 	{
 		AGTPPedestrian* Actor = InWorld.SpawnActor<AGTPPedestrian>(FVector(0.f, 0.f, -100000.f), FRotator::ZeroRotator, Params);
@@ -2433,6 +2461,7 @@ void UGTPCrowdSubsystem::SetupNearActors(UWorld& InWorld)
 		NearEntity.Add(INDEX_NONE);
 		NearWoman.Add(bLastWoman);
 		NearBuild.Add(NextBuild);
+		NearOwnWalk.Add(GTPBodyKinds::WalkOfBody(BodiesOf[bLastWoman ? 1 : 0][static_cast<int32>(NextBuild)]++, bLastWoman, NextBuild, bWalkThere));
 		NextBuild = GTPBodyKinds::EBuild::Normal;
 		NearTrim.AddDefaulted();
 		NearLast.Add(INDEX_NONE);
@@ -3205,6 +3234,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			{
 				NearWoman.RemoveAt(Slot);
 				NearBuild.RemoveAt(Slot);
+				NearOwnWalk.RemoveAt(Slot);
 				NearTrim.RemoveAt(Slot);
 				NearLast.RemoveAt(Slot);
 				NearFreeSince.RemoveAt(Slot);
@@ -3816,6 +3846,11 @@ void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPC
 	Legs.Place = Drawn;
 	Legs.bWalks = Legs.Speed > (Legs.bWalks ? 12.f : 25.f);
 	const float Tall = FMath::Max(static_cast<float>(Actor->GetActorScale3D().Z), 0.5f);
+	// The way of walking stays with the body, as its trim does: one recorded for its sex and build, else one of the two of
+	// everybody (the bodies go by sex in turn).
+	const int32 Own = NearOwnWalk.IsValidIndex(Slot) && OwnWalks.IsValidIndex(NearOwnWalk[Slot]) && OwnWalks[NearOwnWalk[Slot]] ? NearOwnWalk[Slot] : INDEX_NONE;
+	const bool bOther = OtherWalk && (Slot / 2) % 2 == 1;
+	UAnimSequenceBase* HisWalk = Own != INDEX_NONE ? OwnWalks[Own].Get() : (bOther ? OtherWalk.Get() : Walk.Get());
 	const bool bHandsUp = W.Walker.PauseKind == GTPWalk::EPause::HandsUp && W.Walker.Pause > 0.f && HandsUp;
 	const bool bRuns = (W.Walker.FleeTimeLeft > 0.f || W.Walker.DodgeTimeLeft > 0.f) && Run && Legs.Speed > 170.f;
 	if (bHandsUp || !Legs.bWalks)
@@ -3826,7 +3861,7 @@ void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPC
 		if (Steps.Share > 0.04f)
 		{
 			// He turns on his feet, not on a plate.
-			Actor->PlayLoop(Walk, Steps.Rate, Still, Steps.Share);
+			Actor->PlayLoop(Own != INDEX_NONE ? HisWalk : Walk.Get(), Steps.Rate, Still, Steps.Share);
 		}
 		else
 		{
@@ -3838,10 +3873,8 @@ void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPC
 		Legs.Planted[1].Forget();
 		return;
 	}
-	// The way of walking stays with the body, as its trim does; the bodies go by sex in turn.
-	const bool bOther = OtherWalk && (Slot / 2) % 2 == 1;
-	UAnimSequenceBase* Loop = bRuns ? (FearRun ? FearRun.Get() : Run.Get()) : (bOther ? OtherWalk.Get() : Walk.Get());
-	GTPGait::FFootSpeed& Feet = bRuns ? RunFeet : WalkFeet[bOther ? 1 : 0];
+	UAnimSequenceBase* Loop = bRuns ? (FearRun ? FearRun.Get() : Run.Get()) : HisWalk;
+	GTPGait::FFootSpeed& Feet = bRuns ? RunFeet : (Own != INDEX_NONE ? OwnWalkFeet[Own] : WalkFeet[bOther ? 1 : 0]);
 	const float Natural = Feet.Get(bRuns ? RunAnimationSpeed : WalkAnimationSpeed) * Tall / (bRuns ? 1.f : NearTrim[Slot].Get());
 	const GTPGait::FStride Stride = bRuns ? GTPGait::RunFor(Legs.Speed, Natural) : GTPGait::StrideFor(Legs.Speed, Natural);
 	const bool bSame = Actor->GetLoop() == Loop && Actor->IsLoopSettled();
