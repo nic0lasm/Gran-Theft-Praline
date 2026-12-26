@@ -96,6 +96,8 @@ struct GTPMASS_API FGTPCrowdLookFragment : public FMassFragment
 	/** What his far mesh is shown doing (GTPFarPeople), and whether it was ever told. */
 	bool bFarPlaying = false;
 	GTPFarPeople::FPlayback FarPlayback;
+	/** Where his far mesh and its hair were last sent to the renderer. */
+	GTPFarPeople::FDrawn FarSent;
 	/** Drawn as a full character this frame (the instance is hidden). */
 	bool bNear = false;
 	/** His hair (GTPCrowdHair.h): which of the crowd's styles for his sex, its shade, and its instance over his far mesh. */
@@ -198,6 +200,11 @@ public:
 
 	/** From the representation processor, once a frame: distant people drawn walking and standing, and those whose loop was changed. */
 	void ReportFar(int32 Walking, int32 Standing, int32 Changed, int32 HairShown);
+	/** And how many far bodies and how much of their hair were sent to the renderer, of how many people. */
+	void ReportSent(int32 Bodies, int32 Hair, int32 People);
+	/** What of the far people is sent again, and the camera it is judged from. */
+	const GTPFarPeople::FSending& GetFarSending() const { return FarSending; }
+	GTPFarPeople::FEye GetFarEye() const;
 
 	/**
 	 * Puts somebody on a walkway between the spawn distances from the player, on the ground; false when there is no
@@ -491,7 +498,7 @@ protected:
 	UPROPERTY(Config)
 	float NearRadius = 4000.f;
 
-	/** Beyond this distance (cm) a near character casts no shadow and is drawn from NearFarLOD (0 = never). Same values as the legacy pedestrians and the AI cars. */
+	/** Beyond this distance (cm) a near character is drawn from NearFarLOD, and casts no shadow with CrowdShadowMetres=0 (0 = never). Same values as the legacy pedestrians and the AI cars. */
 	UPROPERTY(Config)
 	float NearDetailDistance = 2000.f;
 
@@ -802,6 +809,8 @@ private:
 		bool bBack = false;
 		/** And his head. */
 		GTPGaze::FGaze Gaze;
+		/** Far enough for the last level of the pack (GTPPersonCost::CoarsestAt). */
+		bool bLastLevel = false;
 		/** The player stands against him since the last frame. */
 		bool bTouched = false;
 	};
@@ -975,8 +984,18 @@ private:
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> FarInstances;
 
 	bool bFarPeople = false;
-	/** -CrowdRedraw=0: the far meshes are not sent whole to the renderer again each frame, only what changed. */
-	bool bFarRedraw = true;
+	/** CrowdRedraw=1: the far meshes are made again whole for the renderer at each frame, as before; 0: only what changed is sent. */
+	bool bFarRedraw = false;
+	/** CrowdFarSend=0: everybody is sent at each frame, seen or not, as before. */
+	GTPFarPeople::FSending FarSending;
+	/** CrowdFarPlain=0: far bodies and their hair are in the distance fields and the scene of the bounced light, as before. */
+	bool bFarPlain = true;
+	/** Leaves a far mesh out of these; before it is registered. */
+	void MakeFarPlain(UInstancedStaticMeshComponent* Made) const;
+	int64 FarBodiesSent = 0;
+	int64 FarHairSent = 0;
+	int64 FarPeopleAsked = 0;
+	int32 FarFrames = 0;
 	int32 FarWalkingNow = 0;
 	int32 FarStandingNow = 0;
 	int32 FarChanges = 0;
@@ -999,6 +1018,22 @@ private:
 	int32 PairsInOneAnother = 0;
 	int32 PairsWithoutSpace = 0;
 	int32 MostPairsInOneAnother = 0;
+	/** Who walks looks two seconds ahead and steps aside in time (GTPSidestep.h; CrowdAvoid=0: when he is there), and turns his shoulders to pass (CrowdShoulders=0: not). */
+	bool bAvoid = true;
+	bool bShoulders = true;
+	/** Pairs drawn under 40 cm within 25 m of the player since the last line, the nearest two came, who is held up, and what it takes (ms). */
+	int32 PairsNearPlayer = 0;
+	/** Full characters seen in the last frame, those who cast their whole shadow, and those drawn at the last level. */
+	int32 ShadowSeen = 0;
+	int32 ShadowWhole = 0;
+	int32 AtLastLevel = 0;
+	double NearestPair = 1.e9;
+	int32 HeldUpNow = 0;
+	int32 MostHeldUp = 0;
+	double MostShoulders = 0.0;
+	double SpaceSum = 0.0;
+	double SpaceMost = 0.0;
+	int32 SpaceCount = 0;
 	int32 PutOutOfWalls = 0;
 	int32 HiddenAtCamera = 0;
 	/** Puts the near characters clear of one another, of the player and of the walls (-CrowdSpace=0: as the graph has them). */

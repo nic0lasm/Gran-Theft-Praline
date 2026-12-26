@@ -164,9 +164,8 @@ ou une femme de la foule lointaine de City Sample (`FarManMesh`, `FarWomanMesh` 
 - **Journal** : au départ `crowd: distant people: dressed, standing or walking (…)` ou `crowd: distant people: one still
   stand-in for everybody (…)` ; toutes les 10 s `crowd: distant people: N walking, N standing; since the start: N
   changes of loop or of pace`.
-- **`-CrowdRedraw=0`** : les maillages lointains ne sont plus redonnés entiers au rendu à chaque image, seulement ce qui
-  a changé. À essayer contre la traînée que certains passants laissent derrière eux ; pas par défaut tant qu'on ne l'a
-  pas vu marcher.
+- **`CrowdRedraw=0`**, par défaut depuis le 26 décembre : les maillages lointains ne sont plus redonnés entiers au rendu à
+  chaque image, seulement ce qui a changé (voir « Ce que les gens au loin coûtent au fil de rendu »). 1 : comme avant.
 - **Vérifié hors moteur** (`tools/pedestrians/far_people_test.cpp`) : 300 personnes pendant dix minutes, aucune pose qui
   saute, des pieds à moins de 10 % de la vitesse, 1,3 personne écrite par image.
 - **Critère, écrit avant les passes** : sur les mêmes images de rue de jour et de nuit, personne de nu, de blanc ou de
@@ -369,7 +368,8 @@ d'une vitrine.
 
 - **La règle** (`GTPBodySpace.h`, sans moteur, `tools/pedestrians/body_space_test.cpp` en CI) : chacun garde sa place sur le
   graphe et son corps est dessiné à côté, par une poussée qui vient quand quelqu'un est trop près et s'en va avec lui. 58 cm entre
-  deux personnes, 62 avec le joueur, jamais plus de 1,1 m de sa place. Qui marche s'écarte de qui il va croiser à moins de 1,6 m.
+  deux personnes, 62 avec le joueur, jamais plus de 1,1 m de sa place. Qui marche s'écarte de qui il va croiser à moins de 1,6 m
+  (depuis, à temps, deux secondes avant : « S'écarter à temps » plus bas).
   Pour les personnages complets, près du joueur, seulement.
 - **Les murs** (`UGTPCrowdSubsystem::LookForWall`) : quatre fois par seconde pour chacun, deux tracés côte à côte de la rue vers les
   façades, objets fixes seulement. Les deux doivent s'arrêter à peu près au même endroit : un poteau n'est pas un mur. Qui est à
@@ -470,6 +470,36 @@ Journal : « FleeTest: he runs from ... to ... », une ligne par fuite, puis « 
 **Des mèches à moins de 10 m de la caméra seulement (`-CrowdHairWithin=<cm>`, 1000 ; 0 : 20 m du joueur, comme avant).** Plus loin, la calotte de cheveux que City Sample montre lui-même de loin, sur le crâne peint. Viser ramène les mèches, et personne ne change sans arrêt à la limite. En plus, ces cheveux ne sont plus parmi ce que rencontrent les rayons de lumière (`-CrowdHairRays=1` : comme avant) : les corps en avaient été retirés pour la mémoire, les cheveux seuls y étaient restés, sans tête dessous. À vérifier sur film : ni éclair ni changement de teinte quand quelqu'un passe les 10 m. Ni compilé ni vu à l'écriture.
 
 **Une ombre par personne au-delà de 9 m, et non quatre (`-CrowdShadowsWithin=<cm>`, 900 ; 0 : comme avant).** Jusqu'à 20 m du joueur, chaque vêtement était redessiné dans les ombres en plus du corps qu'il couvre. Au-delà de 9 m de la caméra, seuls le corps, le visage et une jupe le sont : l'ombre est plus fine d'un centimètre ou deux. À vérifier d'abord sur film, car cela n'a pas été vu : que les corps de City Sample sont entiers sous les vêtements (une ombre trouée au torse ou aux jambes dirait que non, et il faudrait alors mettre ce réglage à 0). Ni compilé ni vu à l'écriture.
+
+**L'ombre entière de chacun (`CrowdShadowMetres`, 45 ; 0 : comme avant), et le dernier niveau au-delà de 18 m (`CrowdLastLevel`, 3 ; 2 : comme avant).**
+L'ombre unique ci-dessus était une erreur : sur le film du quai Jean Moulin, le 26 décembre, l'ombre de qui s'éloigne disparaît d'une image à
+l'autre et laisse une petite tache loin des pieds, celle de la tête. Les corps du pack ne sont pas entiers sous les vêtements, ce sont à peu près
+des mains : au-delà de 9 m le torse et les jambes ne portaient rien, et à plus de 20 m du joueur personne n'avait d'ombre, alors que les corps
+lointains, après 40 m, en ont une. Tout ce qu'un personnage complet porte fait maintenant son ombre, jusqu'à 45 m de la caméra, donc aussi loin
+qu'il en est un. C'est l'ombre de ce qui est dessiné : rien ne change à 9 m ni à 20 m et elle tient aux pieds. Ce que cela coûte : dans
+`-FleeTest`, 184 dessins et 328 milliers de triangles dans les ombres au lieu de 94 et 150, davantage avec ceux qui sont entre 20 et 40 m. Une
+partie est regagnée par le niveau de détail : au-delà de 18 m de la caméra, là où le pack passe lui-même à son dernier niveau (un dixième de
+l'écran) et où les gens étaient tenus au précédent, ce dernier peut être pris, avec moitié moins de sommets et de triangles, son contour à un
+cinquième de pixel près. Journal : « crowd: shadows: N full characters, N of them cast the shadow of all they wear », « crowd: on the card ».
+Test : `person_cost_test.cpp`. Ni compilé ni vu à l'écriture.
+
+**Ce que les gens au loin coûtent au fil de rendu (`CrowdRedraw`, 0 ; 1 : comme avant. `CrowdFarPlain`, 1 ; 0 : comme avant. `CrowdFarSend`, 1 ; 0 : comme avant).**
+C'est le fil de rendu qui tient l'image maintenant. Trois choses étaient refaites à chaque image pour des gens au loin :
+
+- *Les corps lointains étaient refaits en entier* (`CrowdRedraw=1`) : leurs deux maillages quittaient la scène du rendu et y revenaient à chaque
+  image, 300 personnes à chaque fois, en marche ou non. Cela date de la première foule habillée, où l'on cherchait la traînée derrière eux ; elle n'en
+  venait pas. Leurs cheveux ne sont jamais passés par là, on ne dit que qui a bougé, et ils tiennent sur les têtes : les corps font maintenant de même.
+- *Corps et cheveux étaient dans les champs de distance* (`CrowdFarPlain=0`), qui les réécrivaient à chaque image : 0,1 ms mesuré pour les seuls
+  cheveux le 26 décembre. Un champ de distance connaît la pose du maillage, bras écartés, et non la marche que donne la matière ; les personnages
+  complets n'y sont pas non plus.
+- *Tout le monde était envoyé à chaque image* (`CrowdFarSend=0`), y compris les personnages complets dont le corps lointain est rangé et les gens
+  arrêtés. Quelqu'un l'est maintenant quand il est décalé d'un tiers de pixel, corps et cheveux ensemble. À plus de 40 m, et 25 degrés hors de
+  l'image, d'un demi-mètre.
+
+Vérifié hors moteur (`far_people_test.cpp` : 270 personnes, une minute, la caméra qui tourne vite) : 62 envoyées par image au lieu de 270, et personne dans l'image n'est
+jamais décalé de plus d'un tiers de pixel. Journal : « crowd: far people for the renderer: N bodies and N heads of hair sent a frame, of N people ».
+Ni compilé ni vu à l'écriture : à regarder sur film, les gens au loin qui marchent, s'arrêtent, deviennent des personnages complets et redeviennent
+lointains, avec leurs cheveux, de jour et de nuit.
 
 **D'abord une machine au calme.** Le 26 décembre, le fil de jeu de la fuite est passé de 11,0 à 13,7 ms entre deux versions, et la version
 n'y était pour rien : la marche de toute la foule, le même code pour les mêmes gens, prenait 0,24 ms par image dans tous les journaux
@@ -814,6 +844,19 @@ lent le double quand le trottoir est assez large et reste derrière sinon, trois
 autour de la rue de la République : quelqu'un à moins de 45 cm d'un autre 3,95 puis 1,33 % du temps, trois autres à moins de
 1,5 m 1,01 puis 0,68 %, allure gardée à 99 %. Ce qui reste : surtout des gens qui traversent ensemble. Test :
 `tools/pedestrians/walk_flow_test.cpp` ; journal : « crowd: letting others pass ».
+
+**S'écarter à temps** (`GTPSidestep.h`, `CrowdAvoid=0` : comme avant). Sur le film du 26 décembre, un homme croise deux personnes de
+front sur un passage piéton et passe à travers les deux, bras et torse compris. La poussée qui sépare les corps venait quand quelqu'un
+était à 1,6 m, une demi-seconde avant la rencontre, celles de deux personnes s'annulaient, et les lignes du graphe ne changent pas sur
+un passage. Qui a un corps près du joueur regarde maintenant deux secondes devant lui : chaque personne qu'il rencontrerait écarte les
+façons de continuer qui finissent dans elle, chacun des deux fait sa moitié du détour (évitement réciproque optimal), et il prend parmi celles qui
+restent la plus proche de la sienne, entre deux personnes comme à côté d'une seule. Il revient à sa ligne sans hâte. Retenu, sa place sur le
+graphe l'attend ; retenu une seconde, il se fait plus étroit et prend sur sa droite. En dernier recours deux corps se séparent à 42 cm. Le joueur,
+son arme, les voitures et les murs gardent leurs règles. Qui passe à moins de 85 cm de quelqu'un recule l'épaule de ce côté, jusqu'à
+26 degrés, et regarde toujours devant lui (`CrowdShoulders=0` : non) ; pas deux personnes qui marchent ensemble. Hors du jeu, sur les
+trottoirs de la carte où le film a été fait, 36 corps, deux minutes et demie : 8 fois quelqu'un à travers un autre à moins de 25 m, puis
+aucune ; d'un côté à l'autre 54 fois par minute de marche, puis 5 ; personne retenu plus d'une seconde ; environ 0,02 ms par image. Test :
+`tools/pedestrians/sidestep_test.cpp` ; journal : « crowd: stepping aside ». Pas vu en jeu à l'écriture.
 
 Hors du jeu, sur les trottoirs de la ville (`tools/pedestrians/walk_purpose_test.cpp <Carte>.walkways.csv`), par personne
 et par minute : demi-tours 1,00 puis 0,24, traversées commencées 2,27 puis 0,35, et 47 puis 65 m de l'endroit où il était

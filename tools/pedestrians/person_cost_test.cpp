@@ -79,12 +79,48 @@ static void TestWithin()
 	Check(Changes == 0, "not on and off at the edge", Changes);
 	Check(IsWithin(S, S.HairWithin, 2000.f, PixelsAtOneMetre(1920.f, 35.f), false), "a sight brings them back", 0.0);
 	Check(IsWithin(S, 0.f, 9000.f, Pixels, false), "no limit asked for", 0.0);
+	// The whole shadow goes with the full character, forty metres from the player, the camera behind him.
+	Check(IsWithin(S, S.WholeShadowWithin, 4490.f, Pixels, false), "the whole shadow as far as forty metres and the camera", static_cast<double>(S.WholeShadowWithin));
+}
+
+static void TestLastLevel()
+{
+	FSettings S;
+	const float Pixels = PixelsAtOneMetre(1920.f, 78.f);
+	// A top, trousers, shoes and the hands of the pack, as the game reads them.
+	const std::vector<int> Worn{69000, 21500, 9600, 4600};
+	bool bFar = false;
+	int Changes = 0;
+	const auto Level = [&](float Distance, int Now)
+	{
+		const int Most = CoarsestAt(S, Distance, Pixels, bFar);
+		return LevelAt(S, Worn, Distance, Pixels, Now, 0, Most, S.Skin, S.Round);
+	};
+	Check(Level(1500.f, 0) == 2, "at fifteen metres no coarser than before", Level(1500.f, 0));
+	Check(Level(2500.f, 2) == 3, "at twenty-five the last level of the pack", Level(2500.f, 2));
+	Check(OutlineOff(Worn[3], S.Skin, S.Round) * Pixels * 100.f / S.LastLevelFrom < 0.5f * S.Pixels, "its outline off by under half of what is allowed (pixels)",
+		static_cast<double>(OutlineOff(Worn[3], S.Skin, S.Round) * Pixels * 100.f / S.LastLevelFrom));
+	int Was = 3;
+	for (int Image = 0; Image < 600; ++Image)
+	{
+		const int Next = Level(1820.f + 60.f * std::sin(static_cast<float>(Image) * 0.1f), Was);
+		Changes += Next != Was ? 1 : 0;
+		Was = Next;
+	}
+	Check(Changes <= 1, "nobody goes back and forth there", Changes);
+	const float Zoomed = PixelsAtOneMetre(1920.f, 30.f);
+	bFar = true;
+	Check(CoarsestAt(S, 2500.f, Zoomed, bFar) == 2, "a sight brings the finer one back", 2.0);
+	S.CoarsestFar = 2;
+	bFar = true;
+	Check(CoarsestAt(S, 3500.f, Pixels, bFar) == 2 && !bFar, "asked as before: as before", 2.0);
 }
 
 int main()
 {
 	TestLevels();
 	TestWithin();
+	TestLastLevel();
 	std::printf(Failures == 0 ? "all good\n" : "%d failed\n", Failures);
 	return Failures == 0 ? 0 : 1;
 }

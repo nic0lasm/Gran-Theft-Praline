@@ -32,8 +32,16 @@ struct FSettings
 	/** Hair in locks within this (cm), a cap of hair further: on a screen of ReferencePixels at one metre. 0: no limit here. */
 	float HairWithin = 1000.f;
 	float ReferencePixels = 11.85f;
-	/** Everything he wears casts its shadow within this (cm); further his body, his face and a skirt do. 0: no limit here. */
+	/**
+	 * Within this (cm) he casts the shadow of all he wears: as far as he is a full character, whose far body then casts
+	 * its own. The bodies of the pack are hands without a trunk nor legs: what is worn is the shadow.
+	 */
+	float WholeShadowWithin = 4500.f;
+	/** Only when that is 0, as before: the clothes cast theirs within this (cm); further the hands, the face and a skirt do. 0: no limit here. */
 	float ShadowsWithin = 900.f;
+	/** Past this (cm), where the pack itself goes to its last level (a tenth of the screen), that one may be taken, in the picture and in the shadow. */
+	float LastLevelFrom = 1800.f;
+	int CoarsestFar = 3;
 };
 
 /** The size of one centimetre at one metre, in pixels: a screen of that many pixels, seen with that angle (degrees). */
@@ -70,9 +78,17 @@ inline int LevelAt(const FSettings& S, const std::vector<int>& Triangles, float 
 	}
 	return Level;
 }
+
 /** Is this near enough for that limit (cm)? A sight, or a finer screen, brings him nearer; Keep: not on and off at the edge. */
 inline bool IsWithin(const FSettings& S, float Limit, float Distance, float PixelsAtMetre, bool bWas)
 {
 	return Limit <= 0.f || Distance * S.ReferencePixels / std::max(1.f, PixelsAtMetre) < Limit * (bWas ? S.Keep : 1.f);
+}
+
+/** The coarsest level somebody at Distance may be drawn at; bWasFar: he was past LastLevelFrom, kept by the caller. */
+inline int CoarsestAt(const FSettings& S, float Distance, float PixelsAtMetre, bool& bWasFar)
+{
+	bWasFar = S.CoarsestFar > S.Coarsest && !IsWithin(S, S.LastLevelFrom, Distance, PixelsAtMetre, !bWasFar);
+	return bWasFar ? S.CoarsestFar : S.Coarsest;
 }
 } // namespace GTPPersonCost

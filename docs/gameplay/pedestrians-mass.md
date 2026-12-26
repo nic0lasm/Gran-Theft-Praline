@@ -151,8 +151,8 @@ material).
 - **Log**: at the start `crowd: distant people: dressed, standing or walking (…)` or `crowd: distant people: one still
   stand-in for everybody (…)`; every 10 s `crowd: distant people: N walking, N standing; since the start: N changes of
   loop or of pace`.
-- **`-CrowdRedraw=0`**: the far meshes are not handed whole to the renderer again each frame, only what changed. To try
-  against the trail some distant people leave behind them; not the default until it is seen to work.
+- **`CrowdRedraw=0`**, the default since 26 December: the far meshes are not handed whole to the renderer again each frame,
+  only what changed (see "What distant people cost the render thread"). 1: as before.
 - **Checked offline** (`tools/pedestrians/far_people_test.cpp`): 300 people for ten minutes, no pose that jumps, feet
   within 10 % of the speed, 1.3 people written per image.
 - **Criterion, written before the runs**: in the same street pictures by day and by night, nobody naked, white or still
@@ -343,7 +343,7 @@ standing in one another, runners merged into one, the player inside somebody, a 
 - **The rule** (`GTPBodySpace.h`, engine-free, `tools/pedestrians/body_space_test.cpp` in CI): a person keeps his place on
   the graph and his body is drawn beside it, by a push that comes when somebody is too near and goes when he has left. 58 cm
   between two people, 62 with the player, never more than 1.1 m from his place. Who walks steps aside for whom he will meet
-  within 1.6 m. For the full characters near the player only.
+  within 1.6 m (since then in time, two seconds ahead: "Stepping aside in time" below). For the full characters near the player only.
 - **Walls** (`UGTPCrowdSubsystem::LookForWall`): four times a second for each, two traces side by side from the street towards
   the facades, static objects only. Both must stop at about the same place, so a post is not a wall. Whoever is less than 34 cm
   from its face is put out of it; deeper than 60 cm nothing of him shows and he is left there.
@@ -434,6 +434,32 @@ Log: "FleeTest: he runs from ... to ...", a line a flight, then "FleeTest: done:
 **Hair in locks within 10 m of the camera (`-CrowdHairWithin=<cm>`, 1000; 0: 20 m from the player as before).** Further, the cap of hair City Sample itself shows from a distance, over the painted scalp. A sight brings the locks back, and nobody changes back and forth at the edge. Besides, the grooms are no longer among what light rays meet (`-CrowdHairRays=1`: as before): the bodies had been taken out of there for the memory, the hair alone had stayed, without a head under it. Films: no flash and no change of colour when somebody goes past 10 m. Not compiled nor seen when written.
 
 **One shadow a person beyond 9 m, not four (`-CrowdShadowsWithin=<cm>`, 900; 0: as before).** Up to 20 m from the player each garment was drawn again in the shadow maps on top of the body under it. Beyond 9 m from the camera only the body, the face and a skirt are: the shadow is a centimetre or two thinner. To be checked first on a film, because it was not seen: that the bodies of City Sample are whole under their clothes (a shadow with a hole at the chest or the legs says they are not, and this one is then to be put at 0). Not compiled nor seen when written.
+
+**The whole shadow of everybody (`CrowdShadowMetres`, 45; 0: as before), and the last level past 18 m (`CrowdLastLevel`, 3; 2: as before).**
+The one shadow a person above was wrong: on the film of quai Jean Moulin, 26 December, the shadow of whoever walks off goes from one image to
+the next and leaves a small patch away from the feet, that of the head. The bodies of the pack are not whole under the clothes, they are little
+more than hands: past 9 m the trunk and the legs cast nothing, and past 20 m from the player nobody cast any, while the far bodies past 40 m do.
+Now everything a full character wears casts its shadow, up to 45 m from the camera, so as far as he is one. It is the shadow of what is drawn:
+nothing changes at 9 m nor at 20 m and it holds to the feet. What it costs: in `-FleeTest` 184 draws and 328 thousand triangles in the shadow
+maps instead of 94 and 150, more for those between 20 and 40 m. Part of it comes back from the level of detail: past 18 m from the camera, where
+the pack itself goes to its last level (a tenth of the screen) and where people were held at the one before, that last one may be taken, with half the
+vertices and triangles, its outline off by a fifth of a pixel. Log: "crowd: shadows: N full characters, N of them cast the shadow of all they
+wear", "crowd: on the card". Test: `person_cost_test.cpp`. Not compiled nor seen when written.
+
+**What distant people cost the render thread (`CrowdRedraw`, 0; 1: as before. `CrowdFarPlain`, 1; 0: as before. `CrowdFarSend`, 1; 0: as before).**
+The render thread is what holds the image now. Three things were done again at each frame for people far away:
+
+- *The far bodies were made again whole* (`CrowdRedraw=1`): their two meshes left the renderer's scene and came back into it at each image,
+  300 people each time, walking or not. It dates from the first dressed crowd, where the trail behind them was looked for; the trail was not due to it.
+  Their hair never went through this, it is only told who moved, and it stays on the heads: the bodies now do the same.
+- *Bodies and hair were in the distance fields* (`CrowdFarPlain=0`), which wrote them again at each image: 0.1 ms measured for the hair alone
+  on 26 December. A distance field knows the pose of the mesh, arms out, and not the walk the material gives; full characters are not in it either.
+- *Everybody was sent at each image* (`CrowdFarSend=0`), full characters whose far body is put away and people who stand included. Now one is sent
+  when he is off by a third of a pixel, body and hair together. More than 40 m away, and 25 degrees out of the picture, by half a metre.
+
+Checked offline (`far_people_test.cpp`: 270 people, a minute, the camera going round fast): 62 sent a frame instead of 270, and nobody in the picture is ever off by more than
+a third of a pixel. Log: "crowd: far people for the renderer: N bodies and N heads of hair sent a frame, of N people". Not compiled nor seen when written:
+to be looked at on a film, distant people who walk, stand, become full characters and go back, with their hair, by day and by night.
 
 **A quiet machine first.** On 26 December the game thread of the flight went from 11.0 to 13.7 ms between two versions, and it was not the
 version: the walking of the whole crowd, the same code on the same people, took 0.24 ms a frame in every log until then, 0.33 for that hour, and
@@ -748,6 +774,19 @@ second where two ways cross slows down, whoever catches up somebody slower walks
 behind him otherwise, three seconds at most. Offline, 300 people round rue de la République: somebody within 45 cm of somebody
 else 3.95 then 1.33 % of the time, three others within 1.5 m 1.01 then 0.68 %, pace kept 99 %. What is left is mostly people who
 start over a crossing together. Test: `tools/pedestrians/walk_flow_test.cpp`; log: "crowd: letting others pass".
+
+**Stepping aside in time** (`GTPSidestep.h`, `CrowdAvoid=0`: as before). On the film of 26 December a man met two people abreast on a
+crossing and went through both, arms and chest. The push that keeps bodies apart came when somebody was 1.6 m ahead, half a second
+before they met, the pushes of two people took each other back, and the lines of the graph do not change on a crossing. Now whoever
+has a body near the player looks two seconds ahead: everybody he would meet rules out the ways to go on that end in him, each of the
+two does his half of the way round (optimal reciprocal collision avoidance), and he takes the way nearest to his own among those
+left, between two people as well as past one. He comes back to his line at leisure. Held up, his place on the graph waits for him; held up
+for a second he makes himself smaller and bears to his right. As a last resort two bodies part at 42 cm. The player, his gun, cars and
+walls keep their rules. Whoever passes somebody closer than 85 cm turns the near shoulder back, up to 26 degrees, and keeps looking
+before him (`CrowdShoulders=0`: not); two who walk together do not. Offline, on the walkways of the map where the film was made, 36
+bodies, two and a half minutes: 8 times one through another within 25 m, then none; from side to side 54 times a minute walked, then
+5; nobody held longer than 1 s; about 0.02 ms a frame. Test: `tools/pedestrians/sidestep_test.cpp`; log: "crowd: stepping aside". Not
+seen in the game when written.
 
 Offline, on the walkways of the city (`tools/pedestrians/walk_purpose_test.cpp <Map>.walkways.csv`), a person and a
 minute: turned round 1.00 then 0.24 times, stepped onto a crossing 2.27 then 0.35 times, 47 then 65 m from where he was a

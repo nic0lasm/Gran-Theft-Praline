@@ -168,7 +168,13 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	bLevels = CostRules.Pixels > 0.f;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdHairWithin="), CostRules.HairWithin);
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdShadowsWithin="), CostRules.ShadowsWithin);
-	GTP_TRACE(LogGTPCrowd, TEXT("crowd: shadows of the clothes: %s"), CostRules.ShadowsWithin > 0.f
+	int32 ShadowMetres = 45;
+	GTPCrowdSwitch::Read(TEXT("CrowdShadowMetres"), ShadowMetres);
+	CostRules.WholeShadowWithin = 100.f * static_cast<float>(FMath::Clamp(ShadowMetres, 0, 200));
+	GTPCrowdSwitch::Read(TEXT("CrowdLastLevel"), CostRules.CoarsestFar);
+	CostRules.CoarsestFar = FMath::Clamp(CostRules.CoarsestFar, CostRules.Coarsest, 3);
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: shadows of the clothes: %s"), CostRules.WholeShadowWithin > 0.f
+		? *FString::Printf(TEXT("whole, within %.0f m of the camera"), CostRules.WholeShadowWithin / 100.f) : CostRules.ShadowsWithin > 0.f
 		? *FString::Printf(TEXT("within %.0f m of the camera, further those of the body, the face and the skirts"), CostRules.ShadowsWithin / 100.f) : TEXT("wherever the body casts one (-CrowdShadowsWithin=0)"));
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: hair in locks: %s"), CostRules.HairWithin > 0.f
 		? *FString::Printf(TEXT("within %.0f m of the camera, a cap of hair further"), CostRules.HairWithin / 100.f) : TEXT("as far from the player as before (-CrowdHairWithin=0)"));
@@ -335,6 +341,12 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 Space = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdSpace="), Space);
 	bBodySpace = Space != 0;
+	int32 Avoid = 1;
+	GTPCrowdSwitch::Read(TEXT("CrowdAvoid"), Avoid);
+	bAvoid = Avoid != 0;
+	int32 Shoulders = 1;
+	GTPCrowdSwitch::Read(TEXT("CrowdShoulders"), Shoulders);
+	bShoulders = Shoulders != 0;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdNeckTuck="), CrowdNeckTuckCm);
 	int32 Hair = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdHair="), Hair);
@@ -642,6 +654,17 @@ void UGTPCrowdSubsystem::EndPutting(double Seconds)
 	MostMovingInFrame = 0.0;
 }
 
+void UGTPCrowdSubsystem::MakeFarPlain(UInstancedStaticMeshComponent* Made) const
+{
+	if (bFarPlain)
+	{
+		// The material moves these people: a distance field knows the pose of the mesh alone, arms out, and all of them
+		// were written into its scene again at each frame. The full characters near the player are not in it either.
+		Made->bAffectDistanceFieldLighting = false;
+		Made->bAffectDynamicIndirectLighting = false;
+	}
+}
+
 UInstancedStaticMeshComponent* UGTPCrowdSubsystem::MakeInstances(const FString& Name, UStaticMesh* Mesh, bool bWoman, int32 Wardrobe)
 {
 	UInstancedStaticMeshComponent* Made = NewObject<UInstancedStaticMeshComponent>(InstanceActor, FName(*Name));
@@ -685,6 +708,10 @@ UInstancedStaticMeshComponent* UGTPCrowdSubsystem::MakeInstances(const FString& 
 				}
 			}
 		}
+	}
+	if (bFarPeople)
+	{
+		MakeFarPlain(Made);
 	}
 	if (InstanceActor->GetRootComponent())
 	{
@@ -769,9 +796,13 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 	UStaticMesh* ManMesh = bStillAsked ? nullptr : Cast<UStaticMesh>(FarManMesh.TryLoad());
 	UStaticMesh* WomanMesh = bStillAsked ? nullptr : Cast<UStaticMesh>(FarWomanMesh.TryLoad());
 	bFarPeople = ManMesh && WomanMesh && FarIdleFrames > 0 && FarWalkFrames > 0 && FarFrameRate > 0.f;
-	int32 Redraw = 1;
-	FParse::Value(FCommandLine::Get(), TEXT("CrowdRedraw="), Redraw);
+	int32 Redraw = 0, Plain = 1, OnlyWhatShows = 1;
+	GTPCrowdSwitch::Read(TEXT("CrowdRedraw"), Redraw);
+	GTPCrowdSwitch::Read(TEXT("CrowdFarPlain"), Plain);
+	GTPCrowdSwitch::Read(TEXT("CrowdFarSend"), OnlyWhatShows);
 	bFarRedraw = Redraw != 0;
+	bFarPlain = Plain != 0;
+	FarSending.bOnlyWhatShows = OnlyWhatShows != 0;
 	bWinter = bWinter && bFarPeople && FindWinterClothes(ManMesh, WomanMesh);
 	bWardrobes = bWardrobes && !bWinter;
 	if (bFarPeople)
@@ -783,7 +814,7 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 		}
 		SayClothesParameters(ManMesh);
 		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: distant people: dressed, standing or walking (%s, %s)%s"), *ManMesh->GetName(), *WomanMesh->GetName(),
-			bFarRedraw ? TEXT("") : TEXT(", only what changes is sent to the renderer (-CrowdRedraw=0)"));
+			bFarRedraw ? TEXT(", made again whole for the renderer at each frame (CrowdRedraw=1)") : TEXT(""));
 	}
 	else
 	{
@@ -1688,10 +1719,20 @@ void UGTPCrowdSubsystem::LookAtCars()
 		GTP_TRACE(LogGTPCrowd, TEXT("crowd: on the card: %d full characters drawn, %d at level 0, %d at 1, %d at 2, %d coarser: %d thousand vertices posed, %d thousand triangles in %d draws; in the shadows %d thousand triangles in %d draws; %d grooms"),
 			Card.People, Card.ByLevel[0], Card.ByLevel[1], Card.ByLevel[2], Card.ByLevel[3], Card.Vertices / 1000, Card.Triangles / 1000, Card.Draws,
 			Card.ShadowTriangles / 1000, Card.ShadowDraws, Card.Grooms);
+		GTP_TRACE(LogGTPCrowd, TEXT("crowd: shadows: %d full characters, %d of them cast the shadow of all they wear%s; %d at the last level%s"), ShadowSeen, ShadowWhole,
+			CostRules.WholeShadowWithin > 0.f ? TEXT("") : TEXT(" (CrowdShadowMetres=0: past 9 m those of the head and the hands alone, past 20 m none)"), AtLastLevel,
+			CostRules.CoarsestFar > CostRules.Coarsest ? TEXT("") : TEXT(" (CrowdLastLevel=2: as before)"));
 	}
 	if (bLogNow && bFarPeople)
 	{
 		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: distant people: %d walking, %d standing; since the start: %d changes of loop or of pace"), FarWalkingNow, FarStandingNow, FarChanges);
+		const double Frames = FMath::Max(FarFrames, 1);
+		GTP_TRACE(LogGTPCrowd, TEXT("crowd: far people for the renderer: %.0f bodies and %.0f heads of hair sent a frame, of %.0f people%s; %s%s"), static_cast<double>(FarBodiesSent) / Frames, static_cast<double>(FarHairSent) / Frames, static_cast<double>(FarPeopleAsked) / Frames,
+			FarSending.bOnlyWhatShows ? TEXT("") : TEXT(" (CrowdFarSend=0: all)"),
+			bFarPlain ? TEXT("out of the distance fields") : TEXT("in the distance fields (CrowdFarPlain=0)"),
+			bFarRedraw ? TEXT("; the bodies made again whole at each frame (CrowdRedraw=1)") : TEXT(""));
+		FarBodiesSent = FarHairSent = FarPeopleAsked = 0;
+		FarFrames = 0;
 	}
 	if (bLogNow && bAssembled)
 	{
@@ -1780,6 +1821,26 @@ void UGTPCrowdSubsystem::ReportFar(int32 Walking, int32 Standing, int32 Changed,
 	FarWalkingNow = Walking;
 	FarStandingNow = Standing;
 	FarChanges += Changed;
+}
+
+void UGTPCrowdSubsystem::ReportSent(int32 Bodies, int32 Hair, int32 People)
+{
+	FarBodiesSent += Bodies;
+	FarHairSent += Hair;
+	FarPeopleAsked += People;
+	++FarFrames;
+}
+
+GTPFarPeople::FEye UGTPCrowdSubsystem::GetFarEye() const
+{
+	GTPFarPeople::FEye Eye;
+	Eye.X = Sight.Eye.X;
+	Eye.Y = Sight.Eye.Y;
+	Eye.LookX = Sight.Look.X;
+	Eye.LookY = Sight.Look.Y;
+	Eye.HalfAngle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(PictureCosHalf, -1.f, 1.f)));
+	Eye.PixelsAtMetre = PixelsAtMetre;
+	return Eye;
 }
 
 void UGTPCrowdSubsystem::ReportGround(int32 High, float Highest, int32 Under)
@@ -2207,7 +2268,11 @@ void UGTPCrowdRepresentationProcessor::Execute(FMassEntityManager& EntityManager
 	const float ClipSpeed = Crowd->GetFarWalkSpeed();
 	const double Now = Context.GetWorld()->GetTimeSeconds();
 	const double HairWithin = FMath::Square(static_cast<double>(Crowd->GetFarHairWithin()));
+	const GTPFarPeople::FSending& Sending = Crowd->GetFarSending();
+	const GTPFarPeople::FEye Eye = Crowd->GetFarEye();
+	const FTransform PutAway(FRotator::ZeroRotator, FVector(0.f, 0.f, -100000.f), FVector(0.01f));
 	int32 WalkingCount = 0, StandingCount = 0, ChangedCount = 0, HairShown = 0;
+	int32 BodiesSent = 0, HairSent = 0, People = 0;
 	Query.ForEachEntityChunk(Context, [&](FMassExecutionContext& Chunk)
 	{
 		const TConstArrayView<FGTPCrowdWalkerFragment> Walkers = Chunk.GetFragmentView<FGTPCrowdWalkerFragment>();
@@ -2223,18 +2288,34 @@ void UGTPCrowdRepresentationProcessor::Execute(FMassEntityManager& EntityManager
 			}
 			const bool bHidden = L.bNear || FVector::DistSquared2D(W.Location, Player) < TooNear;
 			const GTPBodyKinds::FSize Size = GTPBodyKinds::FarSizeOf(L.Size, L.Build);
-			const FTransform Transform = bHidden
-				? FTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, -100000.f), FVector(0.01f))
-				: FTransform(FRotator(0.f, W.Yaw + YawOffset, 0.f), FVector(W.Location.X, W.Location.Y, W.GroundZ), BaseScale * FVector(Size.Side, Size.Front, Size.Up));
-			Body->UpdateInstanceTransform(L.InstanceIndex, Transform, true, false, true);
+			const FTransform Transform = bHidden ? PutAway : FTransform(FRotator(0.f, W.Yaw + YawOffset, 0.f), FVector(W.Location.X, W.Location.Y, W.GroundZ), BaseScale * FVector(Size.Side, Size.Front, Size.Up));
 			// His hair goes with him, moved by the same numbers in its own material; put away once when he is near or far off.
 			UInstancedStaticMeshComponent* Hair = bMoves ? Crowd->GetFarHair(L) : nullptr;
 			const bool bHairHere = Hair && !bHidden && FVector::DistSquared2D(W.Location, Player) < HairWithin;
-			if (Hair && (bHairHere || L.bHairShown))
-			{
-				Hair->UpdateInstanceTransform(L.HairInstance, bHairHere ? Transform : FTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, -100000.f), FVector(0.01f)), true, false, true);
-			}
 			const bool bHairNew = bHairHere && !L.bHairShown;
+			// Sent when it shows, body and hair together: a head never leaves its hair behind (GTPFarPeople::MustSend).
+			GTPFarPeople::FDrawn Drawn;
+			Drawn.X = static_cast<float>(W.Location.X);
+			Drawn.Y = static_cast<float>(W.Location.Y);
+			Drawn.Z = static_cast<float>(W.GroundZ);
+			Drawn.Yaw = W.Yaw;
+			Drawn.Side = Size.Side;
+			Drawn.Up = Size.Up;
+			Drawn.bThere = !bHidden;
+			Drawn.bEver = true;
+			const bool bSend = bHairNew || GTPFarPeople::MustSend(Sending, Eye, L.FarSent, Drawn);
+			++People;
+			if (bSend)
+			{
+				L.FarSent = Drawn;
+				Body->UpdateInstanceTransform(L.InstanceIndex, Transform, true, false, true);
+				++BodiesSent;
+			}
+			if (Hair && (bHairHere ? bSend : L.bHairShown))
+			{
+				Hair->UpdateInstanceTransform(L.HairInstance, bHairHere ? Transform : PutAway, true, false, true);
+				++HairSent;
+			}
 			L.bHairShown = bHairHere;
 			HairShown += bHairHere ? 1 : 0;
 			if (!bMoves || bHidden)
@@ -2281,6 +2362,7 @@ void UGTPCrowdRepresentationProcessor::Execute(FMassEntityManager& EntityManager
 	if (bMoves)
 	{
 		Crowd->ReportFar(WalkingCount, StandingCount, ChangedCount, HairShown);
+		Crowd->ReportSent(BodiesSent, HairSent, People);
 	}
 }
 
@@ -3168,7 +3250,9 @@ void UGTPCrowdSubsystem::KeepApart(float DeltaTime)
 		return;
 	}
 	const double Now = World->GetTimeSeconds();
-	const GTPBodySpace::FSettings Room;
+	GTPBodySpace::FSettings Room;
+	Room.bInTime = bAvoid;
+	Room.ShoulderMost = bShoulders ? Room.ShoulderMost : 0.f;
 	std::vector<GTPBodySpace::FBody> Standing;
 	std::vector<std::size_t> SlotOf;
 	for (int32 Slot = 0; Slot < NearActors.Num(); ++Slot)
@@ -3186,6 +3270,8 @@ void UGTPCrowdSubsystem::KeepApart(float DeltaTime)
 		Body.VX = W->Speed * FMath::Cos(Heading);
 		Body.VY = W->Speed * FMath::Sin(Heading);
 		Body.PlayerGap = W->Act.Do == GTPNature::EDo::Fight && !W->Act.IsWaiting() ? GTPNature::FBlows().Room : 0.f;
+		Body.OwnPace = Settings.WalkSpeed * W->Walker.SpeedScale;
+		Body.bLeaps = W->Walker.DodgeTimeLeft > 0.f;
 		Body.bStays = W->Walker.Down > 0.f || (W->Act.Stands() && W->Act.Do == GTPNature::EDo::Cower);
 		if (Body.bFresh || Now >= NearWallLook[At])
 		{
@@ -3281,7 +3367,12 @@ void UGTPCrowdSubsystem::KeepApart(float DeltaTime)
 		}
 		Solid.insert(Solid.end(), OnPavement.begin(), OnPavement.end());
 	}
+	const double Before = FPlatformTime::Seconds();
 	GTPBodySpace::Step(Standing, Player, DeltaTime, Room, Solid);
+	const double Took = (FPlatformTime::Seconds() - Before) * 1000.0;
+	SpaceSum += Took;
+	SpaceMost = FMath::Max(SpaceMost, Took);
+	++SpaceCount;
 	DrawnInThing = GTPBodySpace::WithinCars(Standing, OnPavement);
 	MostDrawnInThing = FMath::Max(MostDrawnInThing, DrawnInThing);
 	DrawnInCar = GTPBodySpace::WithinCars(Standing, Cars);
@@ -3289,6 +3380,30 @@ void UGTPCrowdSubsystem::KeepApart(float DeltaTime)
 	PairsWithoutSpace = GTPBodySpace::PairsNearer(Standing, 40.f, true);
 	PairsInOneAnother = GTPBodySpace::PairsNearer(Standing, 40.f, false);
 	MostPairsInOneAnother = FMath::Max(MostPairsInOneAnother, PairsInOneAnother);
+	// The same where the player can see it, the most at once and the nearest two came.
+	int32 PairsHere = 0;
+	const auto IsHere = [this](const GTPBodySpace::FBody& Body)
+	{
+		return FMath::Square(Body.X + Body.PushX - PlayerLocation.X) + FMath::Square(Body.Y + Body.PushY - PlayerLocation.Y) < FMath::Square(2500.0);
+	};
+	for (std::size_t One = 0; One < Standing.size(); ++One)
+	{
+		if (!IsHere(Standing[One]))
+		{
+			continue;
+		}
+		for (std::size_t Other = One + 1; Other < Standing.size(); ++Other)
+		{
+			const double Apart = GTPBodySpace::Distance(Standing[One], Standing[Other]);
+			if (Apart < 200.0 && IsHere(Standing[Other]))
+			{
+				NearestPair = FMath::Min(NearestPair, Apart);
+				PairsHere += Apart < 40.0 ? 1 : 0;
+			}
+		}
+	}
+	PairsNearPlayer = FMath::Max(PairsNearPlayer, PairsHere);
+	HeldUpNow = 0;
 	// Somebody the camera stands in is not drawn: his hair filled the picture.
 	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(World, 0);
 	const FVector Eye = Camera ? Camera->GetCameraLocation() : FVector(0.0, 0.0, 1.e6);
@@ -3296,7 +3411,14 @@ void UGTPCrowdSubsystem::KeepApart(float DeltaTime)
 	{
 		const std::size_t At = SlotOf[Index];
 		GTPBodySpace::FBody& Body = Standing[Index];
-		const FGTPCrowdWalkerFragment* W = WalkerOf(NearEntity[static_cast<int32>(At)]);
+		FGTPCrowdWalkerFragment* W = WalkerOf(NearEntity[static_cast<int32>(At)]);
+		if (W && bAvoid)
+		{
+			// Held up by others: his place on the graph waits for his body.
+			W->Walker.Among = Body.Part;
+			HeldUpNow += Body.Part < 0.5f ? 1 : 0;
+			MostShoulders = FMath::Max(MostShoulders, static_cast<double>(FMath::Abs(Body.Shoulders)));
+		}
 		if (W && W->Errand.Kind == GTPErrand::EKind::Bench && W->Errand.Phase == GTPErrand::EPhase::There)
 		{
 			// Who sits is not pushed along his bench by whoever walks past.
@@ -3318,6 +3440,7 @@ void UGTPCrowdSubsystem::KeepApart(float DeltaTime)
 		HiddenAtCamera += bIn && !bWas ? 1 : 0;
 		NearAtCamera[At] = bIn;
 	}
+	MostHeldUp = FMath::Max(MostHeldUp, HeldUpNow);
 }
 
 void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
@@ -3646,6 +3769,15 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			}
 			UE_LOG(LogGTPCrowd, Log, TEXT("crowd: room: %s; pairs of people one in the other (under 40 cm) %d now (most %d), %d where the graph has them; since the start: %d put out of a wall, %d not drawn because the camera was in them"),
 				bBodySpace ? TEXT("on") : TEXT("off (-CrowdSpace=0)"), PairsInOneAnother, MostPairsInOneAnother, PairsWithoutSpace, PutOutOfWalls, HiddenAtCamera);
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: stepping aside: %s, shoulders %s; within 25 m of the player since the last line: %d pairs under 40 cm at most, the nearest two %.0f cm apart; %d held up by others now (%d at most); shoulders turned %.0f degrees at most; it takes %.3f ms a frame, %.3f at most"),
+				bAvoid ? TEXT("two seconds ahead") : TEXT("when they are there (CrowdAvoid=0)"), bShoulders ? TEXT("turned") : TEXT("as the walk has them (CrowdShoulders=0)"),
+				PairsNearPlayer, NearestPair < 1.e8 ? NearestPair : 0.0, HeldUpNow, MostHeldUp, MostShoulders, SpaceCount > 0 ? SpaceSum / SpaceCount : 0.0, SpaceMost);
+			PairsNearPlayer = 0;
+			NearestPair = 1.e9;
+			MostHeldUp = 0;
+			MostShoulders = 0.0;
+			SpaceSum = SpaceMost = 0.0;
+			SpaceCount = 0;
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: before the gun: %s; the player aimed for %.1f s since the last line; two seconds later the nearest was at %.0f cm (0: nobody near), %.1f people on average nearer than they should; hands up: %s; %d step back now, %d at most"),
 				ArmedRoom > 0 ? *FString::Printf(TEXT("people leave him %d cm"), ArmedRoom) : TEXT("the room of everybody (CrowdArmedRoom=0)"), AimedFor, NearestToGun < 1.e8 ? NearestToGun : 0.0,
 				AimedFor > 0.0 ? WithinGun / AimedFor : 0.0, WorksHandsUp() ? TEXT("elbows at the shoulders") : TEXT("the baked loop (CrowdHandsUp=0 or -CrowdLife=0)"), SteppingBack, MostSteppingBack);
@@ -3667,6 +3799,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 	SharePoses(DeltaTime);
 	// Follow the entities: position, and the animation that matches what the person does.
 	int32 ShownGrooms = 0;
+	ShadowSeen = ShadowWhole = AtLastLevel = 0;
 	SteppingBack = 0;
 	LetGoNow = 0;
 	for (int32 Slot = 0; Slot < NearActors.Num(); ++Slot)
@@ -3775,22 +3908,28 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 		}
 		Actor->SetActorLocationAndRotation(Drawn, FRotator(0.f, W->Yaw + Own.Lean, 0.f), false, nullptr, ETeleportType::None);
 		// The economy of the legacy pedestrians and of the AI cars, which the near characters of the crowd never had:
-		// beyond NearDetailDistance no shadow and a coarser level, and a pose refreshed less often with distance (the
+		// beyond NearDetailDistance a coarser level (and no shadow, with CrowdShadowMetres=0), and a pose refreshed less often with distance (the
 		// garments and the face follow the body's pose, so they are refreshed at the body's rate).
 		const float PlayerDistance = FVector::Dist2D(W->Location, PlayerLocation);
 		const bool bDetail = NearDetailDistance <= 0.f || PlayerDistance <= NearDetailDistance;
 		const USkeletalMesh* BodyMesh = Actor->GetBody() ? Actor->GetBody()->GetSkeletalMeshAsset() : nullptr;
-		const int32 FarLevel = FMath::Clamp(NearFarLOD, 0, FMath::Max(0, (BodyMesh ? BodyMesh->GetLODNum() : 1) - 1));
 		const bool bAtCamera = NearAtCamera[static_cast<std::size_t>(Slot)];
-		Actor->SetDetail(!bAtCamera, bDetail, bDetail ? -1 : FarLevel);
 		// From the camera, not from the player: that is where he is looked at from.
 		const float SeenFrom = GTPWalk::Distance(GTPWalk::FPoint{static_cast<float>(Drawn.X), static_cast<float>(Drawn.Y)}, Sight.Eye);
+		const int32 Coarsest = GTPPersonCost::CoarsestAt(CostRules, SeenFrom, PixelsAtMetre, Own.bLastLevel);
+		const int32 FarLevel = FMath::Clamp(bLevels && Own.bLastLevel ? Coarsest : NearFarLOD, 0, FMath::Max(0, (BodyMesh ? BodyMesh->GetLODNum() : 1) - 1));
+		// The shadow of all he wears, from his feet up, as long as he has a body; the far one that follows casts its own.
+		const bool bWholeShadow = CostRules.WholeShadowWithin > 0.f && GTPPersonCost::IsWithin(CostRules, CostRules.WholeShadowWithin, SeenFrom, PixelsAtMetre, true);
+		Actor->SetDetail(!bAtCamera, bDetail || bWholeShadow, bDetail ? -1 : FarLevel);
+		ShadowSeen += bAtCamera ? 0 : 1;
+		ShadowWhole += !bAtCamera && bWholeShadow ? 1 : 0;
+		AtLastLevel += !bAtCamera && bLevels && Own.bLastLevel ? 1 : 0;
 		if (bLevels)
 		{
-			Actor->SetLevels(GTPPersonCost::LevelAt(CostRules, Actor->GetWornTriangles(), SeenFrom, PixelsAtMetre, Actor->GetLeastLevel(), 0, CostRules.Coarsest, CostRules.Skin, CostRules.Round),
+			Actor->SetLevels(GTPPersonCost::LevelAt(CostRules, Actor->GetWornTriangles(), SeenFrom, PixelsAtMetre, Actor->GetLeastLevel(), 0, Coarsest, CostRules.Skin, CostRules.Round),
 				GTPPersonCost::LevelAt(CostRules, Actor->GetFaceTriangles(), SeenFrom, PixelsAtMetre, Actor->GetFaceLevel(), AGTPPedestrian::FaceNearLevel, CostRules.FaceCoarsest, CostRules.FaceSkin, CostRules.FaceRound));
 		}
-		Actor->SetClothesShadow(GTPPersonCost::IsWithin(CostRules, CostRules.ShadowsWithin, SeenFrom, PixelsAtMetre, Actor->HasClothesShadow()));
+		Actor->SetClothesShadow(bWholeShadow || GTPPersonCost::IsWithin(CostRules, CostRules.ShadowsWithin, SeenFrom, PixelsAtMetre, Actor->HasClothesShadow()));
 		// A groom only near the player (its tick is its cost); further away the far hair mesh and the painted scalp.
 		ShownGrooms += Actor->SetHairNear(!bAtCamera && bGrooms && PlayerDistance <= CrowdGroomDistance * Care
 			&& GTPPersonCost::IsWithin(CostRules, CostRules.HairWithin, SeenFrom, PixelsAtMetre, Actor->IsHairNear())) ? 1 : 0;
@@ -3802,6 +3941,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 		{
 			Own.bLooked = false;
 			MoveLegs(Slot, Actor, *W, Drawn, PlayerDistance, DeltaTime);
+			Actor->TurnShoulders(Room.Shoulders);
 			for (int32 Side = 0; Side < 2 && !Own.bLooked; ++Side)
 			{
 				// He stands, runs or is not one of those held: his feet go back to where the loops have them.
@@ -4624,6 +4764,7 @@ bool UGTPCrowdSubsystem::FindSameHair()
 				}
 				Made->SetupAttachment(InstanceActor->GetRootComponent());
 				TakeOffLamps(Made);
+				MakeFarPlain(Made);
 				Made->RegisterComponent();
 				FarHairInstances[FarHairIndex(Sex, Hair, Shade)] = Made;
 			}

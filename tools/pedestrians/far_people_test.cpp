@@ -23,8 +23,103 @@ static void Check(bool bOk, const char* What)
 	Failures += bOk ? 0 : 1;
 }
 
+// What of the crowd is sent again to the renderer: 270 people within 160 m, a minute at 60 images a second, the camera turning.
+static void TestSending()
+{
+	const FSending S;
+	FSending All;
+	All.bOnlyWhatShows = false;
+	FEye Eye;
+	Eye.HalfAngle = 40.f;
+	Eye.PixelsAtMetre = 1920.f * 0.5f / std::tan(40.f * 3.14159265f / 180.f) / 100.f;
+	struct FPerson
+	{
+		FDrawn Now;
+		FDrawn Sent;
+		float Speed = 0.f;
+	};
+	std::vector<FPerson> People(270);
+	for (size_t Index = 0; Index < People.size(); ++Index)
+	{
+		FPerson& P = People[Index];
+		const float Away = 1500.f + 14500.f * FirstPhase(static_cast<int>(Index) * 3 + 1);
+		const float Way = 6.2831853f * FirstPhase(static_cast<int>(Index) * 5 + 2);
+		P.Now.X = Away * std::cos(Way);
+		P.Now.Y = Away * std::sin(Way);
+		P.Now.Yaw = 360.f * FirstPhase(static_cast<int>(Index) * 7 + 3) - 180.f;
+		// One in five stands, forty are full characters near the player: put away.
+		P.Speed = Index % 5 == 0 ? 0.f : 137.f;
+		P.Now.bThere = Index >= 40;
+		P.Now.bEver = true;
+	}
+	long long Sent = 0, Asked = 0, Sentall = 0;
+	float WorstSeen = 0.f, WorstUnseen = 0.f, WorstJustSeen = 0.f;
+	bool bAway = true;
+	const int Frames = 3600;
+	for (int Frame = 0; Frame < Frames; ++Frame)
+	{
+		// He looks round him, up to 240 degrees a second.
+		const float Look = 2.f * std::sin(static_cast<float>(Frame) / 60.f * 2.09f);
+		Eye.LookX = std::cos(Look);
+		Eye.LookY = std::sin(Look);
+		for (FPerson& P : People)
+		{
+			const float Yaw = P.Now.Yaw * 3.14159265f / 180.f;
+			P.Now.X += P.Speed / 60.f * std::cos(Yaw);
+			P.Now.Y += P.Speed / 60.f * std::sin(Yaw);
+			// What is on the screen before this image's sending, for who has just come into the picture.
+			++Asked;
+			Sentall += MustSend(All, Eye, P.Sent, P.Now) ? 1 : 0;
+			if (MustSend(S, Eye, P.Sent, P.Now))
+			{
+				P.Sent = P.Now;
+				++Sent;
+			}
+			bAway = bAway && P.Sent.bThere == P.Now.bThere;
+			if (!P.Now.bThere)
+			{
+				continue;
+			}
+			const float Off = std::hypot(P.Now.X - P.Sent.X, P.Now.Y - P.Sent.Y);
+			const float X = P.Now.X - Eye.X, Y = P.Now.Y - Eye.Y;
+			const float Away = std::hypot(X, Y);
+			const bool bInPicture = X * Eye.LookX + Y * Eye.LookY > Away * std::cos(Eye.HalfAngle * 3.14159265f / 180.f);
+			float& Worst = bInPicture ? WorstSeen : WorstUnseen;
+			Worst = std::max(Worst, bInPicture ? Off * Eye.PixelsAtMetre * 100.f / Away : Off);
+			if (bInPicture)
+			{
+				WorstJustSeen = std::max(WorstJustSeen, Off);
+			}
+		}
+	}
+	std::printf("far people sent a frame: %.0f of %.0f, %.0f before; off by %.2f pixel at most in the picture (%.1f cm), %.0f cm out of it\n",
+		static_cast<double>(Sent) / Frames, static_cast<double>(Asked) / Frames, static_cast<double>(Sentall) / Frames, static_cast<double>(WorstSeen), static_cast<double>(WorstJustSeen), static_cast<double>(WorstUnseen));
+	Check(Sentall == Asked, "everybody is sent at each frame when asked, as before");
+	Check(Sent * 2 < Asked, "less than half of them are sent");
+	Check(WorstSeen <= S.Pixels + 1e-3f, "in the picture nobody is off by more than a third of a pixel, the head turning or not");
+	Check(WorstUnseen <= S.UnseenOff + 1e-3f, "nobody is left behind out of the picture");
+	Check(bAway, "who becomes a full character, or no longer is one, is sent at once");
+	FDrawn Away, Here;
+	Here.bThere = Here.bEver = true;
+	Here.X = 6000.f;
+	Check(MustSend(S, Eye, Away, Away), "somebody never sent is sent, even put away");
+	Away.bEver = true;
+	Check(!MustSend(S, Eye, Away, Away), "somebody put away is not sent again");
+	Check(MustSend(S, Eye, Away, Here) && MustSend(S, Eye, Here, Away), "he is when he comes back, and when he goes");
+	Eye.LookX = 1.f;
+	Eye.LookY = 0.f;
+	FDrawn Turned = Here;
+	Check(!MustSend(S, Eye, Here, Turned), "somebody who stands still is not sent again");
+	Turned.Yaw = 20.f;
+	Check(MustSend(S, Eye, Here, Turned), "he is when he turns round where he stands");
+	Here.Yaw = 179.99f;
+	Turned.Yaw = -179.99f;
+	Check(!MustSend(S, Eye, Here, Turned), "half a turn one way or the other is the same");
+}
+
 int main()
 {
+	TestSending();
 	const FClip Idle{0.f, 320.f};
 	const FClip Walk{320.f, 110.f};
 	const float FrameRate = 30.f;
