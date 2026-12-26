@@ -57,6 +57,10 @@ openings, string courses and cornices in relief. Nothing is removed from the map
      source, the adverts are not: look at the finished ground floors before a delivery;
    - `cornice`, `tone_of`: cornice taken from the sharpest front, colour taken from another picture
      of the same building;
+   - `alone`: `true` for the ground floor of a photographed block (`tools/city/photo_blocks`): the survey from the air
+     stops at 3.4 to 3.9 m, and the wall drawn by the map hides the shops under it. The front stops at `top`, between
+     5 and 6.2 m, under a string course, and is painted by `street.py` up to there; `attic` is `false` (south-east of place Bellecour);
+     `wall` repeats the two ends of a front that step 1 knows, for the shop lights of `square_night.py`;
    - `extend`: metres added at the left and at the right of the known wall, up to the real corner;
      `meet`: the front that joins this one at its left and at its right corner;
    - `walls` (of the block): fronts that step 1 does not have, painted from the street pictures

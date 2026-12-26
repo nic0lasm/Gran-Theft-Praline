@@ -90,6 +90,18 @@ def is_leafy(path):
     return any(w in path for w in LEAFY)
 
 
+def first_branches(points, tall_cm):
+    """Height (cm) at which the crown of a tree begins, from the corners of its mesh: the lowest place, above the
+    flare of the roots, with several corners away from the trunk. None when there is none."""
+    waist = [p for p in points if 0.08 * tall_cm < p[2] < 0.2 * tall_cm]
+    if not waist:
+        return None
+    x, y = (sorted(p[k] for p in waist)[len(waist) // 2] for k in (0, 1))
+    away = 0.06 * tall_cm
+    out = sorted(p[2] for p in points if p[2] > 0.08 * tall_cm and (p[0] - x) ** 2 + (p[1] - y) ** 2 > away ** 2)
+    return next((a for a, b in zip(out, out[4:]) if b - a < 0.04 * tall_cm), None)
+
+
 def trunk_post(x, y, z, scale, tall_cm):
     """The post that stands for the trunk of a tree planted at (x, y, z), cm: (x, y, z of its
     middle, side, height) for a box. tall_cm: the tree's height once scaled; scale: the scale

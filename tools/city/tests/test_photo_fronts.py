@@ -306,6 +306,19 @@ class PhotoFronts(unittest.TestCase):
         self.assertEqual(max(p[1] for p in mesh.slots["Wall"]["P"]), 3.7)
 
     @unittest.skipUnless(ground, "opencv is not installed")
+    @unittest.skipIf(build is None, "needs opencv")
+    def test_the_ground_floor_of_a_photographed_block_is_all_street_picture(self):
+        """Above JOIN too: the survey from the air is blurred there, and the name of the shop goes across."""
+        g, y1 = build.street.G, build.street.Y1
+        seen = np.full((int((y1 + 1.05) * g), int(4 * g), 3), 90, np.uint8)
+        seen[int((y1 - 5.2) * g):int((y1 - 4.8) * g)] = 200                      # the letters
+        wall = dict(WALL, y_top=12.0, street=seen, ground=None, upper=np.full((int(12 * build.PX), int(4 * build.PX), 3), 90, np.uint8))
+        spec = {"front": 0, "L": 4.0, "top": 5.4, "base": -0.5, "ground": -0.5, "street": {}, "alone": True, "attic": False}
+        p = build.picture({0: wall}, spec, build.own(spec, BLOCK), None, 100.0)
+        self.assertEqual(p["high"].shape[:2], (int(round(0.4 * g)), int(4 * g)))
+        self.assertEqual((p["px"], p["top"]), (g, 5.4))
+        self.assertGreater(p["high"][int(0.25 * g):].min(), 1.5 * p["high"][:int(0.15 * g)].max())
+
     def test_a_flat_view_looks_where_it_is_told(self):
         img = np.zeros((180, 360, 3), np.uint8)
         img[78:83, 268:273] = 255                    # 90 degrees to the right, 10 above the horizon

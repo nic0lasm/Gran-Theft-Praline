@@ -42,8 +42,9 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
    Archers, de la rue Émile-Zola à la rue Édouard-Herriot, 99 m (`rue-archers-ouest`), et le nord de la place, sur 200 m à
    l'ouest de Pizza Pino (`bellecour-nord`, `bellecour-nord-ouest`). Sauf `rue-gasparin-nord`, `rue-emile-zola-nord` et
    `rue-archers-ouest`, posés devant les murs de la carte, ceux de ces rues et du nord de la place vont avec les immeubles réels du même lot
-   (étape 6) : les façades relevées d'avion y sont retirées. Attendu au rapport : 15 entrées dans `blocks` avec les
-   enseignes, `errors` vide ;
+   (étape 6) : les façades relevées d'avion y sont retirées. Attendu au rapport : 17 entrées dans `blocks` avec les
+   enseignes, `errors` vide. `ilot-145` et `ilot-147` ne sont que des rez-de-chaussée, au sud-est de la place et rue de la Barre :
+   les immeubles relevés d'avion s'arrêtent à 3,4 ou 3,9 m du sol, et le mur dessiné dessous cachait les vraies boutiques ;
 2. `fix_blade_signs.py`, avec `GTP_BLADE_MAP` et `GTP_BLADE_FIX=1` ;
 3. `fix_perched_props.py`, avec `GTP_PERCHED_MAP` et `GTP_PERCHED_FIX=1` : redescend ce qui était posé sur un parasol, et
    les bancs suspendus à 2 m au nord de la place. Attendu au rapport : `W1-01` dans `by_asset`, `errors` vide ;
@@ -66,6 +67,9 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
 8. `winter_trees.py`, avec `GTP_WINTER_TREES_MAP`, après `place_square_set.py` : des arbres à tronc dégagé, sans feuilles.
    Les 63 troncs de platane coupés à 3,5 m deviennent de grands arbres. Attendu au rapport : `undone` 0 la première fois,
    au moins un matériau `_Winter`, `SM_PlaneTree_Trunk_A` avec 63 `instances`, `still` égal à `components`, `errors` vide.
+   Les grands arbres dont les premières branches pendent à moins de 3 m grandissent jusqu'à les dégager, de 60 % au
+   plus : elles passaient entre la caméra et le héros. Attendu : `first_branches_cm` (la hauteur lue sur le modèle) et `raised`, le nombre
+   d'arbres relevés de chaque sorte ; `GTP_WINTER_TREES_CLEAR=0` les laisse à leur taille.
    Le vent de ces arbres est arrêté : vu de près, il dessinait des troncs en morceaux (`GTP_WINTER_TREES_WIND=1` le rend) ;
    `GTP_WINTER_TREES=0` rend les arbres d'avant ;
 9. `shop_windows.py`, avec `GTP_SHOPS_MAP` : seize intérieurs de boutique, choisis selon le commerce, à la place des mêmes
@@ -121,12 +125,12 @@ Hors de l'éditeur aussi, après l'étape 5 : `python tools/city/square_night.py
 éclaire la place la nuit (lampadaires comptés pour leurs cinq lanternes, projecteurs autour de Louis XIV, lueur au centre) et
 le milieu des rues de la République et Édouard-Herriot, jusque-là noir entre deux rangées de vitrines : 25 lueurs sans mât, à
 9 m, tous les 20 m, là où pendent les vraies lanternes, et 12 autres dans les rues qui partent de la rue des Archers vers le nord
-et vers l'ouest, où rien n'était allumé : aux carrefours, le héros vu de dos était une ombre noire. Les projecteurs sont 1,5 m au-dessus du haut du socle (6,95 m) et tournés
+et vers l'ouest, et 5 rue de la Barre, où rien n'était allumé : aux carrefours, le héros vu de dos était une ombre noire. Les projecteurs sont 1,5 m au-dessus du haut du socle (6,95 m) et tournés
 vers le cavalier : il garde sa lumière, la pierre blanche en reçoit douze fois moins (1,6 lux en moyenne au lieu de 20).
 Rue Gasparin, rue Émile-Zola et rue des Archers, elles aussi noires, il ajoute les 15 lanternes accrochées aux façades, chacune à la place et à
-la hauteur relevées sur les photos de rue (OpenStreetMap n'en a aucune), les 5 petites de l'hôtel Globe et Cecil, et 67 vitrines allumées devant les façades
+la hauteur relevées sur les photos de rue (OpenStreetMap n'en a aucune), les 5 petites de l'hôtel Globe et Cecil, et 76 vitrines allumées devant les façades
 photographiées : 0,3 lumière par mètre de rue au plus, contre 0,35 rue des Archers entre la rue Édouard-Herriot et la rue de la République. Le jeu n'allume toujours que les plus proches.
-Attendu : 103 lampes, 72 lueurs, 4 projecteurs, 67 vitrines, environ 3,5 lux au milieu de la place, 5 au milieu de la rue de la
+Attendu : 103 lampes, 77 lueurs, 4 projecteurs, 76 vitrines, environ 3,5 lux au milieu de la place, 5 au milieu de la rue de la
 République, 4 rue Gasparin et 3 rue Émile-Zola. Aucune ombre portée de plus. À relancer si l'étape 5 est refaite ; `--undo` rend le fichier.
 
 ## Le contrôle des murs

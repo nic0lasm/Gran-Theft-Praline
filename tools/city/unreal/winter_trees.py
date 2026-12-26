@@ -18,11 +18,15 @@ Run on the copy of the map after place_square_set.py. Steps (idempotent):
   4. their wind is stopped: seen from close up it drew stems in pieces, some standing beside the trunk
      and some hanging in the air (already so with leaves). A bare tree hardly moves, and a mesh that
      does not move is cheaper to draw
-  5. Saved/CityImport/winter_trees_report.json
+  5. a grown tree whose first branches hang lower than 3 m is raised until they clear it: they passed between
+     the camera and the hero on place Bellecour. The trunk grows by what is missing, the crown widens
+     by the square root of it only
+  6. Saved/CityImport/winter_trees_report.json
 
 GTP_WINTER_TREES_MAP is required and never the original map (map_guard.py). GTP_WINTER_TREES=0 stops
 after step 1: leaves and field alders come back. GTP_WINTER_TREES_SHAPE=0 keeps the field alders, bare.
-GTP_WINTER_TREES_WIND=1 lets the wind blow again.
+GTP_WINTER_TREES_WIND=1 lets the wind blow again. GTP_WINTER_TREES_CLEAR=300 is the height under the first
+branches, in cm; 0 leaves every tree as tall as it was.
 The report gives every switch of the winter instances. If the twigs come out leaf green, the material
 takes its colour from the other switch of the group: GTP_WINTER_TREES_SEASONS=1 turns "Seasons" on too.
 """
@@ -48,9 +52,11 @@ SHAPE = os.environ.get("GTP_WINTER_TREES_SHAPE", "1") != "0"
 SWITCH = "Winter"
 ALSO = ("Seasons",) if os.environ.get("GTP_WINTER_TREES_SEASONS", "0") == "1" else ()
 WIND = os.environ.get("GTP_WINTER_TREES_WIND", "0") == "1"
+CLEAR_CM = float(os.environ.get("GTP_WINTER_TREES_CLEAR", "300"))
+MOST = 1.6                          # times taller at the most: beyond, the tree was not read right
 MOVES = ("Animate Foliage", "Use Additional Wind Animation", "Animate Level 1", "Animate Level 2", "Animate Level 3",
          "Animate Level 4")                     # the switches of the pack's wind
-TAG = "GTPWinterTree="              # + path of the mesh the component had, "|", scale it was given
+TAG = "GTPWinterTree="              # + path of the mesh the component had, "|", scale it was given, "|up" when raised
 PACK = "/Game/BlackAlder/Geometry/SimpleWind/SM_BlackAlder_"
 TRUNK, GROWN_CM = "SM_PlaneTree_Trunk_A", 900.0
 STREET = {TRUNK: PACK + "Forest_06", "SM_BlackAlder_Field_05": PACK + "Forest_06", "SM_BlackAlder_Field_05_M1": PACK + "Forest_06"}
@@ -83,6 +89,56 @@ def reshape(comp, mesh, factor):
         t.scale3d = unreal.Vector(s.x * factor, s.y * factor, s.z * factor)
         comp.add_instance(t, False)
     return len(spots)
+
+
+def vertex_id(i):
+    try:
+        return unreal.VertexID(i)
+    except Exception:  # noqa: BLE001  no positional constructor in this version (cover_pits.py)
+        v = unreal.VertexID()
+        v.set_editor_property("id_value", i)
+        return v
+
+
+def branches(mesh):
+    """Height of the first branches of a mesh, or None. One corner at a time, as in slim_furniture.py."""
+    desc = mesh.get_static_mesh_description(0)
+    if desc is None:
+        return None
+    points, count, i = [], desc.get_vertex_count(), 0
+    while len(points) < count and i < 4 * count + 1000:
+        v = vertex_id(i)
+        if desc.is_vertex_valid(v):
+            p = desc.get_vertex_position(v)
+            points.append((float(p.x), float(p.y), float(p.z)))
+        i += 1
+    return route_trees.first_branches(points, height(mesh))
+
+
+def raise_crowns(comp, low):
+    """Make each instance tall enough for its first branches to clear CLEAR_CM; how many grew. The width takes the
+    square root of what the height takes, so that `lower_crowns` finds the first scale again."""
+    spots = [comp.get_instance_transform(i, False) for i in range(comp.get_instance_count())]
+    if any(abs(t.scale3d.x - t.scale3d.z) > 1e-3 or abs(t.scale3d.y - t.scale3d.z) > 1e-3 for t in spots):
+        return 0
+    grown = 0
+    comp.clear_instances()
+    for t in spots:
+        s = t.scale3d.z
+        more = min(max(1.0, CLEAR_CM / (low * s)), MOST)
+        grown += more > 1.0
+        t.scale3d = unreal.Vector(s * more ** 0.5, s * more ** 0.5, s * more)
+        comp.add_instance(t, False)
+    return grown
+
+
+def lower_crowns(comp):
+    spots = [comp.get_instance_transform(i, False) for i in range(comp.get_instance_count())]
+    comp.clear_instances()
+    for t in spots:
+        s = t.scale3d.x ** 2 / t.scale3d.z
+        t.scale3d = unreal.Vector(s, s, s)
+        comp.add_instance(t, False)
 
 
 def winter_of(leaf, made):
@@ -140,7 +196,9 @@ def undo(comp):
     mine = [t for t in tags if t.startswith(TAG)]
     if not mine:
         return False
-    old, factor = mine[0][len(TAG):].split("|")
+    old, factor, *up = mine[0][len(TAG):].split("|")
+    if up:
+        lower_crowns(comp)
     if path_of(comp.static_mesh) != old:
         mesh = eal.load_asset(old)
         if mesh is None:
@@ -165,7 +223,7 @@ def main():
         here = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world().get_path_name()
         if here.split(".")[0] != target:
             raise RuntimeError("the open map is %s, not %s" % (here, target))    # never write to the city map
-        made, street = {}, {}
+        made, street, low = {}, {}, {}
         for a in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors():
             for comp in a.get_components_by_class(unreal.InstancedStaticMeshComponent):
                 mesh = comp.static_mesh
@@ -185,6 +243,12 @@ def main():
                         factor = (GROWN_CM if name == TRUNK else height(mesh)) / height(street[name])
                         mesh = street[name]
                         reshape(comp, mesh, factor)
+                grown = 0
+                if CLEAR_CM and name in STREET and mesh.get_name() != TRUNK:
+                    if path_of(mesh) not in low:
+                        low[path_of(mesh)] = branches(mesh)
+                    if low[path_of(mesh)]:
+                        grown = raise_crowns(comp, low[path_of(mesh)])
                 bare = 0
                 for i in range(comp.get_num_materials()):
                     leaf = comp.get_material(i)
@@ -196,14 +260,16 @@ def main():
                     raise RuntimeError("the mesh did not change on " + a.get_actor_label())
                 if bare and not WIND:
                     report["still"] += offsets(comp, False)
-                if bare or factor != 1.0:
+                if bare or grown or factor != 1.0:
                     tags = [str(t) for t in comp.get_editor_property("component_tags")]
-                    comp.set_editor_property("component_tags", tags + ["%s%s|%.6f" % (TAG, old, factor)])
+                    comp.set_editor_property("component_tags", tags + ["%s%s|%.6f%s" % (TAG, old, factor, "|up" if grown else "")])
                     report["components"] += 1
                 row = report["trees"].setdefault(name, {"now": mesh.get_name(), "instances": 0, "bare_slots": bare,
-                                                        "scale": round(factor, 3),
+                                                        "scale": round(factor, 3), "raised": 0,
                                                         "triangles": mesh.get_num_triangles(0)})
                 row["instances"] += comp.get_instance_count()
+                row["raised"] += grown
+        report["first_branches_cm"] = {k.rsplit("/", 1)[1]: v and round(v) for k, v in low.items()}
         report["materials"] = {k.rsplit("/", 1)[1]: switches(v) if v else "no winter" for k, v in made.items()}
         if ON and not any(made.values()):
             raise RuntimeError("no leaf material has a %s switch: the map is not saved" % SWITCH)

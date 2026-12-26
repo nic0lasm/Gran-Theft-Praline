@@ -21,6 +21,14 @@ class Asset:
     def get_name(self):
         return self.path.rsplit("/", 1)[1]
 
+    def get_static_mesh_description(self, lod):
+        """A trunk 12 cm thick, and a crown that begins at the height `low`."""
+        low = getattr(self, "low", 0.0)
+        points = [(6.0 * (-1) ** k, 0.0, self.tall * k / 60) for k in range(60)]
+        points += [(150.0, 20.0 * k, low + 8.0 * k) for k in range(40)] if low else []
+        return types.SimpleNamespace(get_vertex_count=lambda: len(points), is_vertex_valid=lambda v: v < len(points),
+                                     get_vertex_position=lambda v: types.SimpleNamespace(**dict(zip("xyz", points[v]))))
+
     def get_bounding_box(self):
         return types.SimpleNamespace(min=types.SimpleNamespace(z=0.0), max=types.SimpleNamespace(z=self.tall))
 
@@ -58,6 +66,7 @@ class Winter(unittest.TestCase):
     def setUp(self):
         self.assets = {FIELD: Asset(FIELD, 743.0), FOREST: Asset(FOREST, 890.0)}
         unreal = types.ModuleType("unreal")
+        unreal.VertexID = lambda i: i
         unreal.Vector = lambda x, y, z: types.SimpleNamespace(x=x, y=y, z=z)
         unreal.MaterialInstanceConstant = unreal.MaterialInstanceConstantFactoryNew = lambda: None
         unreal.EditorAssetLibrary = types.SimpleNamespace(
@@ -128,6 +137,30 @@ class Winter(unittest.TestCase):
             self.s["main"]()
         self.assertIs(comp.static_mesh, self.assets[path])
         self.assertEqual([round(t.scale3d.z, 4) for t in comp.at], [1.0, 1.2])
+
+    def test_low_branches_are_raised_above_the_head_and_come_back(self):
+        forest = self.assets[FOREST]
+        self.assertIsNone(self.s["branches"](forest))                       # a bare pole
+        forest.low = 240.0
+        low = self.s["branches"](forest)
+        self.assertAlmostEqual(low, 240.0)
+        comp = Trees(forest, [1.0, 0.5, 1.5])
+        self.assertEqual(self.s["raise_crowns"](comp, low), 2)
+        self.assertEqual([round(t.scale3d.z * low) for t in comp.at], [300, 192, 360])       # 1.6 times taller at the most
+        self.assertAlmostEqual(comp.at[0].scale3d.x, 1.25 ** 0.5)
+        self.s["lower_crowns"](comp)
+        for t, s in zip(comp.at, (1.0, 0.5, 1.5)):
+            self.assertAlmostEqual(t.scale3d.x, s)
+            self.assertAlmostEqual(t.scale3d.z, s)
+
+    def test_a_raised_tree_is_found_again_by_the_next_run(self):
+        forest = self.assets[FOREST]
+        comp = Trees(forest, [0.8])
+        self.s["raise_crowns"](comp, 240.0)
+        comp.props["component_tags"].append("%s%s|0.5|up" % (self.s["TAG"], FIELD))
+        self.s["undo"](comp)
+        self.assertAlmostEqual(comp.at[0].scale3d.z, 1.6)
+        self.assertIs(comp.static_mesh, self.assets[FIELD])
 
     def test_only_a_material_with_the_switch_has_a_winter(self):
         made = {}

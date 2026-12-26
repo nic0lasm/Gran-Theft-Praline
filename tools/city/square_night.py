@@ -11,7 +11,7 @@ each lit as one lantern when the post carries five. Run after unreal/place_squar
            None casts a shadow: the budget of shadowed lights stays with the lamps;
   streets  the same, 9 m up along the middle of rue de la République, of rue Édouard-Herriot and of the street
            between them, where the real lanterns hang: the shop windows light the pavements, and the middle was black;
-           and along the streets that leave rue des Archers north and west, where nothing was lit at all;
+           and along the streets that leave rue des Archers north and west, and rue de la Barre, where nothing was lit at all;
   walls    rue Gasparin, rue Émile-Zola and the west of rue des Archers, all black: the lanterns on the fronts, each where the street pictures show
            it, the five small ones of a hotel, and the shop windows whose lights are on there, in front of the photographed fronts.
 The rows added or changed carry a last column, "by", that --undo reads; the game ignores it.
@@ -45,6 +45,8 @@ STREETS = {                                 # the middle of the street, from the
     "gasparin-north": [(-10.0, 39100.0), (620.0, 31600.0)],
     "archers-west": [(-4450.0, 38400.0), (-6000.0, 38200.0), (-9000.0, 37650.0), (-10400.0, 37400.0)],
     "archers-gasparin": [(-300.0, 39250.0), (1700.0, 39550.0)],
+    # east of the square, between the fronts of ilot-145 and ilot-147 and the ones across
+    "barre": [(7900.0, 56300.0), (17400.0, 59930.0)],
 }
 # The lanterns on brackets of rue Gasparin, rue Émile-Zola and rue des Archers: x, y and height in cm. OpenStreetMap has none of them.
 # Each was read on two to eight street pictures whose place is known, and the lines of sight cross within 25 cm. The
@@ -75,6 +77,9 @@ WINDOWS = {
     "rue-emile-zola": [(0, 18.65, 26.25), (0, 28.0, 32.75), (1, 1.0, 5.85), (1, 10.85, 15.4), (2, 1.05, 3.9),
                        (2, 5.35, 12.65), (2, 17.0, 21.2), (2, 22.2, 27.45), (3, 1.12, 3.52), (4, 0.15, 5.5),
                        (4, 9.3, 13.2), (5, 0.6, 8.05)],
+    # south-east of the square; the map already lights the ground floor of front 0 of ilot-145
+    "ilot-145": [(1, 2.4, 8.55), (1, 9.95, 12.35), (1, 14.3, 20.1)],
+    "ilot-147": [(0, 0.4, 5.95), (0, 6.7, 12.1), (1, 0.6, 5.5), (1, 9.4, 14.6), (2, 0.3, 6.6), (2, 10.0, 16.4)],
 }
 # As the shops of build_night_lights.py: 60 cm out of the front, 2.6 m up, turned down, 1,500 lm for 3 m of window.
 PANEL_OUT_M, PANEL_UP_M, PANEL_DOWN_DEG, FRONT_OUT_M = 0.6, 2.6, -25.0, 0.22
@@ -167,7 +172,8 @@ def windows():
             block = json.load(f)
         fronts = {front["front"]: front for front in block["fronts"]}
         for k, u0, u1 in lit_ones:
-            front, wall = fronts[k], block["walls"][k]
+            front = fronts[k]
+            wall = front.get("wall") or block["walls"][k]
             (xa, za), (xb, zb) = wall["from"], wall["to"]
             size = math.hypot(xb - xa, zb - za)
             tx, tz = (xb - xa) / size, (zb - za) / size

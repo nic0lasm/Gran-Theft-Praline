@@ -208,6 +208,10 @@ def picture(fronts, spec, block, strip, low_px):
     low = cv2.resize(raw, size, interpolation=how)
     foot = low[-max(2, int(0.1 * low_px)):].mean((0, 1)).astype(np.uint8)       # under the pavement: one plain colour
     low = np.concatenate([low, np.full((int(SKIRT * low_px), low.shape[1], 3), foot, np.uint8)])
+    if spec.get("alone"):       # no storeys: the street picture goes on above JOIN, as sharp as below
+        size = (int(round(length * street.G)), int(round((spec["top"] - JOIN) * street.G)))
+        high = pics["street"][0][row(spec["top"], "street"):row(join, "street"), :col(length, "street")]
+        return dict(high=cv2.resize(high, size, interpolation=cv2.INTER_AREA), low=low, low_px=low_px, top=spec["top"], px=street.G)
     img = img[:row(join), :col(length)]
     w = img.shape[1]
     top = row(spec["top"])
@@ -283,6 +287,8 @@ def build(block_name, src, out):
     for low_px in LOW_PX:          # the sharpest ground floors that the atlas can hold
         pics = {s["front"]: picture(fronts, s, own(s, block), strip, low_px) for s in block["fronts"]}
         for p in pics.values():
+            if "px" in p:
+                continue
             p["px"] = high_px
             if high_px != PX:
                 size = [int(round(v * high_px / PX)) for v in p["high"].shape[1::-1]]

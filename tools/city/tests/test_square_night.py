@@ -63,10 +63,10 @@ class Night(unittest.TestCase):
 
     def test_the_middle_of_the_streets_can_be_seen(self):
         rows = [r for r in n.lit([], n.ring()) if r["kind"] == "glow"]
-        self.assertLessEqual(len(n.hung()), 40)
+        self.assertLessEqual(len(n.hung()), 42)
         for x, y in ((8725, 52000), (10650, 47000), (11805, 44000), (14885, 36000), (4130, 52000), (4455, 42000), (7065, 47895)):
             self.assertTrue(3.0 < n.lux(rows, x, y, n.STREET_CM) < 10.0, (x, y, n.lux(rows, x, y, n.STREET_CM)))
-        for name in ("zola-north", "gasparin-north", "archers-west"):
+        for name in ("zola-north", "gasparin-north", "archers-west", "barre"):
             for (xa, ya), (xb, yb) in zip(n.STREETS[name], n.STREETS[name][1:]):
                 for k in (0.3, 0.7):
                     self.assertTrue(2.0 < n.lux(rows, xa + (xb - xa) * k, ya + (yb - ya) * k, -40.0) < 10.0, name)
@@ -85,7 +85,8 @@ class Night(unittest.TestCase):
     def test_no_more_lights_there_than_in_rue_des_archers(self):
         """15 rows on 43 m of rue des Archers: 0.35 a metre."""
         for name, count, metres in (("rue-gasparin", 5, 60), ("rue-gasparin-nord", 3 + len(n.HOTEL), 67), ("rue-emile-zola", 4, 80),
-                                    ("rue-archers-ouest", 2, 80), ("rue-emile-zola-nord", 1, 66)):
+                                    ("rue-archers-ouest", 2, 80), ("rue-emile-zola-nord", 1, 66),
+                                    ("ilot-147", 3, 48), ("ilot-145", 2, 20)):
             self.assertLessEqual((len(n.WINDOWS[name]) + count) / metres, 0.35)
         self.assertEqual(len(n.windows()), sum(len(w) for w in n.WINDOWS.values()))
 
@@ -95,7 +96,7 @@ class Night(unittest.TestCase):
         for name in n.WINDOWS:
             with open(os.path.join(n.HERE, "photo_fronts", "blocks", name + ".json"), encoding="utf-8") as f:
                 block = json.load(f)
-            fronts += [(block["walls"][front["front"]], front["gap"]) for front in block["fronts"]]
+            fronts += [(front.get("wall") or block["walls"][front["front"]], front["gap"]) for front in block["fronts"]]
 
         def out(x, y):
             """How far a point stands from the panel of the nearest front (cm)."""
