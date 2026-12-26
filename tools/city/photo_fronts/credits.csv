@@ -1,4 +1,5 @@
 author,date,picture,licence,blocks
+ecartip,2026-03-05,01422ea6-3453-4d50-9335-57d06d2241c1,Licence Ouverte 2.0,rue-gasparin-nord
 ecartip,2026-03-05,02242470-6b8f-45df-bd5a-2bdf3bc87713,Licence Ouverte 2.0,rue-gasparin
 ecartip,2026-03-05,05623b91-cd42-4132-875c-416000e07c78,Licence Ouverte 2.0,rue-gasparin
 ecartip,2026-03-05,09b60591-b4a4-4474-bad2-e0e144b2601d,Licence Ouverte 2.0,rue-emile-zola
@@ -22,8 +23,10 @@ ecartip,2026-03-05,7e29d3d8-e23e-4dc0-aeea-1dcc3453876d,Licence Ouverte 2.0,coin
 ecartip,2026-03-05,8383533d-3cda-43ba-94a4-f003819d29eb,Licence Ouverte 2.0,coin-archers
 ecartip,2026-03-05,8bf1f084-8a2f-4710-bc6c-88c5e61fbc8f,Licence Ouverte 2.0,rue-archers
 ecartip,2026-03-05,8c229ed2-f99b-4bcd-8778-abffde36642f,Licence Ouverte 2.0,coin-archers
+ecartip,2026-03-05,8fe07dd2-da7e-4313-b071-69a11a1ff9b5,Licence Ouverte 2.0,rue-gasparin-nord
 ecartip,2026-03-05,906fdde6-3d1e-4c8f-9ab3-6b6d5e3c99e6,Licence Ouverte 2.0,ilot-120
 ecartip,2026-03-05,910034db-7443-42b6-90e1-b3e3ce76f7ce,Licence Ouverte 2.0,ilot-120
+ecartip,2026-03-05,9cc9dfa2-98ec-479b-a8ff-27923142a7ab,Licence Ouverte 2.0,rue-gasparin-nord
 ecartip,2026-03-05,9fb57c40-29b5-4511-a1d1-9b310badfffc,Licence Ouverte 2.0,coin-archers
 ecartip,2026-03-05,9fb6ae33-6240-4c6d-9240-0da79440a765,Licence Ouverte 2.0,rez-bellecour
 ecartip,2026-03-05,a0cff67f-fe7a-4e92-9c2e-ef52dac15fb8,Licence Ouverte 2.0,rue-emile-zola
@@ -33,8 +36,13 @@ ecartip,2026-03-05,ab07cdee-50c7-426c-a049-df72d9976190,Licence Ouverte 2.0,rue-
 ecartip,2026-03-05,ade75b28-8e25-4c22-8a20-5e1ff2d00786,Licence Ouverte 2.0,coin-archers
 ecartip,2026-03-05,b0b25045-4676-4932-8331-57a22d76ca1b,Licence Ouverte 2.0,coin-archers
 ecartip,2026-03-05,ba403077-c6f0-4e29-a153-7852cca02d6c,Licence Ouverte 2.0,rez-bellecour
+ecartip,2026-03-05,c0d61294-d0c3-4b3e-b755-e91b116983b1,Licence Ouverte 2.0,rue-gasparin-nord
+ecartip,2026-03-05,cf4a3cf7-af44-4ddf-8574-0269c3be1522,Licence Ouverte 2.0,rue-gasparin-nord
 ecartip,2026-03-05,db8776e1-bb23-49e0-bbf3-6477c275493b,Licence Ouverte 2.0,coin-archers
 ecartip,2026-03-05,dc477e3b-0f02-40e3-8395-db47ff0cfbbc,Licence Ouverte 2.0,rue-emile-zola
+ecartip,2026-03-05,e18f6c75-d902-4797-aee3-335f1565d7a0,Licence Ouverte 2.0,rue-gasparin-nord
+ecartip,2026-03-05,e45578fe-a59c-4b8f-b79b-3b25e08e845d,Licence Ouverte 2.0,rue-gasparin-nord
+ecartip,2026-03-05,ec23b219-76ea-416d-80fc-6b8b6db36fc6,Licence Ouverte 2.0,rue-gasparin-nord
 ecartip,2026-03-05,f895515f-eb6b-4fcd-946b-8a49f7161857,Licence Ouverte 2.0,rue-gasparin
 ecartip,2026-03-05,fb4588be-c2b0-4f24-b4e4-47a6372c7539,Licence Ouverte 2.0,coin-archers
 grand-lyon,2022-11-29,0cd9dd36-d5e3-4249-8bd7-f0d453f7d416,Licence Ouverte 2.0,ilot-133
@@ -177,10 +185,19 @@ nuxper_np,2025-05-04,ada8ec4b-2bda-45c8-870a-0d1d49d7f934,CC BY-SA 4.0,rue-emile
 nuxper_np,2025-05-04,b8ba1765-486e-4fd5-a662-b889aeb93663,CC BY-SA 4.0,rue-gasparin
 nuxper_np,2025-05-04,e14df585-669c-44d7-9719-278c2dfd8567,CC BY-SA 4.0,rue-gasparin
 nuxper_np,2025-05-04,e54b4290-791b-49fd-b6c5-9347687db529,CC BY-SA 4.0,rue-emile-zola
+nuxper_np,2025-05-08,01b034a3-c76e-4e91-8407-61fab2e230d7,CC BY-SA 4.0,rue-gasparin-nord
+nuxper_np,2025-05-08,01b368b2-69b7-4b76-9184-bb77be36f1a6,CC BY-SA 4.0,rue-gasparin-nord
+nuxper_np,2025-05-08,225095e4-e9fe-49c1-9396-0cd452760312,CC BY-SA 4.0,rue-gasparin-nord
+nuxper_np,2025-05-08,2737c2b4-8217-41c5-8011-0410dd58a7ca,CC BY-SA 4.0,rue-gasparin-nord
+nuxper_np,2025-05-08,2fff0e46-933f-4f9b-b8df-083e5d8d6ec4,CC BY-SA 4.0,rue-gasparin-nord
 nuxper_np,2025-05-08,314e4193-1096-438f-8163-49ba21e79158,CC BY-SA 4.0,bellecour-ouest
 nuxper_np,2025-05-08,4b105d45-1caa-4e06-a5ea-28a86c08375f,CC BY-SA 4.0,bellecour-ouest
+nuxper_np,2025-05-08,4e939e07-9786-4ae7-8ac9-850ac3505351,CC BY-SA 4.0,rue-gasparin-nord
+nuxper_np,2025-05-08,804b9770-f315-41cf-801f-187076c73476,CC BY-SA 4.0,rue-gasparin-nord
+nuxper_np,2025-05-08,9baf50d5-0793-4e4d-8533-4baa370ebf5f,CC BY-SA 4.0,rue-gasparin-nord
 nuxper_np,2025-05-08,abb28e95-3468-4886-8cab-829c32634d77,CC BY-SA 4.0,bellecour-ouest
 nuxper_np,2025-06-01,03777399-2e51-4a6f-bc9d-bc209e376c89,CC BY-SA 4.0,bellecour-nord-ouest
 nuxper_np,2025-06-01,7ec09e34-378f-4966-9e25-a9b921c939fd,CC BY-SA 4.0,bellecour-nord
+nuxper_np,2025-06-01,8e75f449-c89e-4f4f-a32e-2fd1f250de02,CC BY-SA 4.0,rue-gasparin-nord
 nuxper_np,2025-06-01,bb7ba009-3ae8-47c4-b5b7-44fbf9c43f84,CC BY-SA 4.0,bellecour-nord-ouest
 nuxper_np,2025-06-01,d2e12a0a-df14-4046-93cd-064988882231,CC BY-SA 4.0,bellecour-nord

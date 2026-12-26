@@ -380,6 +380,9 @@ def paint_strips(w, images, poses, spec, px=G, y0=Y0, y1=Y1):
     stands. Each one gets the light of its neighbour at their joint, or the third
     value of its strip. `feet`: see `levelled`."""
     strips = spec["strips"] if y0 == Y0 else spec["high_strips"]
+    wall = w
+    if y0 == Y0 and "out" in spec:     # a row of shops built in front of the wall: the pictures only agree on its plane
+        w = dict(w, org=np.asarray(w["org"]) + np.array([-w["t"][1], w["t"][0]]) * spec["out"][0])
     cols = int(round(w["L"] * px))
     out, left, gain = np.zeros((int(round((y1 - y0) * px)), cols, 3), np.float32), 0.0, 1.0
     names, before = [], None
@@ -411,6 +414,9 @@ def paint_strips(w, images, poses, spec, px=G, y0=Y0, y1=Y1):
             out = levelled(out, px, y1, spec["feet"])
     elif "stone" in spec:
         out = walk.even(np.clip(out, 0, 255).astype(np.uint8), y1, px, spec["stone"])
+    if y0 != Y0 and "out" in spec:     # and where those shops go on above the joint of the two pictures
+        low = paint_strips(wall, images, poses, spec, px, Y0, spec["out"][1])[0][:int(round((spec["out"][1] - y0) * px))]
+        out[len(out) - len(low):] = low
     return np.clip(out, 0, 255).astype(np.uint8), names
 
 
