@@ -1,0 +1,137 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <utility>
+#include <vector>
+
+#include "GTPWinterClothes.h"
+
+/**
+ * Who gets which head (docs/gameplay/pedestrians-mass.md). Everybody near the player had one of three heads of his sex,
+ * drawn at random: the same face twice in view on most films, when the pack has six. The heads are dealt like cards
+ * instead: all of them go round before one comes back, and never the same twice running.
+ * Everybody also had the same body of the pack, which has a strong and a thin one of each sex: a quarter of the people are
+ * strong, a fifth thin, the same near the player (a body of that build) as from afar (the far mesh, wider or narrower).
+ * Engine-free, tested by tools/pedestrians/body_kinds_test.cpp.
+ */
+namespace GTPBodyKinds
+{
+/** Heads of each sex in the pack: m_001 to m_006, f_001 to f_006. */
+constexpr int MostHeads = 6;
+/** What the crowd drew from until now. */
+constexpr int HeadsBefore = 3;
+
+/** The card of a turn: a shuffled pack, then another, whoever ends one never opening the next. */
+inline int DealtAt(int Turn, int Cards)
+{
+	if (Cards <= 1 || Turn < 0)
+	{
+		return 0;
+	}
+	if (Cards == 2)
+	{
+		return Turn % 2;
+	}
+	const auto Shuffled = [Cards](int Pack)
+	{
+		std::vector<int> Order(static_cast<std::size_t>(Cards));
+		for (int I = 0; I < Cards; ++I)
+		{
+			Order[static_cast<std::size_t>(I)] = I;
+		}
+		std::uint32_t State = static_cast<std::uint32_t>(Pack) * 0x9E3779B1u + 0x51u;
+		for (int I = Cards - 1; I > 0; --I)
+		{
+			const int Drawn = static_cast<int>(GTPWinterClothes::Next(State) * static_cast<float>(I + 1));
+			std::swap(Order[static_cast<std::size_t>(I)], Order[static_cast<std::size_t>(Drawn > I ? I : Drawn)]);
+		}
+		return Order;
+	};
+	const int Pack = Turn / Cards;
+	std::vector<int> Order = Shuffled(Pack);
+	// The last card of a pack of three or more is never moved by this, so the pack before is known as it was shuffled.
+	if (Pack > 0 && Order.front() == Shuffled(Pack - 1).back())
+	{
+		std::swap(Order[0], Order[1]);
+	}
+	return Order[static_cast<std::size_t>(Turn % Cards)];
+}
+
+/** A person's own size, as scales of a body: across the shoulders, from back to front, and in height. */
+struct FSize
+{
+	float Side = 1.f;
+	float Front = 1.f;
+	float Up = 1.f;
+};
+
+/** How much broader or narrower than his height asks somebody is at most. */
+constexpr float SlimSpread = 0.04f;
+
+/**
+ * The size of person number Who, Tall times the height of the body. Broader or narrower across only: from back to front
+ * a step would be longer than the way he goes, and his feet would slide.
+ */
+inline FSize SizeOf(std::uint32_t Who, float Tall)
+{
+	std::uint32_t State = Who * 104729u + 11u;
+	return {Tall * (1.f - SlimSpread + 2.f * SlimSpread * GTPWinterClothes::Next(State)), Tall, Tall};
+}
+
+enum class EBuild : std::uint8_t
+{
+	Normal,
+	Strong,
+	Thin
+};
+constexpr int NumBuilds = 3;
+constexpr float StrongShare = 0.25f;
+constexpr float ThinShare = 0.20f;
+/** The three builds as the pack spells them in its names, and its folders. */
+constexpr const char* Tags[NumBuilds] = {"nrw", "ovw", "unw"};
+constexpr const char* Folders[NumBuilds] = {"NormalWeight", "OverWeight", "UnderWeight"};
+
+/** The build of person number Who, always the same; Normal where the project has no body of the one drawn. */
+inline EBuild BuildOf(std::uint32_t Who, bool bStrongThere, bool bThinThere)
+{
+	std::uint32_t State = Who * 15485863u + 29u;
+	const float Drawn = GTPWinterClothes::Next(State);
+	if (Drawn < StrongShare)
+	{
+		return bStrongThere ? EBuild::Strong : EBuild::Normal;
+	}
+	return Drawn < StrongShare + ThinShare && bThinThere ? EBuild::Thin : EBuild::Normal;
+}
+
+/** The build of the body number Slot of a sex among those kept ready: the shares above from the first few bodies on. */
+inline EBuild BuildOfBody(int Slot, bool bStrongThere, bool bThinThere)
+{
+	constexpr EBuild N = EBuild::Normal, S = EBuild::Strong, T = EBuild::Thin;
+	constexpr EBuild Order[20] = {N, S, N, T, N, S, N, N, T, S, N, N, S, T, N, N, S, N, T, N};
+	const EBuild Is = Order[(Slot < 0 ? 0 : Slot) % 20];
+	return (Is == S && !bStrongThere) || (Is == T && !bThinThere) ? N : Is;
+}
+
+/** How badly a body of build Has suits somebody of build Wants: 0 it is his, 1 the next one, 2 strong for thin. */
+inline int Misfit(EBuild Wants, EBuild Has)
+{
+	return Wants == Has ? 0 : (Wants == EBuild::Normal || Has == EBuild::Normal ? 1 : 2);
+}
+
+/** The far mesh has one build: how much wider it is drawn, and how much deeper (little, the steps are drawn with it). */
+inline FSize FarSizeOf(const FSize& Size, EBuild Build)
+{
+	const float Side = Build == EBuild::Strong ? 1.12f : (Build == EBuild::Thin ? 0.93f : 1.f);
+	const float Front = Build == EBuild::Strong ? 1.04f : (Build == EBuild::Thin ? 0.98f : 1.f);
+	return {Size.Side * Side, Size.Front * Front, Size.Up};
+}
+
+/** His size on the body he was given near the player: one of another build is drawn as the far mesh was, he does not change. */
+inline FSize NearSizeOf(const FSize& Size, EBuild Wants, EBuild Has)
+{
+	const FSize His = FarSizeOf(Size, Wants);
+	const FSize Its = FarSizeOf(FSize(), Has);
+	return {His.Side / Its.Side, His.Front / Its.Front, His.Up};
+}
+} // namespace GTPBodyKinds

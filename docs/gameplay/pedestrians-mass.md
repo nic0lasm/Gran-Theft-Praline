@@ -434,6 +434,27 @@ quiet" or "BUSY ELSEWHERE, measure again": what the other programs took of the p
 too much), and what a calculation that never changes took before each flight. Two launches are compared only when that one took as long in
 both. For older logs, read "all the walking ... ms a frame".
 
+**Every head of the pack.** Each body kept ready near the player was given one of the first three heads of his sex, at random: the
+same face twice in most views. City Sample has six of each sex. `GTPBodyKinds.h` deals them like cards: all of them go round
+before one comes back, never the same twice running (`tools/pedestrians/body_kinds_test.cpp`). The heads are looked for in the
+project; the player's is left out (`CrowdHeadKeptForPlayer`, `m_004`), and so is a head none of the crowd's hair was bound to by
+Epic, since a groom only holds on the head it was bound to. `tools/pedestrians/more_heads_files.txt` lists what to copy for the
+missing ones (about 90 MB, out of Git): five heads for the men, six for the women. Log: `crowd: heads: ...`, with the heads dealt
+and those left out. `-CrowdHeads=0`: the first three, drawn, as before.
+
+**The same size near as from afar.** The bodies kept ready near the player had a height and a width of their own, drawn once:
+somebody who came near could grow by a tenth in one image. He now keeps his own (`GTPBodyKinds::SizeOf`): his height, and up to
+4 % broader or narrower across the shoulders only, since a body scaled from back to front takes longer steps than the way it goes.
+`-CrowdSameSize=0`: the size of the body, as before.
+
+**Strong and thin people.** Everybody had the same body of the pack. A quarter of the people are now strong and a fifth thin
+(`GTPBodyKinds::BuildOf`, from the person's number, always the same). Near the player the 46 bodies kept ready are dressed in the
+three builds, each with the clothes City Sample made for it, and somebody who comes near takes one of his build, his own again
+first. From afar the far mesh, which has one build, is drawn 12 % wider or 7 % narrower; when no body of his build is free he gets
+another one, drawn as wide as he was. The bodies are Epic content, out of Git: `tools/pedestrians/more_builds_files.txt` lists
+them (about 320 MB). A build the project lacks is not used. Log: `crowd: builds: ...`. `-CrowdBuilds=0`: one body for all.
+`tools/pedestrians/probe_bodies.py` (read only, in the editor) says beforehand whether the walks suit the three bodies.
+
 **The walkways must lead somewhere.** They stopped 60 m from the generated houses, in the middle of most side streets: at the end
 of rue Simon Maupin (the "rue des Archers" of the films) nobody could come round the corner, and all that was left hidden was
 further than the way allowed: 0 people sent in 74 s. `pedestrians.py --join 140` follows such a street to the next one (rue
