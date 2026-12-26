@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "GTPArms.h"
+#include "GTPFaceLife.h"
 #include "GTPFlinch.h"
 #include "GTPWalkLogic.h"
 #include "Subsystems/WorldSubsystem.h"
@@ -101,6 +102,20 @@ public:
 
 	/** The face of an assembled character (Dress), null without one. */
 	USkeletalMeshComponent* GetFace() const { return FaceComponent; }
+
+	/**
+	 * His face lives (GTPFaceAnim.h): it blinks, looks and speaks as SetFace says, for the price of a pose of its own; or it
+	 * follows the body as a garment does, eyes open. No effect without a face of the pack, or with -CrowdFaces=0. True when
+	 * it lives.
+	 */
+	bool SetFaceAlive(bool bAlive);
+	bool IsFaceAlive() const { return bFaceAlive; }
+	void SetFace(const GTPFaceLife::FFace& Look);
+	static bool FacesLive();
+	/** What a living face is made of at its level, for the log. */
+	FString SayFace() const;
+	/** Where the upper lid is from the head (cm), to know from the log whether it shuts; false when it cannot be read. */
+	bool GetLid(FVector& OutPlace) const;
 
 	/**
 	 * Hair as a mesh on the head of an assembled character, taken off by the next Dress. A static mesh is fixed to the
@@ -229,6 +244,8 @@ private:
 	TObjectPtr<UMeshComponent> GroomComponent;
 
 	bool bHairNear = false;
+
+	bool bFaceAlive = false;
 
 	bool bClothesShadow = true;
 	/** To each part of him, what bShadow and bClothesShadow give it. */
