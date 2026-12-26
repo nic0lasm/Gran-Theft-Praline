@@ -26,7 +26,7 @@ from PIL import Image, ImageDraw
 sys.path.insert(1, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import signs
 import street
-from panel import JOIN, SKIRT, Mesh, add_front, corners, join_of, relief, to_world, write_glb
+from panel import JOIN, SKIRT, Mesh, add_dormers, add_front, corners, join_of, relief, to_world, write_glb
 from rectify import PX, extend, more_walls, walls
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -79,6 +79,24 @@ def clear_haze(img, y_top, top):
         line = grey + tint + (f[y] - grey - tint) * 0.45      # colour fringes of the lens
         f[y] += w * ((line - h) * gain + hi - f[y])
     return np.clip(f, 0, 255).astype(np.uint8)
+
+
+def roof_strip(upper, y_top, top, attic, w):
+    """Foot of the roof above the eaves: plain slate with its seams, and the dormers cut out of the picture
+    of the storeys along their outline (the sky between them would be painted on the wall of the map)."""
+    h = int(round((attic["top"] - top) * PX))
+    out = np.full((h, w, 3), attic["roof"], np.float32)
+    out *= 1 + 0.05 * np.sin(np.arange(h) * 2 * np.pi / (0.22 * PX))[:, None, None]       # rows of slates
+    out[:, ::int(0.6 * PX)] *= 0.8
+    for d in attic.get("dormers", []):
+        line = np.array(d["line"], np.float32)
+        mask = np.zeros((h, w), np.uint8)
+        cv2.fillPoly(mask, [np.round((line * [1, -1] + [0, attic["top"]]) * PX).astype(np.int32)], 255)
+        a, b = int(line[:, 0].min() * PX), min(int(line[:, 0].max() * PX) + 1, w)
+        x, y = int((line[:, 0].min() + d.get("from", 0)) * PX), int(round((y_top - attic["top"]) * PX))
+        m = cv2.GaussianBlur(mask, (3, 3), 0)[:, a:b, None] / 255.0
+        out[:, a:b] = upper[y:y + h, x:x + b - a] * m + out[:, a:b] * (1 - m)
+    return np.clip(out, 0, 255).astype(np.uint8)
 
 
 def blend_down(low, wall, join):
@@ -199,11 +217,13 @@ def picture(fronts, spec, block, strip, low_px):
         ref = img[row(17.5):row(5.5)]
         at = block["cornice"] if spec["cornice"] is True else spec["cornice"]
         img[a:b] = match(tile_to(strip(at), w, b - a), ref)
-    img = img[top:]
+    whole, img = img, img[top:]
     if "street" in spec:
         img = cv2.resize(img, (w, int(round((spec["top"] - JOIN) * PX))), interpolation=cv2.INTER_CUBIC)
     h = row(spec["top"]) - row(block["attic"]["top"])
-    if h > 0:
+    if h > 0 and "roof" in block["attic"]:
+        img = np.concatenate([roof_strip(whole, y_top, spec["top"], block["attic"], w), img])
+    elif h > 0:
         img = np.concatenate([tile_to(strip(block["attic"]), w, h).astype(np.uint8), img])
     return dict(high=img, low=low, low_px=low_px, top=block["attic"]["top"])
 
@@ -294,6 +314,7 @@ def build(block_name, src, out):
             px, head = (p["low_px"], JOIN) if low else (p["px"], p["top"])
             return [(x + u * px) / size[0], (y + (head - v) * px) / size[1]]
         add_front(mesh, wall, spec, us, ys, cells, uv_of, lambda y: to_world(y, spec, here, wall["y_cut"]))
+        add_dormers(mesh, wall, spec, here["attic"], uv_of)
         area += spec["L"] * (ys[-1] - ys[0])
     os.makedirs(out, exist_ok=True)
     name = "SM_PhotoFronts_" + block_name.replace("-", "_")
