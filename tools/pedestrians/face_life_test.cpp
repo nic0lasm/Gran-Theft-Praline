@@ -173,6 +173,43 @@ int main()
 		std::vector<char> Five(5, 0);
 		Check(Choose(Rules, Same, Five, 5) == 2, "never more than the most, even at the same distance");
 	}
+	{
+		// Five people come within reach in the same frame, and one more is alive already and goes.
+		const std::vector<float> Away = {400.f, 300.f, 500.f, 200.f, 350.f, -1.f};
+		std::vector<char> Had = {0, 0, 0, 0, 0, 1}, Alive;
+		const FRules Rules;
+		FTurns Turns;
+		std::vector<int> Order, At;
+		int MostInOne = 0;
+		bool bSlept = false;
+		for (int Frame = 0; Frame < 240; ++Frame)
+		{
+			Alive = Had;
+			Choose(Rules, Away, Alive, 6);
+			Turns.Let(Dt, Away, Had, Alive, 6);
+			int Woken = 0;
+			for (int I = 0; I < 6; ++I)
+			{
+				if (Alive[static_cast<std::size_t>(I)] && !Had[static_cast<std::size_t>(I)])
+				{
+					++Woken;
+					Order.push_back(I);
+					At.push_back(Frame);
+				}
+			}
+			MostInOne = std::max(MostInOne, Woken);
+			bSlept = bSlept || (Frame == 0 && !Alive[5]);
+			Had = Alive;
+		}
+		Check(MostInOne == 1 && Order == std::vector<int>({3, 1, 4, 0, 2}), "one face wakes at a time, the nearest first");
+		bool bApart = At.size() == 5 && At[0] == 0;
+		for (std::size_t I = 1; I < At.size(); ++I)
+		{
+			bApart = bApart && At[I] - At[I - 1] >= 30 && At[I] - At[I - 1] <= 31;
+		}
+		Check(bApart, "the first at once, the others half a second apart");
+		Check(bSlept, "who goes back to sleep does not wait");
+	}
 	std::printf("%s\n", Failures == 0 ? "all good" : "FAILED");
 	return Failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

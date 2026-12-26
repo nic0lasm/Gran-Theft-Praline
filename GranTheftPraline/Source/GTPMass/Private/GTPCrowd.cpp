@@ -69,6 +69,9 @@
 #include "MassTrafficFragments.h"
 #endif
 
+#include <algorithm>
+#include <vector>
+
 DEFINE_LOG_CATEGORY_STATIC(LogGTPCrowd, Log, All);
 
 namespace GTPCrowdLocal
@@ -248,12 +251,23 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	bHeads = AllHeads != 0;
 	GTPCrowdSwitch::Read(TEXT("CrowdFacesMost"), FaceRules.Most);
 	FaceRules.Most = FMath::Clamp(FaceRules.Most, 0, 24);
+	GTPCrowdSwitch::Read(TEXT("CrowdFeetHeld"), FeetHeld);
+	FeetHeld = FMath::Clamp(FeetHeld, 0, 24);
+	int32 WayLean = 1;
+	GTPCrowdSwitch::Read(TEXT("CrowdWayLean"), WayLean);
+	bWayLean = WayLean != 0;
 	int32 SameSize = 1;
 	GTPCrowdSwitch::Read(TEXT("CrowdSameSize"), SameSize);
 	bSameSize = SameSize != 0;
 	int32 Builds = 1;
 	GTPCrowdSwitch::Read(TEXT("CrowdBuilds"), Builds);
 	bBuilds = Builds != 0;
+	int32 SameHair = 1;
+	GTPCrowdSwitch::Read(TEXT("CrowdSameHair"), SameHair);
+	bSameHair = SameHair != 0;
+	int32 FarHairMetres = 90;
+	GTPCrowdSwitch::Read(TEXT("CrowdFarHairMetres"), FarHairMetres);
+	FarHairWithin = 100.f * static_cast<float>(FMath::Clamp(FarHairMetres, 0, 400));
 	int32 Flow = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdFlow="), Flow);
 	bFlow = Flow != 0;
@@ -371,6 +385,8 @@ void UGTPCrowdSubsystem::Deinitialize()
 		InstanceActor = nullptr;
 	}
 	FarInstances.Reset();
+	FarHairInstances.Reset();
+	FarHairFree.Reset();
 	Super::Deinitialize();
 }
 
@@ -810,6 +826,7 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 	{
 		FindBuilds();
 	}
+	bSameHair = bSameHair && bHair && bColours && bFarPeople && bUnseen && FindSameHair();
 	int32 PeopleOf[GTPBodyKinds::NumBuilds] = {0, 0, 0};
 	const FVector Nowhere(0.f, 0.f, -100000.f);
 	FRandomStream Kept(GTPCrowdLocal::ColourSeed + 7);
@@ -847,6 +864,11 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 			++LooksPassedOver;
 		}
 		Look.InstanceIndex = Far->AddInstance(FTransform(FRotator::ZeroRotator, Nowhere, BaseScale * Look.Scale), false);
+		if (bSameHair)
+		{
+			Look.HairShade = static_cast<uint8>(GTPCrowdHair::ShadeOf(Look.Colours));
+			WearFarHair(Look, DrawHair(Look.FarBody, GTPCrowdHair::DrawnBy(static_cast<uint32>(Index))));
+		}
 		if (FAgentRadiusFragment* Radius = EntityManager.GetFragmentDataPtr<FAgentRadiusFragment>(Entity))
 		{
 			Radius->Radius = ObstacleRadius;
@@ -1731,8 +1753,9 @@ void UGTPCrowdSubsystem::ReportDodges(int32 InWay, int32 Leapt, int32 Ran, int32
 	MostRunnersAtKerb = FMath::Max(MostRunnersAtKerb, HeldAtKerb);
 }
 
-void UGTPCrowdSubsystem::ReportFar(int32 Walking, int32 Standing, int32 Changed)
+void UGTPCrowdSubsystem::ReportFar(int32 Walking, int32 Standing, int32 Changed, int32 HairShown)
 {
+	FarHairNow = HairShown;
 	FarWalkingNow = Walking;
 	FarStandingNow = Standing;
 	FarChanges += Changed;
@@ -2157,7 +2180,8 @@ void UGTPCrowdRepresentationProcessor::Execute(FMassEntityManager& EntityManager
 	const float FrameRate = Crowd->GetFarFrameRate();
 	const float ClipSpeed = Crowd->GetFarWalkSpeed();
 	const double Now = Context.GetWorld()->GetTimeSeconds();
-	int32 WalkingCount = 0, StandingCount = 0, ChangedCount = 0;
+	const double HairWithin = FMath::Square(static_cast<double>(Crowd->GetFarHairWithin()));
+	int32 WalkingCount = 0, StandingCount = 0, ChangedCount = 0, HairShown = 0;
 	Query.ForEachEntityChunk(Context, [&](FMassExecutionContext& Chunk)
 	{
 		const TConstArrayView<FGTPCrowdWalkerFragment> Walkers = Chunk.GetFragmentView<FGTPCrowdWalkerFragment>();
@@ -2177,10 +2201,25 @@ void UGTPCrowdRepresentationProcessor::Execute(FMassEntityManager& EntityManager
 				? FTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, -100000.f), FVector(0.01f))
 				: FTransform(FRotator(0.f, W.Yaw + YawOffset, 0.f), FVector(W.Location.X, W.Location.Y, W.GroundZ), BaseScale * FVector(Size.Side, Size.Front, Size.Up));
 			Body->UpdateInstanceTransform(L.InstanceIndex, Transform, true, false, true);
+			// His hair goes with him, moved by the same numbers in its own material; put away once when he is near or far off.
+			UInstancedStaticMeshComponent* Hair = bMoves ? Crowd->GetFarHair(L) : nullptr;
+			const bool bHairHere = Hair && !bHidden && FVector::DistSquared2D(W.Location, Player) < HairWithin;
+			if (Hair && (bHairHere || L.bHairShown))
+			{
+				Hair->UpdateInstanceTransform(L.HairInstance, bHairHere ? Transform : FTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, -100000.f), FVector(0.01f)), true, false, true);
+			}
+			const bool bHairNew = bHairHere && !L.bHairShown;
+			L.bHairShown = bHairHere;
+			HairShown += bHairHere ? 1 : 0;
 			if (!bMoves || bHidden)
 			{
 				continue;
 			}
+			const auto TellHair = [&L, Hair]()
+			{
+				const TArray<float, TInlineAllocator<GTPFarPeople::CustomFloats>> Told{L.FarPlayback.FirstFrame, L.FarPlayback.Frames, L.FarPlayback.Rate, L.FarPlayback.Looping, L.FarPlayback.StartTime};
+				Hair->SetCustomData(L.HairInstance, Told, false);
+			};
 			// What he does, told to the material only when it changes (GTPFarPeople.h). Who runs away walks very fast:
 			// there is no run in the textures.
 			const bool bStands = W.Speed < GTPFarPeople::StandingSpeed;
@@ -2189,6 +2228,10 @@ void UGTPCrowdRepresentationProcessor::Execute(FMassEntityManager& EntityManager
 			const float Rate = bStands ? 1.f : GTPFarPeople::WalkRate(W.Speed, ClipSpeed, Size.Front);
 			if (L.bFarPlaying && !GTPFarPeople::MustChange(L.FarPlayback, Clip, Rate))
 			{
+				if (bHairNew)
+				{
+					TellHair();
+				}
 				continue;
 			}
 			const float Phase = L.bFarPlaying ? GTPFarPeople::PhaseAt(L.FarPlayback, Now, FrameRate) : GTPFarPeople::FirstPhase(L.InstanceIndex);
@@ -2203,11 +2246,15 @@ void UGTPCrowdRepresentationProcessor::Execute(FMassEntityManager& EntityManager
 				Told.Append({Top.R, Top.G, Top.B, Bottom.R, Bottom.G, Bottom.B});
 			}
 			Body->SetCustomData(L.InstanceIndex, Told, false);
+			if (bHairHere)
+			{
+				TellHair();
+			}
 		}
 	});
 	if (bMoves)
 	{
-		Crowd->ReportFar(WalkingCount, StandingCount, ChangedCount);
+		Crowd->ReportFar(WalkingCount, StandingCount, ChangedCount, HairShown);
 	}
 }
 
@@ -2454,6 +2501,7 @@ void UGTPCrowdSubsystem::SetupNearActors(UWorld& InWorld)
 		{
 			NextSex = bSexes ? Slot % 2 : INDEX_NONE;
 			NextBuild = bSexes && bBuilds ? GTPBodyKinds::BuildOfBody(Slot / 2, bBuildThere[Slot % 2][1], bBuildThere[Slot % 2][2]) : GTPBodyKinds::EBuild::Normal;
+			NextHair = bSameHair && bSexes ? DrawHair(Slot % 2, GTPCrowdHair::DrawnByBody(Slot / 2)) : GTPCrowdHair::None;
 			DressFromCitySample(Actor);
 			NextSex = INDEX_NONE;
 		}
@@ -2484,6 +2532,8 @@ void UGTPCrowdSubsystem::SetupNearActors(UWorld& InWorld)
 		NearBuild.Add(NextBuild);
 		NearOwnWalk.Add(GTPBodyKinds::WalkOfBody(BodiesOf[bLastWoman ? 1 : 0][static_cast<int32>(NextBuild)]++, bLastWoman, NextBuild, bWalkThere));
 		NextBuild = GTPBodyKinds::EBuild::Normal;
+		NearHair.Add(NextHair);
+		NextHair = GTPCrowdHair::None;
 		NearTrim.AddDefaulted();
 		NearLast.Add(INDEX_NONE);
 		NearFreeSince.Add(0.0);
@@ -3258,6 +3308,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				FaceAlive.RemoveAt(Slot);
 				LidOf = INDEX_NONE;
 				NearBuild.RemoveAt(Slot);
+				NearHair.RemoveAt(Slot);
 				NearOwnWalk.RemoveAt(Slot);
 				NearTrim.RemoveAt(Slot);
 				NearLast.RemoveAt(Slot);
@@ -3373,9 +3424,9 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			break;
 		}
 		// A body of the sex he has from afar, when one is free.
-		if (const FGTPCrowdLookFragment* Far = bUnseen && bFarPeople ? LookOf(EntityIndex) : nullptr)
+		if (FGTPCrowdLookFragment* Far = bUnseen && bFarPeople ? LookOf(EntityIndex) : nullptr)
 		{
-			// His own if he had one, else one of his build, else the one that nobody has had for longest: the last one left may be
+			// His own if he had one, else one of his build and his hair, else the one that nobody has had for longest: the last one left may be
 			// asked for again.
 			int32 Best = INDEX_NONE;
 			int32 BestMisfit = 0;
@@ -3391,7 +3442,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 					++SameBodyAgain;
 					break;
 				}
-				const int32 Misfit = GTPBodyKinds::Misfit(Far->Build, NearBuild[Slot]);
+				const int32 Misfit = 2 * GTPBodyKinds::Misfit(Far->Build, NearBuild[Slot]) + (bSameHair ? HairMisfit(Far->FarBody, Far->Hair, NearHair[Slot]) : 0);
 				if (Best == INDEX_NONE || Misfit < BestMisfit || (Misfit == BestMisfit && bColours && NearFreeSince[Slot] < NearFreeSince[Best]))
 				{
 					Best = Slot;
@@ -3412,6 +3463,16 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			}
 			++BodiesGiven;
 			BodiesOfAnotherBuild += Far->Build != NearBuild[Free] ? 1 : 0;
+			if (bSameHair)
+			{
+				const int32 Fit = HairMisfit(Far->FarBody, Far->Hair, NearHair[Free]);
+				(Fit == 0 ? HairAsAfar : Fit == 1 ? HairSameShape : HairOther)++;
+				if (Fit != 0 && NearWoman[Free] == (Far->FarBody == 1))
+				{
+					// He goes on with the hair he was seen with near by.
+					WearFarHair(*Far, NearHair[Free]);
+				}
+			}
 		}
 		NearEntity[Free] = EntityIndex;
 		NearFaces[Free].Begin(static_cast<uint32>(EntityIndex));
@@ -3497,6 +3558,11 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				SlipSum = SlipAlong = SlipAcross = StepSeconds = 0.0;
 				StepCount = StepsSlipped = 0;
 			}
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: feet held: %s; %d people now of %d at most; their feet slip %.1f cm a step (%.0f %% over 10 cm, %d steps), left alone they would %.1f; bodies turned the way they go: %s, %.1f degrees on average, %.0f at most"),
+				FeetHeld > 0 ? TEXT("on") : TEXT("off (CrowdFeetHeld=0)"), HeldNow, FeetHeld, HeldSteps > 0 ? HeldSlip / HeldSteps : 0.0, HeldSteps > 0 ? 100.0 * HeldSlipped / HeldSteps : 0.0, HeldSteps,
+				HeldAloneSteps > 0 ? HeldAlone / HeldAloneSteps : 0.0, bWayLean ? TEXT("on") : TEXT("off (CrowdWayLean=0)"), LeanCount > 0 ? LeanSum / LeanCount : 0.0, LeanMost);
+			HeldSlip = HeldAlone = LeanSum = LeanMost = 0.0;
+			HeldSteps = HeldAloneSteps = HeldSlipped = LeanCount = 0;
 			TellErrands();
 			TellNatures();
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: notice: %s; somebody turned his head to the player %d times since the start"),
@@ -3505,10 +3571,15 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				bColours ? TEXT("the same from afar and near") : TEXT("those of the body (-CrowdColours=0)"), BodiesColoured, GarmentsDyed, SameBodyAgain, LooksPassedOver);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: builds: %s; %d bodies given since the start, %d of another build for want of a free one"),
 				bBuilds ? TEXT("on") : TEXT("off (-CrowdBuilds=0)"), BodiesGiven, BodiesOfAnotherBuild);
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: same hair: %s; bodies given with the hair he had from afar %d, with the same outline %d, with another %d; %d wear far hair now, within %.0f m"),
+				bSameHair ? TEXT("on") : TEXT("off (CrowdSameHair=0, or see the line crowd: same hair of the start)"), HairAsAfar, HairSameShape, HairOther, FarHairNow, FarHairWithin / 100.f);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: hair on the head: for the width of the bodies it was up to %.1f cm off, put right unless CrowdHairOnHead=0"), HairWasOff);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: faces: %s; %d live now, %d at most of %d, within %.0f m; woken %d times, %.2f ms the slowest; an upper lid went %.2f cm when it shut%s"),
-				AGTPPedestrian::FacesLive() ? TEXT("on") : TEXT("off (-CrowdFaces=0)"), FacesNow, MostFaces, FaceRules.Most, FaceRules.Within / 100.f, FacesWoken, 1000.0 * SlowestWake, LidMoved,
+				AGTPPedestrian::FacesLive() ? TEXT("on") : TEXT("off (-CrowdFaces=0)"), FacesNow, MostFaces, FaceRules.Most, FaceRules.Within / 100.f, FacesWoken, SlowestWake, LidMoved,
 				FacesWoken > 20 && LidMoved < 0.2 ? TEXT(": THE FACES DO NOT ANSWER") : TEXT(""));
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: faces waking: %s; the first pose takes %.2f ms of the game thread on average (%.2f at most), it is there after %.2f (%.2f at most); %d of the %d frames that made one were under 58 a second; %d faces made one at the start, there after %.2f ms (%.2f at most)"),
+				AGTPPedestrian::FacesReady() ? TEXT("prepared, one at a time") : TEXT("all at once (CrowdFacesReady=0)"), WakesTimed > 0 ? WakeSum / WakesTimed : 0.0, SlowestWake,
+				WakesTimed > 0 ? WakeWhole / WakesTimed : 0.0, SlowestWhole, SlowWakes, WakesTimed, AheadTimed, AheadTimed > 0 ? AheadSum / AheadTimed : 0.0, SlowestAhead);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: street things: %s; %d known around the player in %d squares, looking for them takes %.2f ms at most; %d people beside their line for one now, %d without a way past; %d drawn within one now (most at once %d)"),
 				bThings ? TEXT("walked round") : TEXT("walked through (-CrowdThings=0)"), static_cast<int32>(StreetScan.GetStore().Num()), static_cast<int32>(StreetScan.GetStore().NumSquares()),
 				StreetScan.GetSlowest(), GoingRoundThing, NoWayPastThing, DrawnInThing, MostDrawnInThing);
@@ -3621,7 +3692,23 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 		{
 			LookForBump(Slot, *W, Drawn);
 		}
-		Actor->SetActorLocationAndRotation(Drawn, FRotator(0.f, W->Yaw, 0.f), false, nullptr, ETeleportType::None);
+		FLegs& Own = NearLegs[Slot];
+		if (bWayLean && Own.bPlaced && DeltaTime > UE_KINDA_SMALL_NUMBER)
+		{
+			// Let past or on his way back to his line he goes a little aside: he looks where he goes, he is not a crab.
+			const double Heading = FMath::DegreesToRadians(static_cast<double>(W->Yaw));
+			const FVector Went = (Drawn - Own.Place) / DeltaTime;
+			const bool bGoes = Own.bWalks && Went.Size2D() < 700.0;
+			Own.Lean = GTPFootHold::TurnTowards(Own.Lean, bGoes ? static_cast<float>(Went.X * FMath::Cos(Heading) + Went.Y * FMath::Sin(Heading)) : 0.f,
+				bGoes ? static_cast<float>(Went.Y * FMath::Cos(Heading) - Went.X * FMath::Sin(Heading)) : 0.f, DeltaTime);
+			if (bGoes)
+			{
+				LeanSum += FMath::Abs(Own.Lean);
+				LeanMost = FMath::Max(LeanMost, static_cast<double>(FMath::Abs(Own.Lean)));
+				++LeanCount;
+			}
+		}
+		Actor->SetActorLocationAndRotation(Drawn, FRotator(0.f, W->Yaw + Own.Lean, 0.f), false, nullptr, ETeleportType::None);
 		// The economy of the legacy pedestrians and of the AI cars, which the near characters of the crowd never had:
 		// beyond NearDetailDistance no shadow and a coarser level, and a pose refreshed less often with distance (the
 		// garments and the face follow the body's pose, so they are refreshed at the body's rate).
@@ -3648,7 +3735,18 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 		}
 		if (AGTPPedestrian::BlendsLoops())
 		{
+			Own.bLooked = false;
 			MoveLegs(Slot, Actor, *W, Drawn, PlayerDistance, DeltaTime);
+			for (int32 Side = 0; Side < 2 && !Own.bLooked; ++Side)
+			{
+				// He stands, runs or is not one of those held: his feet go back to where the loops have them.
+				Own.Hold[Side].Forget();
+				if (Own.Hold[Side].IsOff())
+				{
+					Own.Hold[Side].Let(DeltaTime);
+					Actor->HoldFoot(Side, FVector(Own.Hold[Side].GetX(), Own.Hold[Side].GetY(), 0.0));
+				}
+			}
 			bool bSpeaks = false;
 			const GTPArms::EGesture Gesture = bLife ? GestureOf(*W, bSpeaks) : GTPArms::EGesture::None;
 			if (bNotice)
@@ -3711,7 +3809,15 @@ void UGTPCrowdSubsystem::LiveFaces(float DeltaTime)
 		const float Away = bMay ? GTPWalk::Distance(At, Sight.Eye) : -1.f;
 		FaceAway[Slot] = bMay && (Away < 200.f || GTPWalk::IsLookedAt(Sight, At)) ? Away : -1.f;
 	}
+	const bool bTurns = AGTPPedestrian::FacesReady();
+	FaceHad = FaceAlive;
 	FacesNow = GTPFaceLife::Choose(FaceRules, FaceAway, FaceAlive, Count);
+	if (bTurns)
+	{
+		FacesNow = FaceTurns.Let(DeltaTime, FaceAway, FaceHad, FaceAlive, Count);
+	}
+	// The frame that made a first pose is the one after it was asked for, and its length is known in the one after that.
+	SlowWakes += ++WokenAgo == 2 && DeltaTime > 1.f / 58.f ? 1 : 0;
 	MostFaces = FMath::Max(MostFaces, FacesNow);
 	for (int32 Slot = 0; Slot < Count; ++Slot)
 	{
@@ -3720,6 +3826,11 @@ void UGTPCrowdSubsystem::LiveFaces(float DeltaTime)
 		{
 			continue;
 		}
+		double WakeGame = 0.0, WakeAll = 0.0;
+		if (Actor->TakeFaceCost(WakeGame, WakeAll))
+		{
+			TellWake(*Actor, WakeGame, WakeAll, !FaceAlive[Slot]);
+		}
 		if (FaceAlive[Slot] != Actor->IsFaceAlive())
 		{
 			const double Began = FPlatformTime::Seconds();
@@ -3727,10 +3838,11 @@ void UGTPCrowdSubsystem::LiveFaces(float DeltaTime)
 			if (bLives)
 			{
 				++FacesWoken;
-				SlowestWake = FMath::Max(SlowestWake, FPlatformTime::Seconds() - Began);
-				if (FacesWoken == 1)
+				WokenAgo = 0;
+				if (!bTurns)
 				{
-					GTP_TRACE(LogGTPCrowd, TEXT("crowd: faces: the first that lives: %s"), *Actor->SayFace());
+					const double Took = 1000.0 * (FPlatformTime::Seconds() - Began);
+					TellWake(*Actor, Took, Took, false);
 				}
 			}
 			if (LidOf == Slot)
@@ -3768,9 +3880,40 @@ void UGTPCrowdSubsystem::LiveFaces(float DeltaTime)
 		NearFaces[Slot].Advance(DeltaTime, Asked);
 		Actor->SetFace(NearFaces[Slot].Get());
 	}
+	// The bodies are dressed once, at the start: each face makes one pose then, a body a frame, and the rig is ready long
+	// before anybody comes near. The next frame finds it awake for nobody and puts it back to sleep, above.
+	if (bTurns && FacesPrepared < Count)
+	{
+		AGTPPedestrian* Next = NearActors[FacesPrepared++];
+		if (Next && !Next->IsFaceAlive())
+		{
+			Next->SetFaceAlive(true);
+		}
+	}
 }
 
-void UGTPCrowdSubsystem::ReadFeet(FLegs& Legs, GTPGait::FTrim* Trim, const AGTPPedestrian& Actor, GTPGait::FFootSpeed& Feet, const TCHAR* What, float DeltaTime)
+void UGTPCrowdSubsystem::TellWake(const AGTPPedestrian& Actor, double Game, double Whole, bool bAhead)
+{
+	if (!bFaceSaid)
+	{
+		bFaceSaid = true;
+		GTP_TRACE(LogGTPCrowd, TEXT("crowd: faces: the first that lives: %s"), *Actor.SayFace());
+	}
+	if (bAhead)
+	{
+		++AheadTimed;
+		AheadSum += Whole;
+		SlowestAhead = FMath::Max(SlowestAhead, Whole);
+		return;
+	}
+	++WakesTimed;
+	WakeSum += Game;
+	WakeWhole += Whole;
+	SlowestWake = FMath::Max(SlowestWake, Game);
+	SlowestWhole = FMath::Max(SlowestWhole, Whole);
+}
+
+void UGTPCrowdSubsystem::ReadFeet(FLegs& Legs, GTPGait::FTrim* Trim, AGTPPedestrian& Actor, GTPGait::FFootSpeed& Feet, const TCHAR* What, bool bHolds, float DeltaTime)
 {
 	static const FName Bones[2] = {FName(TEXT("foot_l")), FName(TEXT("foot_r"))};
 	const USkeletalMeshComponent* Body = Actor.GetBody();
@@ -3784,13 +3927,33 @@ void UGTPCrowdSubsystem::ReadFeet(FLegs& Legs, GTPGait::FTrim* Trim, const AGTPP
 	const float Tall = FMath::Max(static_cast<float>(Actor.GetActorScale3D().Z), 0.5f);
 	static const FName Balls[2] = {FName(TEXT("ball_l")), FName(TEXT("ball_r"))};
 	const bool bBalls = Body->GetBoneIndex(Balls[0]) != INDEX_NONE && Body->GetBoneIndex(Balls[1]) != INDEX_NONE;
+	const bool bHeld = bHolds && bBalls;
+	Legs.bLooked = bHeld;
+	HeldNow += bHeld ? 1 : 0;
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
+		// What this pose had of it: the loop is read without.
+		const FVector Had = bHeld ? Actor.GetFootOff(Side) : FVector::ZeroVector;
 		if (bBalls)
 		{
 			// As it is seen: the body is where it is drawn in this frame, and so is the pose.
 			const FVector Ball = Body->GetSocketLocation(Balls[Side]);
 			GTPGait::FPlanted::FStep Step;
+			if (bHeld)
+			{
+				GTPFootHold::FHold& Hold = Legs.Hold[Side];
+				if (Hold.Look(static_cast<float>(Ball.X), static_cast<float>(Ball.Y), static_cast<float>(Had.X), static_cast<float>(Had.Y), static_cast<float>(Ball.Z - Root.Z) / Tall,
+					static_cast<float>(Forward.X), static_cast<float>(Forward.Y), Legs.Speed, DeltaTime, Step))
+				{
+					HeldAlone += FMath::Sqrt(FMath::Square(Step.Along) + FMath::Square(Step.Across));
+					++HeldAloneSteps;
+					if (Trim && Feet.IsKnown())
+					{
+						Trim->Step(Legs.Speed * Step.Seconds - Step.Along, Legs.Speed * Step.Seconds);
+					}
+				}
+				Actor.HoldFoot(Side, FVector(Hold.GetX(), Hold.GetY(), 0.0));
+			}
 			if (Legs.Planted[Side].Look(static_cast<float>(Ball.X), static_cast<float>(Ball.Y), static_cast<float>(Ball.Z - Root.Z) / Tall,
 				static_cast<float>(Forward.X), static_cast<float>(Forward.Y), Legs.Speed, DeltaTime, Step))
 			{
@@ -3801,14 +3964,17 @@ void UGTPCrowdSubsystem::ReadFeet(FLegs& Legs, GTPGait::FTrim* Trim, const AGTPP
 				StepSeconds += Step.Seconds;
 				StepsSlipped += Slip > 10.0 ? 1 : 0;
 				++StepCount;
-				if (Trim && Feet.IsKnown())
+				HeldSlip += bHeld ? Slip : 0.0;
+				HeldSteps += bHeld ? 1 : 0;
+				HeldSlipped += bHeld && Slip > 10.0 ? 1 : 0;
+				if (Trim && !bHeld && Feet.IsKnown())
 				{
 					// What his feet went back under him during the step, against what he went over the ground.
 					Trim->Step(Legs.Speed * Step.Seconds - Step.Along, Legs.Speed * Step.Seconds);
 				}
 			}
 		}
-		const FVector Foot = Body->GetSocketLocation(Bones[Side]) - Root;
+		const FVector Foot = Body->GetSocketLocation(Bones[Side]) - Root - Had;
 		const float Ahead = static_cast<float>(FVector::DotProduct(Foot, Forward)) / Tall;
 		const float Height = static_cast<float>(Foot.Z) / Tall;
 		if (Legs.bFeet && DeltaTime > 0.f)
@@ -3872,7 +4038,8 @@ void UGTPCrowdSubsystem::MoveHead(FLegs& Legs, AGTPPedestrian* Actor, const FGTP
 	const bool bBusy = bReads || W.Walker.FleeTimeLeft > 0.f || W.Walker.DodgeTimeLeft > 0.f || W.Walker.Down > 0.f
 		|| (W.Walker.Pause > 0.f && (W.Walker.PauseKind == GTPWalk::EPause::HandsUp || W.Walker.PauseKind == GTPWalk::EPause::Gawk));
 	LookedAtPlayer += GTPGaze::Step(Legs.Gaze, Seen, Legs.bWalks || W.Errand.IsOn(), bBusy, ReactionRng.Next(), DeltaTime, GTPGaze::FSettings()) ? 1 : 0;
-	Actor->TurnHead(Legs.Gaze.Yaw);
+	// The body is turned a little already: the head has that much less to do.
+	Actor->TurnHead(Legs.Gaze.Yaw - Legs.Lean);
 }
 
 UGTPCrowdSubsystem::FCardCost UGTPCrowdSubsystem::CountCard() const
@@ -3920,6 +4087,27 @@ void UGTPCrowdSubsystem::SharePoses(float DeltaTime)
 		Pose.bInPicture = GTPWalk::IsLookedAt(Sight, At) || GTPWalk::Distance(At, Sight.Eye) < 200.f;
 	}
 	PoseShare.Give(PoseRules, NearPoses, Care);
+	// The nearest of those in the picture: their feet are looked at.
+	HeldNow = 0;
+	std::vector<float> Far;
+	for (const GTPPoseShare::FPerson& Pose : NearPoses)
+	{
+		if (Pose.bInPicture)
+		{
+			Far.push_back(Pose.Distance);
+		}
+	}
+	float Within = FeetHeld > 0 ? NearRadius * 2.f : -1.f;
+	if (FeetHeld > 0 && static_cast<int32>(Far.size()) > FeetHeld)
+	{
+		std::nth_element(Far.begin(), Far.begin() + (FeetHeld - 1), Far.end());
+		Within = Far[static_cast<std::size_t>(FeetHeld - 1)];
+	}
+	for (int32 Slot = 0; Slot < NearActors.Num(); ++Slot)
+	{
+		const GTPPoseShare::FPerson& Pose = NearPoses[static_cast<std::size_t>(Slot)];
+		NearLegs[Slot].bMayHold = Pose.bInPicture && Pose.Distance <= Within;
+	}
 	const float Poses = GTPPoseShare::PosesAnImage(NearPoses, DeltaTime);
 	PosesNow = Poses;
 	PosesSum += Poses;
@@ -3993,7 +4181,7 @@ void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPC
 	// Read where the pose is made anew every frame, and once he is at his pace.
 	if (bSame && PlayerDistance < 1400.f && Actor->GetAnimInterval() <= 0.f && Actor->GetBody() && Actor->GetBody()->WasRecentlyRendered(0.1f) && FMath::Abs(Stride.Rate - Legs.Rate) < 0.05f)
 	{
-		ReadFeet(Legs, bRuns ? nullptr : &NearTrim[Slot], *Actor, Feet, bRuns ? TEXT("run") : TEXT("walk"), DeltaTime);
+		ReadFeet(Legs, bRuns ? nullptr : &NearTrim[Slot], *Actor, Feet, bRuns ? TEXT("run") : TEXT("walk"), Legs.bMayHold && !bRuns, DeltaTime);
 	}
 	else
 	{
@@ -4144,6 +4332,12 @@ void UGTPCrowdSubsystem::FindHair()
 			Entry->bMeshIsSkinned = Asset.AssetClassPath == SkinnedMeshClass;
 		}
 	}
+	// The hair of a balding man does not hold at the distance people are seen from in the street: its cards let the skull
+	// through in dots, its far mesh in a square patch (film of 26/12, 3 m from the camera). He has another style.
+	int32 HairLoss = 0;
+	GTPCrowdSwitch::Read(TEXT("CrowdHairLoss"), HairLoss);
+	const int32 NotWorn = HairLoss != 0 ? 0 : HairStyles[0].RemoveAll([](const FHairStyle& Style) { return Style.Style == TEXT("HairLoss"); });
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd hair: balding men: %s"), HairLoss != 0 ? TEXT("in the street (CrowdHairLoss=1)") : NotWorn > 0 ? TEXT("none, the style is left out (CrowdHairLoss=1: in the street)") : TEXT("the style is not in the project"));
 	for (int32 Sex = 0; Sex < 2; ++Sex)
 	{
 		FString List;
@@ -4284,6 +4478,160 @@ void UGTPCrowdSubsystem::FindHeads()
 	}
 }
 
+namespace GTPCrowdLocal
+{
+	/** A number that says how much the colour of the hair varies from lock to lock, or between which values: not the colour. */
+	bool IsLimit(const FString& Scalar)
+	{
+		return Scalar.Contains(TEXT("Variation")) || Scalar.EndsWith(TEXT("Min")) || Scalar.EndsWith(TEXT("Max"));
+	}
+}
+
+bool UGTPCrowdSubsystem::FindSameHair()
+{
+	if (!bHairLooked)
+	{
+		FindHair();
+	}
+	// City Sample's hair for its own far people: the caps the near bodies wear past ten metres, moved by the textures that
+	// move the far man and woman, beside them (tools/pedestrians/far_hair_files.txt).
+	const FString Folder = FPackageName::GetLongPackagePath(FarManMesh.GetLongPackageName());
+	FarHairInstances.SetNum(2 * MostHairChoices * GTPCrowdHair::NumShades);
+	FarHairFree.SetNum(FarHairInstances.Num());
+	int32 Meshes = 0;
+	FString Missing;
+	for (int32 Sex = 0; Sex < 2; ++Sex)
+	{
+		HairChoices[Sex].Reset();
+		float Sum = 0.f;
+		for (int32 Index = 0; Index < HairStyles[Sex].Num() && HairChoices[Sex].Num() < MostHairChoices - 1; ++Index)
+		{
+			const FHairStyle& Style = HairStyles[Sex][Index];
+			const bool bCap = Style.Mesh.IsValid() && !Style.bMeshIsSkinned;
+			if (!bCap && !Style.Baked.IsValid())
+			{
+				continue;
+			}
+			FHairChoice Choice;
+			Choice.Style = Index;
+			Choice.Shape = GTPCrowdHair::ShapeOf(TCHAR_TO_ANSI(*Style.Style));
+			// A paint without hair in relief, and hair loss, are for a few.
+			Choice.Weight = Choice.Shape == GTPCrowdHair::EShape::Bare ? CrowdScantHairShare : 1.f;
+			Sum += Choice.Weight;
+			const int32 Hair = HairChoices[Sex].Add(Choice);
+			if (!bCap)
+			{
+				continue;
+			}
+			const FString Name = Style.Mesh.GetAssetName();
+			const FString Package = Folder / Name;
+			UStaticMesh* Mesh = FPackageName::DoesPackageExist(Package) ? LoadObject<UStaticMesh>(nullptr, *(Package + TEXT(".") + Name)) : nullptr;
+			if (!Mesh)
+			{
+				Missing += TEXT(" ") + Name;
+				continue;
+			}
+			++Meshes;
+			for (int32 Shade = 0; Shade < GTPCrowdHair::NumShades; ++Shade)
+			{
+				UInstancedStaticMeshComponent* Made = NewObject<UInstancedStaticMeshComponent>(InstanceActor, FName(*FString::Printf(TEXT("CrowdHair_%s_%d"), *Style.Style, Shade)));
+				Made->SetStaticMesh(Mesh);
+				Made->SetMobility(EComponentMobility::Movable);
+				Made->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Made->SetCastShadow(false);
+				Made->bReceivesDecals = false;
+				Made->NumCustomDataFloats = GTPFarPeople::CustomFloats;
+				// Moved by the material, as the far bodies are.
+				Made->bVisibleInRayTracing = false;
+				for (int32 Slot = 0; Slot < Made->GetNumMaterials(); ++Slot)
+				{
+					UMaterialInterface* Material = Made->GetMaterial(Slot);
+					UMaterialInstanceDynamic* Dyed = Material ? Made->CreateDynamicMaterialInstance(Slot, Material) : nullptr;
+					if (!Dyed)
+					{
+						continue;
+					}
+					TArray<FMaterialParameterInfo> Scalars;
+					TArray<FGuid> Ids;
+					Material->GetAllScalarParameterInfo(Scalars, Ids);
+					for (const FMaterialParameterInfo& Info : Scalars)
+					{
+						const FString Scalar = Info.Name.ToString();
+						if (GTPCrowdLocal::IsLimit(Scalar))
+						{
+							continue;
+						}
+						if (Scalar.Contains(TEXT("Melanin")))
+						{
+							Dyed->SetScalarParameterValue(Info.Name, GTPCrowdHair::MelaninOf(Shade));
+						}
+						else if (Scalar.Contains(TEXT("Redness")))
+						{
+							Dyed->SetScalarParameterValue(Info.Name, GTPCrowdHair::RednessOf(Shade));
+						}
+					}
+				}
+				Made->SetupAttachment(InstanceActor->GetRootComponent());
+				Made->RegisterComponent();
+				FarHairInstances[FarHairIndex(Sex, Hair, Shade)] = Made;
+			}
+		}
+		if (Sex == 0 && Sum > 0.f && CrowdBaldShare > 0.f && CrowdBaldShare < 1.f)
+		{
+			FHairChoice Bald;
+			Bald.Weight = Sum * CrowdBaldShare / (1.f - CrowdBaldShare);
+			HairChoices[Sex].Add(Bald);
+		}
+	}
+	const bool bFound = Meshes > 0 && HairChoices[0].Num() > 0 && HairChoices[1].Num() > 0;
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: same hair of the start: %s: %d styles for men, %d for women, %d far hair meshes under %s in %d shades%s%s"), bFound ? TEXT("on (CrowdSameHair=0: as before)") : TEXT("OFF"),
+		HairChoices[0].Num(), HairChoices[1].Num(), Meshes, *Folder, GTPCrowdHair::NumShades, Missing.IsEmpty() ? TEXT("") : TEXT(", MISSING (tools/pedestrians/far_hair_files.txt):"), *Missing);
+	if (!bFound)
+	{
+		HairChoices[0].Reset();
+		HairChoices[1].Reset();
+	}
+	return bFound;
+}
+
+int32 UGTPCrowdSubsystem::DrawHair(int32 Sex, float Drawn) const
+{
+	float Weights[MostHairChoices] = {};
+	const TArray<FHairChoice>& Choices = HairChoices[Sex];
+	const int32 Count = FMath::Min(Choices.Num(), MostHairChoices);
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		Weights[Index] = Choices[Index].Weight;
+	}
+	const int32 Picked = GTPCrowdHair::Pick(Weights, Count, Drawn);
+	return Picked >= 0 ? Picked : GTPCrowdHair::None;
+}
+
+int32 UGTPCrowdSubsystem::HairMisfit(int32 Sex, int32 Wants, int32 Has) const
+{
+	const TArray<FHairChoice>& Choices = HairChoices[Sex];
+	return Choices.IsValidIndex(Wants) && Choices.IsValidIndex(Has) ? GTPCrowdHair::Misfit(Wants, Choices[Wants].Shape, Has, Choices[Has].Shape) : 0;
+}
+
+void UGTPCrowdSubsystem::WearFarHair(FGTPCrowdLookFragment& Look, int32 Hair)
+{
+	const FTransform Away(FRotator::ZeroRotator, FVector(0.f, 0.f, -100000.f), FVector(0.01f));
+	if (UInstancedStaticMeshComponent* Old = GetFarHair(Look))
+	{
+		// Kept for the next one who comes to this style: instances are never taken out, their numbers would move.
+		Old->UpdateInstanceTransform(Look.HairInstance, Away, true, false, true);
+		FarHairFree[FarHairIndex(Look.FarBody, Look.Hair, Look.HairShade)].Add(Look.HairInstance);
+	}
+	Look.Hair = static_cast<uint8>(Hair);
+	Look.HairInstance = INDEX_NONE;
+	Look.bHairShown = false;
+	const int32 Index = FarHairIndex(Look.FarBody, Hair, Look.HairShade);
+	if (UInstancedStaticMeshComponent* New = FarHairInstances.IsValidIndex(Index) ? FarHairInstances[Index].Get() : nullptr)
+	{
+		Look.HairInstance = FarHairFree[Index].Num() > 0 ? FarHairFree[Index].Pop() : New->AddInstance(Away, true);
+	}
+}
+
 void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
 {
 	if (!bHairLooked)
@@ -4325,6 +4673,12 @@ void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
 	for (int32 Try = 0; bColours && Try < 6 && IsScant(Style) && ReactionRng.Next() > CrowdScantHairShare; ++Try)
 	{
 		Style = Usable[FMath::Min(Usable.Num() - 1, static_cast<int32>(ReactionRng.Next() * Usable.Num()))];
+	}
+	if (HairChoices[bFemale ? 1 : 0].IsValidIndex(NextHair))
+	{
+		// Dealt to this body: people are given one that wears what they had from afar.
+		const int32 Dealt = HairChoices[bFemale ? 1 : 0][NextHair].Style;
+		Style = HairStyles[bFemale ? 1 : 0].IsValidIndex(Dealt) ? &HairStyles[bFemale ? 1 : 0][Dealt] : nullptr;
 	}
 	// What the head is painted with: the style's own, or, for a style that has none, the short hair that covers most of
 	// the skull. A groom drawn rigid keeps the shape of the head it was made on, and another head comes through it: half
@@ -4438,6 +4792,10 @@ void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
 			{
 				const FString Name = Info.Name.ToString();
 				Names += (Names.IsEmpty() ? TEXT("") : TEXT(", ")) + Name;
+				if (bSameHair && GTPCrowdLocal::IsLimit(Name))
+				{
+					continue;
+				}
 				if (Streaks != 0 ? Name.Contains(TEXT("Melanin")) : Name.Equals(TEXT("HairMelanin"), ESearchCase::IgnoreCase))
 				{
 					Dynamic->SetScalarParameterValue(Info.Name, Melanin);
@@ -4530,8 +4888,9 @@ void UGTPCrowdSubsystem::GiveColours(AGTPPedestrian* Actor, float Look, bool bWo
 	const FName MainName(TEXT("A_CrowdColor_main"));
 	const FName OtherNames[2] = {FName(TEXT("A_CrowdColor_var")), FName(TEXT("A_CrowdColor_pattern"))};
 	const GTPPersonColours::FRange Range = GTPPersonColours::InWardrobe(GTPPersonColours::RangeOf(bWoman, bLightClothes, bFewPinks), Wardrobe);
-	const float Melanin = GTPPersonColours::Melanin(Look);
-	const float Redness = GTPPersonColours::Redness(Look);
+	const int Shade = GTPCrowdHair::ShadeOf(Look);
+	const float Melanin = bSameHair ? GTPCrowdHair::MelaninOf(Shade) : GTPPersonColours::Melanin(Look);
+	const float Redness = bSameHair ? GTPCrowdHair::RednessOf(Shade) : GTPPersonColours::Redness(Look);
 	const float Tile = static_cast<float>(GTPPersonColours::SkinTile(Look));
 	++BodiesColoured;
 	TArray<UMeshComponent*> Worn;

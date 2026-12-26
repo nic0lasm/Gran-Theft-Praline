@@ -1,0 +1,25 @@
+# Hair of the distant passers-by: City Sample's own, moved by the textures that move its far man and woman (Epic content,
+# out of Git). 20 files, about 0.5 MB, editor closed, from the repository's root:
+#   python tools/vehicles/copy_citysample_content.py --src <CitySample>/Content --dst GranTheftPraline/Content --list tools/pedestrians/far_hair_files.txt
+Crowd/VAT/Meshes/Hair_M_BobCurly_Helmet_LOD5.*
+Crowd/VAT/Meshes/Hair_M_SideSweptFringe_Mesh_LOD5.*
+Crowd/VAT/Meshes/Hair_S_AfroFade_Helmet_LOD5.*
+Crowd/VAT/Meshes/Hair_S_Coil_Helmet_LOD5.*
+Crowd/VAT/Meshes/Hair_S_CurlyFade_Helmet_LOD5.*
+Crowd/VAT/Meshes/Hair_S_HairLoss_Helmet_LOD5.*
+Crowd/VAT/Meshes/Hair_S_LowPonytail_Helmet_LOD5.*
+Crowd/VAT/Meshes/Hair_S_Pixie_Mesh_LOD5.*
+Crowd/VAT/Meshes/Hair_S_Updo_Helmet_LOD5.*
+Crowd/VAT/Materials/MI_VAT_Hair_Helmet_M_BobCurly_Hair_M_BobCurly_Helmet_LOD5.*
+Crowd/VAT/Materials/MI_VAT_Hair_Helmet_M_SideSweptFringe_Hair_M_SideSweptFringe_Mesh_LOD5.*
+Crowd/VAT/Materials/MI_VAT_Hair_Helmet_S_AfroFade_Hair_S_AfroFade_Helmet_LOD5.*
+Crowd/VAT/Materials/MI_VAT_Hair_Helmet_S_Coil_Hair_S_Coil_Helmet_LOD5.*
+Crowd/VAT/Materials/MI_VAT_Hair_Helmet_S_CurlyFade_Hair_S_CurlyFade_Helmet_LOD5.*
+Crowd/VAT/Materials/MI_VAT_Hair_Helmet_S_HairLoss_Hair_S_HairLoss_Helmet_LOD5.*
+Crowd/VAT/Materials/MI_VAT_Hair_Helmet_M_Ponytail_Hair_S_LowPonytail_Helmet_LOD5.*
+Crowd/VAT/Materials/MI_VAT_Hair_Helmet_S_Pixie_Hair_S_Pixie_Mesh_LOD5.*
+Crowd/VAT/Materials/MI_VAT_Hair_Helmet_S_Updo_Hair_S_Updo_Helmet_LOD5.*
+Crowd/VAT/Textures/TX_m_tal_nrw_base.*
+Crowd/VAT/Textures/TX_f_tal_nrw_base.*
+# The rest is there already: the materials these are made from (Shared/Materials/MetaHuman/HairHelmets), the hair's
+# textures, and the bones of far_people_files.txt.

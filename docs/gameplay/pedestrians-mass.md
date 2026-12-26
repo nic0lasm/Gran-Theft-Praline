@@ -478,6 +478,40 @@ made of, how long it takes to wake one, and how far an upper lid goes when it sh
 `CrowdSameSize`, `CrowdBuilds` and `CrowdOwnWalks` can also be set in `DefaultGame.ini`, section `[GTPCrowdSwitches]`; the
 command line wins.
 
+**No balding men for now.** City Sample's HairLoss does not hold three metres from the camera: its cards let the skull through in
+dots, its far mesh in a square patch (film of 26/12). Those men wear one of the other styles; bald men stay.
+`CrowdHairLoss=1`: as before.
+
+**A face wakes without being noticed.** Each first waking cost 11 to 22 ms of the game thread in one frame (films of 26/12, 59 more
+frames under 58 a second in a flight of a minute): the instance and City Sample's rig were made then, a second time, and the
+first pose was made at once on the game thread. All of it is made with the body now, at the start; each face makes one pose
+then, a body a frame, so the rig is warm; and a face that wakes makes its first pose in its own tick, on the animation
+threads (`UGTPFaceMesh`). One wakes at a time, every half second at most, the nearest first (`GTPFaceLife::FTurns`). Log:
+`crowd: faces waking: ...`, with the time of a first pose and how many of the frames that made one were slow.
+`CrowdFacesReady=0`: as before.
+
+**The foot that is down stays where it landed (`GTPFootHold.h`, tested by `tools/pedestrians/foot_hold_test.cpp`).** A foot slipped 4
+to 5 cm a step on average in the films of 26/12, three quarters of it across the way he goes, hardly less with the walks of
+their own: most steps were clean and one in eight slipped by over 10 cm. Those belong to whoever is moved while his loop
+walks straight on: let past, on his way back to his line, round a corner. Two things now. The body turns towards the way it
+really goes, up to 35 degrees, and the head keeps looking along the walkway (`CrowdWayLean=0`: as before). And for the 8
+people nearest in the picture the leg bends so that the ball of the foot stays where it landed, up to 16 cm from where the
+loop has it; it comes back in the air (`CrowdFeetHeld=N`, 0: nobody). What the pose of a frame needs is known one frame
+late, so the rate it goes at is carried over; in the test a foot that slips 15 cm is held within 2. Log: `crowd: feet held: ...`, with
+the slip of the held feet and what it would have been.
+
+**The same hair at the end of the street and under one's nose (`GTPCrowdHair.h`, `-CrowdSameHair=0`: as before).** Past
+twenty-five metres everybody had the same short paint on the skull, and near by the hair of whichever body was free: a
+bun came to somebody, a ponytail to somebody else. A person now has a style of his own, drawn from his number, and City
+Sample's own far hair over his far mesh up to 90 m (`CrowdFarHairMetres`): one instanced mesh for each style and each of
+three shades, moved by the five numbers of the far body. He is given a free body with his style, else with the same
+outline (short, long, tied, bun, bare), else of the nearest one; a wrong outline counts more than another build. When it
+is not his own he keeps the new one from then on. In the model, two dozen people within 25 m: his own style 92 times in a
+hundred (21 before), the same outline 96; with every body taken 69 and 84; the build stays right 79 times in a hundred.
+Files first: `tools/pedestrians/far_hair_files.txt` (0.5 MB). Not covered: from afar the bald still have painted hair, it is
+in the far material. Log: `crowd: same hair of the start` (meshes missing) and `crowd: same hair` every 10 s. Not compiled
+nor seen when written.
+
 **The walkways must lead somewhere.** They stopped 60 m from the generated houses, in the middle of most side streets: at the end
 of rue Simon Maupin (the "rue des Archers" of the films) nobody could come round the corner, and all that was left hidden was
 further than the way allowed: 0 people sent in 74 s. `pedestrians.py --join 140` follows such a street to the next one (rue
@@ -665,8 +699,9 @@ far material could be told. Neither compiled nor seen in the game when written.
 
 **Winter clothes** (`GTPWinterClothes.h`, `-CrowdWinter=0`: the four wardrobes). Even with four wardrobes a colour is never stronger than 0.4 in
 the far material, and the trousers always have the opposite hue of the top. A copy of that material reads two colours of the instance
-instead, a coat and trousers, after the five numbers that say what he does. They come from a list for December: about six coats in ten
-are dark (black, charcoal, navy), a third neutral (grey, camel, khaki, brown, off-white), one in twenty is red, blue or mustard; the
+instead, a coat and trousers, after the five numbers that say what he does. They come from a list for December: more than half of the
+coats are dark (black, charcoal, navy), four in ten neutral (grey, camel, khaki, brown, off-white; more light grey, camel and beige since
+the film of 2026-12-26, where the whole looked dark), one in twenty is red, blue or mustard; the
 trousers are jeans, black or grey, seldom beige. The same person always wears the same, near and far; the skin and the hair are drawn as
 before, and no longer hang on the clothes, so nobody has to be passed over. Two far meshes are enough again instead of eight. The near
 jeans stay as City Sample made them. The copy is Epic content, out of Git: `tools/pedestrians/make_far_clothes.py`, an editor script, makes

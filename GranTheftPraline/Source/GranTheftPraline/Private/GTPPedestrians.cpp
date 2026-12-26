@@ -154,14 +154,19 @@ void AGTPPedestrian::Dress(USkeletalMesh* BodyMesh, const TArray<USkeletalMesh*>
 		GroomComponent = nullptr;
 	}
 	bHairNear = false;
-	auto AddPart = [this](USkeletalMesh* Mesh, const TCHAR* Name, bool bFollower) -> USkeletalMeshComponent*
+	auto AddPart = [this](USkeletalMesh* Mesh, const TCHAR* Name, bool bFollower, UClass* Kind, UClass* Anim) -> USkeletalMeshComponent*
 	{
 		if (!Mesh)
 		{
 			return nullptr;
 		}
-		USkeletalMeshComponent* Part = NewObject<USkeletalMeshComponent>(this, Name);
+		USkeletalMeshComponent* Part = NewObject<USkeletalMeshComponent>(this, Kind, Name);
 		Part->SetSkeletalMesh(Mesh);
+		if (Anim)
+		{
+			// Before it is registered, which makes what its mesh's own blueprint needs: given later, that is made again.
+			Part->SetAnimInstanceClass(Anim);
+		}
 		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Part->SetGenerateOverlapEvents(false);
 		Part->SetCanEverAffectNavigation(false);
@@ -181,7 +186,7 @@ void AGTPPedestrian::Dress(USkeletalMesh* BodyMesh, const TArray<USkeletalMesh*>
 	int32 Index = 0;
 	for (USkeletalMesh* Garment : Clothes)
 	{
-		if (USkeletalMeshComponent* Part = AddPart(Garment, *FString::Printf(TEXT("Garment%d"), Index++), true))
+		if (USkeletalMeshComponent* Part = AddPart(Garment, *FString::Printf(TEXT("Garment%d"), Index++), true, USkeletalMeshComponent::StaticClass(), nullptr))
 		{
 			Part->SetLeaderPoseComponent(Body);
 			// A follower of the body pose costs nothing of its own: the leader refreshes it, no tick needed.
@@ -192,7 +197,9 @@ void AGTPPedestrian::Dress(USkeletalMesh* BodyMesh, const TArray<USkeletalMesh*>
 		}
 	}
 	// A face that may live is registered to tick, and stands still until it does.
-	if (USkeletalMeshComponent* FacePart = AddPart(Face, TEXT("Face"), !FaceAnim && !FacesLive()))
+	const bool bMayLive = !FaceAnim && FacesLive() && FacesReady();
+	if (USkeletalMeshComponent* FacePart = AddPart(Face, TEXT("Face"), !FaceAnim && !FacesLive(), bMayLive ? UGTPFaceMesh::StaticClass() : USkeletalMeshComponent::StaticClass(),
+		bMayLive ? UGTPFaceAnim::StaticClass() : nullptr))
 	{
 		// The face has 15 material slots on its finest level: seen from 3 m or more, a coarse level is the same face.
 		FacePart->SetForcedLOD(FaceNearLevel + 1);
@@ -248,6 +255,30 @@ bool AGTPPedestrian::FacesLive()
 	return bLive;
 }
 
+bool AGTPPedestrian::FacesReady()
+{
+	static const bool bReady = []()
+	{
+		int32 Asked = 1;
+		GTPCrowdSwitch::Read(TEXT("CrowdFacesReady"), Asked);
+		return Asked != 0;
+	}();
+	return bReady;
+}
+
+bool AGTPPedestrian::TakeFaceCost(double& Game, double& Whole)
+{
+	UGTPFaceMesh::FCost Cost;
+	UGTPFaceMesh* Own = Cast<UGTPFaceMesh>(FaceComponent);
+	if (!Own || !Own->TakeCost(Cost))
+	{
+		return false;
+	}
+	Game = Cost.Game;
+	Whole = Cost.Whole;
+	return true;
+}
+
 bool AGTPPedestrian::SetFaceAlive(bool bAlive)
 {
 	const bool bWanted = bAlive && FacesLive() && FaceComponent && FaceComponent->PrimaryComponentTick.bCanEverTick;
@@ -256,6 +287,21 @@ bool AGTPPedestrian::SetFaceAlive(bool bAlive)
 		return bFaceAlive;
 	}
 	bFaceAlive = bWanted;
+	if (UGTPFaceMesh* Own = Cast<UGTPFaceMesh>(FaceComponent))
+	{
+		if (bWanted)
+		{
+			Own->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+			// The head is where the body has it in the same frame: the body first.
+			Own->AddTickPrerequisiteComponent(Body);
+			Own->LetGo();
+		}
+		else
+		{
+			Own->Follow(Body);
+		}
+		return bWanted;
+	}
 	if (!bWanted)
 	{
 		FaceComponent->SetComponentTickEnabled(false);
@@ -646,6 +692,20 @@ bool AGTPPedestrian::IsLoopSettled() const
 {
 	const UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance());
 	return !Person || Person->IsSettled();
+}
+
+void AGTPPedestrian::HoldFoot(int32 Side, const FVector& Off)
+{
+	if (UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance()))
+	{
+		Person->SetFootOff(Side, Off.IsNearlyZero(0.001) ? FVector::ZeroVector : Body->GetComponentTransform().InverseTransformVector(Off));
+	}
+}
+
+FVector AGTPPedestrian::GetFootOff(int32 Side) const
+{
+	const UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance());
+	return Person ? Body->GetComponentTransform().TransformVector(Person->GetFootOff(Side)) : FVector::ZeroVector;
 }
 
 void AGTPPedestrian::TurnHead(float Degrees)

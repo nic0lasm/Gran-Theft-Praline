@@ -51,6 +51,12 @@ public:
 	{
 		Blows.Hit(static_cast<float>(Towards.X), static_cast<float>(Towards.Y), static_cast<float>(Ahead.X), static_cast<float>(Ahead.Y), ByChance, How);
 	}
+	/**
+	 * Puts a foot (0 left, 1 right) this far from where the loops have it, in the space of the body, from the next pose on:
+	 * the leg bends to it (GTPFootHold.h).
+	 */
+	void SetFootOff(int32 Side, const FVector& Off) { FootOff[Side] = Off; }
+	const FVector& GetFootOff(int32 Side) const { return FootOff[Side]; }
 	bool HoldsPhone() const { return Gestures.HoldsPhone(); }
 	bool HoldsAtEar() const { return Gestures.HoldsAtEar(); }
 
@@ -85,4 +91,6 @@ private:
 	FVector SeatAhead = FVector::ForwardVector;
 
 	float HeadYaw = 0.f;
+
+	FVector FootOff[2] = {FVector::ZeroVector, FVector::ZeroVector};
 };

@@ -5,6 +5,7 @@
 #include "MassProcessor.h"
 #include "MassEntityQuery.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "GTPCrowdHair.h"
 #include "GTPFarPeople.h"
 #include "GTPBodySpace.h"
 #include "GTPErrand.h"
@@ -16,6 +17,7 @@
 #include "GTPPoseShare.h"
 #include "GTPWalkFlow.h"
 #include "GTPGait.h"
+#include "GTPFootHold.h"
 #include "GTPShopWindows.h"
 #include "GTPStreetScan.h"
 #include "GTPWalkLogic.h"
@@ -96,6 +98,11 @@ struct GTPMASS_API FGTPCrowdLookFragment : public FMassFragment
 	GTPFarPeople::FPlayback FarPlayback;
 	/** Drawn as a full character this frame (the instance is hidden). */
 	bool bNear = false;
+	/** His hair (GTPCrowdHair.h): which of the crowd's styles for his sex, its shade, and its instance over his far mesh. */
+	uint8 Hair = GTPCrowdHair::None;
+	uint8 HairShade = 0;
+	bool bHairShown = false;
+	int32 HairInstance = INDEX_NONE;
 };
 
 /** Tag of every crowd entity. */
@@ -171,6 +178,15 @@ public:
 		return FarInstances.IsValidIndex(Index) ? FarInstances[Index].Get() : nullptr;
 	}
 
+	/** The far hair he wears, one mesh for each style and shade; null: painted on the skull only. */
+	UInstancedStaticMeshComponent* GetFarHair(const FGTPCrowdLookFragment& Look) const
+	{
+		const int32 Index = Look.HairInstance == INDEX_NONE ? INDEX_NONE : FarHairIndex(Look.FarBody, Look.Hair, Look.HairShade);
+		return FarHairInstances.IsValidIndex(Index) ? FarHairInstances[Index].Get() : nullptr;
+	}
+	/** Further than this from the player nobody sees what hair somebody has. */
+	float GetFarHairWithin() const { return FarHairWithin; }
+
 	/** Distant people are dressed and walk (false: one still stand-in for everybody). */
 	bool HasFarPeople() const { return bFarPeople; }
 	GTPFarPeople::FClip GetFarIdle() const { return {static_cast<float>(FarIdleFirstFrame), static_cast<float>(FarIdleFrames)}; }
@@ -181,7 +197,7 @@ public:
 	float GetFarWalkSpeed() const { return FarWalkSpeed; }
 
 	/** From the representation processor, once a frame: distant people drawn walking and standing, and those whose loop was changed. */
-	void ReportFar(int32 Walking, int32 Standing, int32 Changed);
+	void ReportFar(int32 Walking, int32 Standing, int32 Changed, int32 HairShown);
 
 	/**
 	 * Puts somebody on a walkway between the spawn distances from the player, on the ground; false when there is no
@@ -589,6 +605,39 @@ private:
 	/** Passers-by's hair is lit by the sun and the sky only: lamps cast no shadow and shone through heads. -CrowdHairLamps=1: by lamps too. */
 	void KeepLampsOffHair();
 
+	/** The same hair from afar and near (GTPCrowdHair.h, -CrowdSameHair=0: a paint on the skull from afar, any hair near). */
+	bool bSameHair = true;
+	float FarHairWithin = 9000.f;
+	/** A style somebody can be given: its place in HairStyles (INDEX_NONE: bald) and how often. */
+	struct FHairChoice
+	{
+		int32 Style = INDEX_NONE;
+		float Weight = 1.f;
+		GTPCrowdHair::EShape Shape = GTPCrowdHair::EShape::Bare;
+	};
+	TArray<FHairChoice> HairChoices[2];
+	static constexpr int32 MostHairChoices = 16;
+	static int32 FarHairIndex(int32 Sex, int32 Hair, int32 Shade)
+	{
+		return Hair >= 0 && Hair < MostHairChoices ? (Sex * MostHairChoices + Hair) * GTPCrowdHair::NumShades + Shade : INDEX_NONE;
+	}
+	/** The styles of each sex and the far meshes City Sample has of them; false: none, all is as before. */
+	bool FindSameHair();
+	/** Drawn is between 0 and 1: which of the styles of that sex, GTPCrowdHair::None without any. */
+	int32 DrawHair(int32 Sex, float Drawn) const;
+	/** From now on he wears this hair from afar. */
+	void WearFarHair(FGTPCrowdLookFragment& Look, int32 Hair);
+	int32 HairMisfit(int32 Sex, int32 Wants, int32 Has) const;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> FarHairInstances;
+	/** Of each of these meshes, the instances nobody wears any more. */
+	TArray<TArray<int32>> FarHairFree;
+	/** Of each near body, its hair; and the one for the next body dressed (None: drawn). */
+	TArray<int32> NearHair;
+	int32 NextHair = GTPCrowdHair::None;
+	int32 HairAsAfar = 0;
+	int32 HairSameShape = 0;
+	int32 HairOther = 0;
 	/** Skin, hair and clothes in the colours his far mesh has (GTPPersonColours.h, -CrowdColours=0: those of the body). */
 	void GiveColours(AGTPPedestrian* Actor, float Look, bool bWoman, int32 Wardrobe, const GTPWinterClothes::FOutfit& Outfit);
 	bool bColours = true;
@@ -733,6 +782,12 @@ private:
 		float Turns = 0.f;
 		/** Each foot from landing to leaving. */
 		GTPGait::FPlanted Planted[2];
+		/** Those of the few nearest are kept where they landed: he is one of them, and was looked at in this frame. */
+		GTPFootHold::FHold Hold[2];
+		bool bMayHold = false;
+		bool bLooked = false;
+		/** How far his body is turned from the way he walks towards the way he goes (degrees). */
+		float Lean = 0.f;
 		/** And his head. */
 		GTPGaze::FGaze Gaze;
 		/** The player stands against him since the last frame. */
@@ -746,6 +801,7 @@ private:
 	 * -CrowdFacesMost=N: how many at once). Each costs a pose of its own and what City Sample's face rig makes of it.
 	 */
 	void LiveFaces(float DeltaTime);
+	void TellWake(const AGTPPedestrian& Actor, double Game, double Whole, bool bAhead);
 	GTPFaceLife::FRules FaceRules;
 	TArray<GTPFaceLife::FLife> NearFaces;
 	TArray<float> FaceAway;
@@ -754,6 +810,22 @@ private:
 	int32 MostFaces = 0;
 	int32 FacesWoken = 0;
 	double SlowestWake = 0.0;
+	/** One wakes at a time (CrowdFacesReady=0: all in the frame they are chosen). */
+	GTPFaceLife::FTurns FaceTurns;
+	TArray<bool> FaceHad;
+	/** What their first poses cost (ms), and how many of the frames that made one were under 58 a second. */
+	double WakeSum = 0.0;
+	double WakeWhole = 0.0;
+	double SlowestWhole = 0.0;
+	int32 WakesTimed = 0;
+	int32 SlowWakes = 0;
+	int32 WokenAgo = 99;
+	bool bFaceSaid = false;
+	/** Of the bodies in turn, how many have made their first pose ahead, and what that cost (ms). */
+	int32 FacesPrepared = 0;
+	int32 AheadTimed = 0;
+	double AheadSum = 0.0;
+	double SlowestAhead = 0.0;
 	/** Where the lid of the last living face was while open, and how far from there it was seen shut (cm). */
 	FVector LidOpen = FVector::ZeroVector;
 	int32 LidOf = INDEX_NONE;
@@ -780,6 +852,21 @@ private:
 	double StepSeconds = 0.0;
 	int32 StepCount = 0;
 	int32 StepsSlipped = 0;
+	/** How many people nearest to the player have the foot that is down kept where it landed (CrowdFeetHeld=N, 0: nobody). */
+	int32 FeetHeld = 8;
+	/** People turned towards the way they really go (CrowdWayLean=0: always along their walkway, moved aside like a crab). */
+	bool bWayLean = true;
+	/** Of those held: how many now, how far their feet slip and would have, a step. */
+	int32 HeldNow = 0;
+	double HeldSlip = 0.0;
+	double HeldAlone = 0.0;
+	int32 HeldSteps = 0;
+	int32 HeldAloneSteps = 0;
+	int32 HeldSlipped = 0;
+	/** The turn of the bodies who walk (degrees). */
+	double LeanSum = 0.0;
+	double LeanMost = 0.0;
+	int32 LeanCount = 0;
 	/** Between where the shoulders of those who walk look and where they go (degrees), for the log. */
 	double LookSum = 0.0;
 	int32 LookCount = 0;
@@ -787,7 +874,7 @@ private:
 	void ReadShoulders(const AGTPPedestrian& Actor, const FVector& Way);
 	/** The loop, the length and the pace of the steps of a near character who stands, walks or runs, at the speed he is drawn at. */
 	void MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPCrowdWalkerFragment& W, const FVector& Drawn, float PlayerDistance, float DeltaTime);
-	void ReadFeet(FLegs& Legs, GTPGait::FTrim* Trim, const AGTPPedestrian& Actor, GTPGait::FFootSpeed& Feet, const TCHAR* What, float DeltaTime);
+	void ReadFeet(FLegs& Legs, GTPGait::FTrim* Trim, AGTPPedestrian& Actor, GTPGait::FFootSpeed& Feet, const TCHAR* What, bool bHolds, float DeltaTime);
 
 	/** Ten times a second: who walks looks ahead, slows down behind the others or walks past them (GTPWalkFlow.h, -CrowdFlow=0). */
 	void LetPass(float Seconds);
@@ -865,6 +952,7 @@ private:
 	int32 FarWalkingNow = 0;
 	int32 FarStandingNow = 0;
 	int32 FarChanges = 0;
+	int32 FarHairNow = 0;
 
 	FMassArchetypeHandle Archetype;
 	TArray<FMassEntityHandle> Entities;
