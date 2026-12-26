@@ -435,6 +435,17 @@ Log: "FleeTest: he runs from ... to ...", a line a flight, then "FleeTest: done:
 
 **One shadow a person beyond 9 m, not four (`-CrowdShadowsWithin=<cm>`, 900; 0: as before).** Up to 20 m from the player each garment was drawn again in the shadow maps on top of the body under it. Beyond 9 m from the camera only the body, the face and a skirt are: the shadow is a centimetre or two thinner. To be checked first on a film, because it was not seen: that the bodies of City Sample are whole under their clothes (a shadow with a hole at the chest or the legs says they are not, and this one is then to be put at 0). Not compiled nor seen when written.
 
+**The whole shadow of everybody (`CrowdShadowMetres`, 45; 0: as before), and the last level past 18 m (`CrowdLastLevel`, 3; 2: as before).**
+The one shadow a person above was wrong: on the film of quai Jean Moulin, 26 December, the shadow of whoever walks off goes from one image to
+the next and leaves a small patch away from the feet, that of the head. The bodies of the pack are not whole under the clothes, they are little
+more than hands: past 9 m the trunk and the legs cast nothing, and past 20 m from the player nobody cast any, while the far bodies past 40 m do.
+Now everything a full character wears casts its shadow, up to 45 m from the camera, so as far as he is one. It is the shadow of what is drawn:
+nothing changes at 9 m nor at 20 m and it holds to the feet. What it costs: in `-FleeTest` 184 draws and 328 thousand triangles in the shadow
+maps instead of 94 and 150, more for those between 20 and 40 m. Part of it comes back from the level of detail: past 18 m from the camera, where
+the pack itself goes to its last level (a tenth of the screen) and where people were held at the one before, that last one may be taken, with half the
+vertices and triangles, its outline off by a fifth of a pixel. Log: "crowd: shadows: N full characters, N of them cast the shadow of all they
+wear", "crowd: on the card". Test: `person_cost_test.cpp`. Not compiled nor seen when written.
+
 **A quiet machine first.** On 26 December the game thread of the flight went from 11.0 to 13.7 ms between two versions, and it was not the
 version: the walking of the whole crowd, the same code on the same people, took 0.24 ms a frame in every log until then, 0.33 for that hour, and
 0.24 again half an hour later with the same build. Something else kept the PC busy. The test now says so itself, "FleeTest: the machine:

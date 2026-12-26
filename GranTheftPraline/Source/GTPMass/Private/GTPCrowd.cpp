@@ -168,7 +168,13 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	bLevels = CostRules.Pixels > 0.f;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdHairWithin="), CostRules.HairWithin);
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdShadowsWithin="), CostRules.ShadowsWithin);
-	GTP_TRACE(LogGTPCrowd, TEXT("crowd: shadows of the clothes: %s"), CostRules.ShadowsWithin > 0.f
+	int32 ShadowMetres = 45;
+	GTPCrowdSwitch::Read(TEXT("CrowdShadowMetres"), ShadowMetres);
+	CostRules.WholeShadowWithin = 100.f * static_cast<float>(FMath::Clamp(ShadowMetres, 0, 200));
+	GTPCrowdSwitch::Read(TEXT("CrowdLastLevel"), CostRules.CoarsestFar);
+	CostRules.CoarsestFar = FMath::Clamp(CostRules.CoarsestFar, CostRules.Coarsest, 3);
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: shadows of the clothes: %s"), CostRules.WholeShadowWithin > 0.f
+		? *FString::Printf(TEXT("whole, within %.0f m of the camera"), CostRules.WholeShadowWithin / 100.f) : CostRules.ShadowsWithin > 0.f
 		? *FString::Printf(TEXT("within %.0f m of the camera, further those of the body, the face and the skirts"), CostRules.ShadowsWithin / 100.f) : TEXT("wherever the body casts one (-CrowdShadowsWithin=0)"));
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: hair in locks: %s"), CostRules.HairWithin > 0.f
 		? *FString::Printf(TEXT("within %.0f m of the camera, a cap of hair further"), CostRules.HairWithin / 100.f) : TEXT("as far from the player as before (-CrowdHairWithin=0)"));
@@ -1685,6 +1691,9 @@ void UGTPCrowdSubsystem::LookAtCars()
 		GTP_TRACE(LogGTPCrowd, TEXT("crowd: on the card: %d full characters drawn, %d at level 0, %d at 1, %d at 2, %d coarser: %d thousand vertices posed, %d thousand triangles in %d draws; in the shadows %d thousand triangles in %d draws; %d grooms"),
 			Card.People, Card.ByLevel[0], Card.ByLevel[1], Card.ByLevel[2], Card.ByLevel[3], Card.Vertices / 1000, Card.Triangles / 1000, Card.Draws,
 			Card.ShadowTriangles / 1000, Card.ShadowDraws, Card.Grooms);
+		GTP_TRACE(LogGTPCrowd, TEXT("crowd: shadows: %d full characters, %d of them cast the shadow of all they wear%s; %d at the last level%s"), ShadowSeen, ShadowWhole,
+			CostRules.WholeShadowWithin > 0.f ? TEXT("") : TEXT(" (CrowdShadowMetres=0: past 9 m those of the head and the hands alone, past 20 m none)"), AtLastLevel,
+			CostRules.CoarsestFar > CostRules.Coarsest ? TEXT("") : TEXT(" (CrowdLastLevel=2: as before)"));
 	}
 	if (bLogNow && bFarPeople)
 	{
@@ -3698,6 +3707,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 	SharePoses(DeltaTime);
 	// Follow the entities: position, and the animation that matches what the person does.
 	int32 ShownGrooms = 0;
+	ShadowSeen = ShadowWhole = AtLastLevel = 0;
 	SteppingBack = 0;
 	LetGoNow = 0;
 	for (int32 Slot = 0; Slot < NearActors.Num(); ++Slot)
@@ -3806,22 +3816,28 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 		}
 		Actor->SetActorLocationAndRotation(Drawn, FRotator(0.f, W->Yaw + Own.Lean, 0.f), false, nullptr, ETeleportType::None);
 		// The economy of the legacy pedestrians and of the AI cars, which the near characters of the crowd never had:
-		// beyond NearDetailDistance no shadow and a coarser level, and a pose refreshed less often with distance (the
+		// beyond NearDetailDistance a coarser level (and no shadow, with CrowdShadowMetres=0), and a pose refreshed less often with distance (the
 		// garments and the face follow the body's pose, so they are refreshed at the body's rate).
 		const float PlayerDistance = FVector::Dist2D(W->Location, PlayerLocation);
 		const bool bDetail = NearDetailDistance <= 0.f || PlayerDistance <= NearDetailDistance;
 		const USkeletalMesh* BodyMesh = Actor->GetBody() ? Actor->GetBody()->GetSkeletalMeshAsset() : nullptr;
-		const int32 FarLevel = FMath::Clamp(NearFarLOD, 0, FMath::Max(0, (BodyMesh ? BodyMesh->GetLODNum() : 1) - 1));
 		const bool bAtCamera = NearAtCamera[static_cast<std::size_t>(Slot)];
-		Actor->SetDetail(!bAtCamera, bDetail, bDetail ? -1 : FarLevel);
 		// From the camera, not from the player: that is where he is looked at from.
 		const float SeenFrom = GTPWalk::Distance(GTPWalk::FPoint{static_cast<float>(Drawn.X), static_cast<float>(Drawn.Y)}, Sight.Eye);
+		const int32 Coarsest = GTPPersonCost::CoarsestAt(CostRules, SeenFrom, PixelsAtMetre, Own.bLastLevel);
+		const int32 FarLevel = FMath::Clamp(bLevels && Own.bLastLevel ? Coarsest : NearFarLOD, 0, FMath::Max(0, (BodyMesh ? BodyMesh->GetLODNum() : 1) - 1));
+		// The shadow of all he wears, from his feet up, as long as he has a body; the far one that follows casts its own.
+		const bool bWholeShadow = CostRules.WholeShadowWithin > 0.f && GTPPersonCost::IsWithin(CostRules, CostRules.WholeShadowWithin, SeenFrom, PixelsAtMetre, true);
+		Actor->SetDetail(!bAtCamera, bDetail || bWholeShadow, bDetail ? -1 : FarLevel);
+		ShadowSeen += bAtCamera ? 0 : 1;
+		ShadowWhole += !bAtCamera && bWholeShadow ? 1 : 0;
+		AtLastLevel += !bAtCamera && bLevels && Own.bLastLevel ? 1 : 0;
 		if (bLevels)
 		{
-			Actor->SetLevels(GTPPersonCost::LevelAt(CostRules, Actor->GetWornTriangles(), SeenFrom, PixelsAtMetre, Actor->GetLeastLevel(), 0, CostRules.Coarsest, CostRules.Skin, CostRules.Round),
+			Actor->SetLevels(GTPPersonCost::LevelAt(CostRules, Actor->GetWornTriangles(), SeenFrom, PixelsAtMetre, Actor->GetLeastLevel(), 0, Coarsest, CostRules.Skin, CostRules.Round),
 				GTPPersonCost::LevelAt(CostRules, Actor->GetFaceTriangles(), SeenFrom, PixelsAtMetre, Actor->GetFaceLevel(), AGTPPedestrian::FaceNearLevel, CostRules.FaceCoarsest, CostRules.FaceSkin, CostRules.FaceRound));
 		}
-		Actor->SetClothesShadow(GTPPersonCost::IsWithin(CostRules, CostRules.ShadowsWithin, SeenFrom, PixelsAtMetre, Actor->HasClothesShadow()));
+		Actor->SetClothesShadow(bWholeShadow || GTPPersonCost::IsWithin(CostRules, CostRules.ShadowsWithin, SeenFrom, PixelsAtMetre, Actor->HasClothesShadow()));
 		// A groom only near the player (its tick is its cost); further away the far hair mesh and the painted scalp.
 		ShownGrooms += Actor->SetHairNear(!bAtCamera && bGrooms && PlayerDistance <= CrowdGroomDistance * Care
 			&& GTPPersonCost::IsWithin(CostRules, CostRules.HairWithin, SeenFrom, PixelsAtMetre, Actor->IsHairNear())) ? 1 : 0;

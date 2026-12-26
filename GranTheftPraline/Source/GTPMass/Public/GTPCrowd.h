@@ -489,7 +489,7 @@ protected:
 	UPROPERTY(Config)
 	float NearRadius = 4000.f;
 
-	/** Beyond this distance (cm) a near character casts no shadow and is drawn from NearFarLOD (0 = never). Same values as the legacy pedestrians and the AI cars. */
+	/** Beyond this distance (cm) a near character is drawn from NearFarLOD, and casts no shadow with CrowdShadowMetres=0 (0 = never). Same values as the legacy pedestrians and the AI cars. */
 	UPROPERTY(Config)
 	float NearDetailDistance = 2000.f;
 
@@ -800,6 +800,8 @@ private:
 		bool bBack = false;
 		/** And his head. */
 		GTPGaze::FGaze Gaze;
+		/** Far enough for the last level of the pack (GTPPersonCost::CoarsestAt). */
+		bool bLastLevel = false;
 		/** The player stands against him since the last frame. */
 		bool bTouched = false;
 	};
@@ -1002,6 +1004,10 @@ private:
 	bool bShoulders = true;
 	/** Pairs drawn under 40 cm within 25 m of the player since the last line, the nearest two came, who is held up, and what it takes (ms). */
 	int32 PairsNearPlayer = 0;
+	/** Full characters seen in the last frame, those who cast their whole shadow, and those drawn at the last level. */
+	int32 ShadowSeen = 0;
+	int32 ShadowWhole = 0;
+	int32 AtLastLevel = 0;
 	double NearestPair = 1.e9;
 	int32 HeldUpNow = 0;
 	int32 MostHeldUp = 0;

@@ -472,6 +472,18 @@ Journal : « FleeTest: he runs from ... to ... », une ligne par fuite, puis « 
 
 **Une ombre par personne au-delà de 9 m, et non quatre (`-CrowdShadowsWithin=<cm>`, 900 ; 0 : comme avant).** Jusqu'à 20 m du joueur, chaque vêtement était redessiné dans les ombres en plus du corps qu'il couvre. Au-delà de 9 m de la caméra, seuls le corps, le visage et une jupe le sont : l'ombre est plus fine d'un centimètre ou deux. À vérifier d'abord sur film, car cela n'a pas été vu : que les corps de City Sample sont entiers sous les vêtements (une ombre trouée au torse ou aux jambes dirait que non, et il faudrait alors mettre ce réglage à 0). Ni compilé ni vu à l'écriture.
 
+**L'ombre entière de chacun (`CrowdShadowMetres`, 45 ; 0 : comme avant), et le dernier niveau au-delà de 18 m (`CrowdLastLevel`, 3 ; 2 : comme avant).**
+L'ombre unique ci-dessus était une erreur : sur le film du quai Jean Moulin, le 26 décembre, l'ombre de qui s'éloigne disparaît d'une image à
+l'autre et laisse une petite tache loin des pieds, celle de la tête. Les corps du pack ne sont pas entiers sous les vêtements, ce sont à peu près
+des mains : au-delà de 9 m le torse et les jambes ne portaient rien, et à plus de 20 m du joueur personne n'avait d'ombre, alors que les corps
+lointains, après 40 m, en ont une. Tout ce qu'un personnage complet porte fait maintenant son ombre, jusqu'à 45 m de la caméra, donc aussi loin
+qu'il en est un. C'est l'ombre de ce qui est dessiné : rien ne change à 9 m ni à 20 m et elle tient aux pieds. Ce que cela coûte : dans
+`-FleeTest`, 184 dessins et 328 milliers de triangles dans les ombres au lieu de 94 et 150, davantage avec ceux qui sont entre 20 et 40 m. Une
+partie est regagnée par le niveau de détail : au-delà de 18 m de la caméra, là où le pack passe lui-même à son dernier niveau (un dixième de
+l'écran) et où les gens étaient tenus au précédent, ce dernier peut être pris, avec moitié moins de sommets et de triangles, son contour à un
+cinquième de pixel près. Journal : « crowd: shadows: N full characters, N of them cast the shadow of all they wear », « crowd: on the card ».
+Test : `person_cost_test.cpp`. Ni compilé ni vu à l'écriture.
+
 **D'abord une machine au calme.** Le 26 décembre, le fil de jeu de la fuite est passé de 11,0 à 13,7 ms entre deux versions, et la version
 n'y était pour rien : la marche de toute la foule, le même code pour les mêmes gens, prenait 0,24 ms par image dans tous les journaux
 jusque-là, 0,33 pendant cette heure, et de nouveau 0,24 une demi-heure plus tard avec la même version. Autre chose occupait le PC. L'essai le

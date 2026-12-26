@@ -164,8 +164,8 @@ public:
 	 */
 	void SetLevels(int32 Least, int32 Face);
 	/**
-	 * When he casts a shadow (SetDetail): do his clothes too, or his body, his face and what hangs wider than his legs
-	 * only? The body is whole under the clothes: its shadow is a centimetre or two thinner than theirs.
+	 * When he casts a shadow (SetDetail): do his clothes too, or his body, his face and a skirt only? The body is not
+	 * whole under the clothes (hands, no trunk nor legs): without them nothing but his head and his hands is on the ground.
 	 */
 	void SetClothesShadow(bool bAll);
 	bool HasClothesShadow() const { return bClothesShadow; }
