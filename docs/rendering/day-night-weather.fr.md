@@ -187,7 +187,8 @@ Six états qui se fondent en 60 s ; la météo automatique en tire un toutes les
   un texel faisait environ 10 cm de large : des traînées de 10 à 30 cm de large,
   grises, floues comme des flocons. Elle revient avec `-RainLines=0`, ou toute
   seule si `M_RainDrops` manque (lancer `setup-environment-win.ps1` ou
-  `-mac.sh`). `-RainDrops=N`, `-RainStrength=X` (0,6) ; `-RainLate=1` dessine les
+  `-mac.sh` ; `GTP_ENV_ONLY=rain` refait ces deux matériaux et n'enregistre rien
+  d'autre). `-RainDrops=N`, `-RainStrength=X` (0,6) ; `-RainLate=1` dessine les
   traits après la mise à l'échelle, si elle les fait traîner. Journal :
   « rain: ... ». Règles et corps des shaders passent dans
   `tools/environment/rain_drops_test.cpp`, qui dessine aussi une image.

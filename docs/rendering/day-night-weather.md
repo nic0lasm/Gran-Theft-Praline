@@ -177,7 +177,8 @@ hours, weighted for a Lyon autumn.
   The first rain was a lit translucent cylinder with a texture whose texel was
   about 10 cm wide: streaks 10 to 30 cm wide, grey, soft as flakes. It comes back
   with `-RainLines=0`, or by itself when `M_RainDrops` is missing (run
-  `setup-environment-win.ps1` or `-mac.sh`). `-RainDrops=N`, `-RainStrength=X`
+  `setup-environment-win.ps1` or `-mac.sh`; `GTP_ENV_ONLY=rain` makes these two
+  materials again and saves nothing else). `-RainDrops=N`, `-RainStrength=X`
   (0.6); `-RainLate=1` draws the lines after the upscaler, if it trails them.
   Log: "rain: ...". Rules and shader bodies are run by
   `tools/environment/rain_drops_test.cpp`, which also draws a picture.
