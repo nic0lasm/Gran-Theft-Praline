@@ -108,6 +108,16 @@ garées de la rue ne changent pas). Le pilote de l'essai ne suit plus une voie q
 continue, et recule en tournant du même côté. Journal : `traffic: parked ... N in a street that ends`. Ni compilé ni joué à
 l'écriture.
 
+**Le pilote de l'essai attend dans une file** (26/12). En trois passages (9 parties chacun), 27 à 37 voitures ont été retirées
+de la rue devant lui. 70 de ses 110 arrêts étaient à un simple feu rouge : une voie est au rouge pendant 19 s, il perdait
+patience après 4 et retirait la voiture de devant, puis la suivante. Deux sur trois de ces voitures partaient pendant
+`act_order_car`, qui laisse 600 s et en prend environ 115. Il reste maintenant derrière le trafic jusqu'à 45 s
+(`-MissionTestPatience=4` : comme avant), sauf quand il reste moins de 180 s au chronomètre d'une activité, comme dans le
+contre-la-montre, où il continue à se faire de la place. Quand il retire une voiture, la ligne nomme la première de la file, ce
+qui l'arrête et, à un carrefour occupé, qui le garde. À la fin : `mission test: N car(s) taken off the road before him, K of
+them with the clock running, ...`, par cause. Critère : moins de 10 de son propre chef ; une partie dure plus longtemps
+qu'avant. « traffic heads » nomme aussi qui garde un carrefour. Ni compilé ni joué à l'écriture.
+
 ## Scénarios scriptés
 
 `-MissionStart=<id> [-MissionStartDelay=<s>]` lance une mission toute seule après ce délai de jeu : un

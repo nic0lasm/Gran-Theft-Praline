@@ -20,6 +20,8 @@ struct FPerson
 	/** For the log: which one of the crowd, and what he does there (a text that lasts). */
 	int Who = -1;
 	const char* Does = "walks";
+	/** He stands aside for a car (GTPWalk::StepOutOfWay) or is on his pavement: he counts only where the car itself would touch him. */
+	bool bAside = false;
 };
 
 struct FSettings
@@ -28,6 +30,8 @@ struct FSettings
 	float Front = 2.3f;
 	/** Half of the way the car needs, with a little room for the person. */
 	float HalfWidth = 1.5f;
+	/** The same for who is beside its way and stays there (FPerson::bAside): its body and a hand's breadth or two. */
+	float HalfWidthAside = 1.15f;
 	/** Looked at this far ahead, and further at speed: SecondsAhead of its way. */
 	float Reach = 12.f;
 	float SecondsAhead = 2.5f;
@@ -52,7 +56,7 @@ inline float Find(float CarX, float CarY, float Yaw, float Speed, const std::vec
 			continue;
 		}
 		const float Side = DY * FX - DX * FY;
-		const float Out = std::fabs(Side) - S.HalfWidth;
+		const float Out = std::fabs(Side) - (P.bAside ? S.HalfWidthAside : S.HalfWidth);
 		if (Out > 0.f)
 		{
 			const float Across = P.VY * FX - P.VX * FY;
@@ -90,7 +94,7 @@ struct FWaitRules
 {
 	/** 0: he waits for as long as somebody is there, as until 26 December. */
 	float ComesAfter = 5.f;
-	float GoesAfter = 25.f;
+	float GoesAfter = 15.f;
 	/** Kept to them (m) as he drives, and as he comes on. */
 	float Keeps = 4.f;
 	float KeepsComing = 1.2f;
@@ -100,6 +104,8 @@ struct FWaitRules
 	/** Nobody within this many metres for so long: he drives as before. */
 	float Near = 6.f;
 	float ClearSeconds = 1.5f;
+	/** As he comes on, who arrives stops short of his way: he counts only this long before he is on it (FSettings::Longest). */
+	float LongestComing = 0.5f;
 };
 
 struct FWait
@@ -110,26 +116,29 @@ struct FWait
 	int Who = -1;
 	int People = 0;
 	const char* Does = "";
+	/** For the log: how far he was from the middle of the car's way (m). */
+	float Side = 0.f;
+	/** Something else stops him too (a red light, a junction in use, a car): his patience waits with him, it does not start again. */
+	bool bHeld = false;
 
-	bool Comes(const FWaitRules& R) const { return R.ComesAfter > 0.f && Waited >= R.ComesAfter; }
+	/** He has waited long enough, whatever else stops him now. */
+	bool Ready(const FWaitRules& R) const { return R.ComesAfter > 0.f && Waited >= R.ComesAfter; }
+	bool Comes(const FWaitRules& R) const { return Ready(R) && !bHeld; }
 	bool Goes(const FWaitRules& R) const { return Comes(R) && Waited >= R.GoesAfter; }
 };
 
 /**
  * One tick: Free and Him as Find has them (Him null: nobody). The distance the driver has to stop within, for Keeps;
  * negative: none. OtherStop: what else stops him (a red light, a junction in use, a car), metres, negative for nothing:
- * people cross in peace before a car that would not go anyway.
+ * people cross in peace before a car that would not go anyway. What he has waited is kept meanwhile: at a junction taken
+ * by turns he forgot it each time another car had it, and stood 219 s without ever coming on (quai Jean Moulin, 26 December).
  */
 inline float Wait(FWait& W, float Dt, float Speed, float Free, const FPerson* Him, const FWaitRules& R = FWaitRules(), float OtherStop = -1.f)
 {
-	if (Free >= 0.f && OtherStop >= 0.f && OtherStop < Free + R.Near)
-	{
-		W = FWait();
-		return Free;
-	}
+	W.bHeld = OtherStop >= 0.f && OtherStop < std::max(Free, 0.f) + R.Near;
 	if (Free < 0.f || Free > R.Near)
 	{
-		W.Clear += Dt;
+		W.Clear += W.bHeld ? 0.f : Dt;
 		if (W.Clear >= R.ClearSeconds)
 		{
 			W = FWait();
@@ -137,7 +146,7 @@ inline float Wait(FWait& W, float Dt, float Speed, float Free, const FPerson* Hi
 		return W.Goes(R) ? -1.f : Free;
 	}
 	W.Clear = 0.f;
-	if (std::fabs(Speed) < 0.3f)
+	if (std::fabs(Speed) < 0.3f && !W.bHeld)
 	{
 		W.Waited += Dt;
 	}
@@ -148,6 +157,14 @@ inline float Wait(FWait& W, float Dt, float Speed, float Free, const FPerson* Hi
 	}
 	W.Does = Him ? Him->Does : W.Does;
 	return W.Goes(R) ? -1.f : Free + (W.Comes(R) ? R.Keeps - R.KeepsComing : 0.f);
+}
+
+/** What he looks at meanwhile, for Find. */
+inline FSettings LooksAt(const FWait& W, const FWaitRules& R = FWaitRules())
+{
+	FSettings S;
+	S.Longest = W.Comes(R) ? std::min(S.Longest, R.LongestComing) : S.Longest;
+	return S;
 }
 
 /** The most he drives at meanwhile (m/s), of what he would. */

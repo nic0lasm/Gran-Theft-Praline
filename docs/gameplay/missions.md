@@ -107,6 +107,15 @@ long as such a place is free within 120 m (`-MissionCarDeadEnd=1`: as before; th
 test's driver no longer follows a lane that ends there: he heads for the nearest one that goes on, and backs off turning
 round the same way. Log: `traffic: parked ... N in a street that ends`. Not compiled nor played when written.
 
+**The test's driver waits in a queue** (26/12). In three runs (9 plays each) 27 to 37 cars were taken off the road before
+him. 70 of his 110 halts were at a plain red light: a lane sees red for 19 s, he lost patience after 4 and took away the car
+ahead, then the next one. Two in three of these cars went during `act_order_car`, which gives 600 s and takes about 115. He
+now stays behind the traffic for up to 45 s (`-MissionTestPatience=4`: as before), except while an activity's clock has less
+than 180 s left, as in the time trial, where he keeps on clearing his way. When he does take a car away the line names the first
+car of the queue, what stops it and, at a junction in use, who keeps it. At the end: `mission test: N car(s) taken off the road
+before him, K of them with the clock running, ...`, by cause. Criterion: fewer than 10 by his own choice; a play lasts
+longer than before. "traffic heads" names who keeps a junction too. Not compiled nor played when written.
+
 ## Scripted scenarios
 
 `-MissionStart=<id> [-MissionStartDelay=<s>]` starts a mission by itself once the game has run that long,
