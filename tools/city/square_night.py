@@ -11,7 +11,7 @@ each lit as one lantern when the post carries five. Run after unreal/place_squar
            None casts a shadow: the budget of shadowed lights stays with the lamps;
   streets  the same, 9 m up along the middle of rue de la République, of rue Édouard-Herriot and of the street
            between them, where the real lanterns hang: the shop windows light the pavements, and the middle was black;
-  walls    rue Gasparin and rue Émile-Zola, all black: the lanterns on the fronts, each where the street pictures show
+  walls    rue Gasparin, rue Émile-Zola and the west of rue des Archers, all black: the lanterns on the fronts, each where the street pictures show
            it, the five small ones of a hotel, and the shop windows whose lights are on there, in front of the photographed fronts.
 The rows added or changed carry a last column, "by", that --undo reads; the game ignores it.
 """
@@ -40,12 +40,13 @@ STREETS = {                                 # the middle of the street, from the
                 (4430.0, 46500.0), (4500.0, 43000.0), (4455.0, 39500.0), (4580.0, 31200.0)],
     "between": [(5100.0, 47480.0), (7065.0, 47895.0), (9200.0, 48340.0)],
 }
-# The lanterns on brackets of rue Gasparin and rue Émile-Zola: x, y and height in cm. OpenStreetMap has none of them.
+# The lanterns on brackets of rue Gasparin, rue Émile-Zola and rue des Archers: x, y and height in cm. OpenStreetMap has none of them.
 # Each was read on two to five street pictures whose place is known, and the lines of sight cross within 25 cm. The
 # drawn fronts stand up to 1.5 m further out than the real ones: a lantern less than 90 cm out of them is moved there.
 LANTERNS = [(-1705.0, 52428.0, 840.0), (-605.0, 51110.0, 935.0), (-1447.0, 49471.0, 850.0), (-377.0, 48488.0, 830.0),
-            (-1246.0, 46283.0, 915.0), (-6433.0, 50765.0, 735.0), (-5899.0, 47812.0, 820.0), (-5410.0, 45420.0, 810.0),
-            (-4974.0, 43088.0, 845.0), (111.0, 41697.0, 835.0), (-957.0, 42890.0, 890.0), (-727.0, 40098.0, 915.0)]
+            (-1246.0, 46283.0, 915.0), (-6433.0, 50765.0, 735.0), (-5899.0, 47812.0, 820.0), (-5418.0, 45420.0, 810.0),
+            (-4984.0, 43086.0, 845.0), (111.0, 41697.0, 835.0), (-957.0, 42890.0, 890.0), (-727.0, 40098.0, 915.0),
+             (-4469.0, 40236.0, 837.0), (-2788.0, 38240.0, 856.0), (1807.0, 38956.0, 783.0)]
 # The five old lanterns of the Globe et Cecil hotel, at the height of a door: they light the foot of the wall only.
 HOTEL = [(14.0, 43291.0, 300.0), (-25.0, 43700.0, 300.0), (-99.0, 44536.0, 315.0),
          (-170.0, 45383.0, 310.0), (-203.0, 45782.0, 315.0)]
@@ -59,6 +60,12 @@ WINDOWS = {
     "rue-gasparin-nord": [(0, 1, 7.4), (0, 11.8, 18.15), (1, 4.35, 10.35), (1, 10.95, 14.7), (2, 1.55, 6.5), (2, 7.4, 11.8),
                           (2, 15.55, 20.25), (3, 6.25, 11.15), (4, 1.4, 6.15), (4, 6.85, 10.4), (4, 14.15, 17.6), (4, 18.75, 22.9),
                           (5, 2.25, 7.4), (8, 0.75, 2.65)],
+    "rue-archers-ouest": [(0, 0.75, 5.8), (1, 3.6, 6.15), (1, 8.6, 11.2), (1, 12.5, 17.9), (2, 1.2, 4.05), (2, 8.05, 13.2),
+                          (2, 16.95, 18.75), (2, 19.85, 25.1), (2, 25.7, 31.95), (3, 1.2, 5.65), (3, 10.0, 14.4),
+                          (3, 20.5, 25.7), (3, 26.6, 31.0), (4, 1.05, 5.0), (4, 6.2, 10.2)],
+    "rue-emile-zola-nord": [(0, 11.65, 15.65), (0, 21.65, 25.85), (1, 1.3, 8.3), (1, 16.05, 17.6), (1, 18.95, 23.55),
+                            (1, 25.1, 26.6), (2, 1.15, 5.6), (2, 6.9, 8.15), (2, 14.75, 16.9), (2, 19.85, 21.05),
+                            (3, 0.65, 5.05), (3, 7.9, 9.35), (3, 11.8, 14.1)],
     "rue-emile-zola": [(0, 18.65, 26.25), (0, 28.0, 32.75), (1, 1.0, 5.85), (1, 10.85, 15.4), (2, 1.05, 3.9),
                        (2, 5.35, 12.65), (2, 17.0, 21.2), (2, 22.2, 27.45), (3, 1.12, 3.52), (4, 0.15, 5.5),
                        (4, 9.3, 13.2), (5, 0.6, 8.05)],
