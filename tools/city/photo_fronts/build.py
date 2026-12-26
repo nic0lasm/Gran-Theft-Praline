@@ -174,7 +174,7 @@ def picture(fronts, spec, block, strip, low_px):
         if c.get("mirror"):
             patch = patch[:, ::-1]
         mask = np.zeros((h, w), np.float32)
-        mask[4:-4, 4:-4] = 1
+        mask[4:-4, 4 if u0 > 0.02 else 0:w - 4 if u1 < spec["L"] - 0.02 else w] = 1      # whole up to the end of the front
         mask = cv2.GaussianBlur(mask, (9, 9), 0)[..., None]
         part = dst[row(y1, pic):row(y0, pic), col(u0, pic):col(u1, pic)]
         part[:] = (patch * mask + part * (1 - mask)).astype(np.uint8)

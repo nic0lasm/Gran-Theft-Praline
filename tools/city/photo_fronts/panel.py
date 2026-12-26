@@ -153,6 +153,8 @@ def add_front(mesh, wall, spec, us, ys, cells, uv_of, fix=None):
             u, way, first = (us[i], -1, i - 1) if dl > dr else (us[i], 1, i)
             wide = room(lambda c: cells[c, j][0], first, way, us) - inset
             edge, deep = u + way * inset, u + way * min(inset + abs(dl - dr), max(wide, inset))
+            if low and i in (0, nu) and spec.get("side", [None, None])[i == nu]:
+                edge, deep = spec["side"][i == nu]       # a plain stretch: in the mirror a street plate reads backwards
             sl, sr = (edge, deep) if dl > dr else (deep, edge)
             mesh.quad("Wall", [at(u, y0, dl), at(u, y0, dr), at(u, y1, dr), at(u, y1, dl)], tt if dl > dr else neg,
                       [uv_of(sl, y0, low), uv_of(sr, y0, low), uv_of(sr, y1, low), uv_of(sl, y1, low)])

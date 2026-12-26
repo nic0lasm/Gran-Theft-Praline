@@ -49,6 +49,8 @@ openings, string courses and cornices in relief. Nothing is removed from the map
      without collision: the game's camera would otherwise be caught between them and the wall;
    - `copy`, `erase`: repairs of the picture (road signs, cables, missing pieces); `from_front` copies
      from another front of the block, `tile` repeats a piece of plain wall this wide;
+   - `side`: `[left, right]`, a plain stretch `[u, u]` of the ground floor for the end of the front that shows from the next
+     street, `null` for the picture itself as in a mirror (a street plate would read backwards);
    - `letters`: a name that no picture shows sharp, written again: `box`, `text`, `ink`, `type` of
      letters, and `plain`, the stretch of the same fascia that covers the old ones;
    - `blur`: `[u0, y0, u1, y1]` around each face on a poster. The passers-by and the number plates are blurred at the

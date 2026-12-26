@@ -156,6 +156,17 @@ class PhotoFronts(unittest.TestCase):
         for y, low in seen:
             self.assertTrue(y <= relief_panel.JOIN if low else y >= relief_panel.JOIN, (y, low))
 
+    def test_the_end_of_a_front_can_take_a_plain_stretch(self):
+        us, ys, cells = relief_panel.relief(SPEC, BLOCK, WALL["y_cut"], 1)
+
+        def read(**more):
+            seen = set()
+            relief_panel.add_front(relief_panel.Mesh(), WALL, dict(SPEC, **more), us, ys, cells,
+                                   lambda u, y, low: seen.add((round(u, 3), low)) or [0, 0])
+            return seen
+        new = read(side=[None, [4.21, 4.67]]) - read()
+        self.assertEqual(new, {(4.21, True), (4.67, True)})         # the right end only, and only its ground floor
+
     def test_awnings_and_balconies_stand_out_with_square_corners(self):
         spec = dict(SPEC, awnings=[[[1, 4, 3.4], [1.5, 4.8, 2.9], 0.2, 0.7]], balconies=[[2, 6, 6, 7, 0.5]])
         us, ys, cells = relief_panel.relief(spec, BLOCK, WALL["y_cut"], 1)
