@@ -603,10 +603,6 @@ private:
 	/** Which heads of the pack the crowd can wear, men then women: those in the project, with hair made for them. */
 	void FindHeads();
 	void GiveHair(AGTPPedestrian* Actor, bool bFemale);
-
-	/** Passers-by's hair is lit by the sun and the sky only: lamps cast no shadow and shone through heads. -CrowdHairLamps=1: by lamps too. */
-	void KeepLampsOffHair();
-
 	/** The same hair from afar and near (GTPCrowdHair.h, -CrowdSameHair=0: a paint on the skull from afar, any hair near). */
 	bool bSameHair = true;
 	float FarHairWithin = 9000.f;
@@ -667,6 +663,17 @@ private:
 	/** Who had each near body last: whoever comes back finds his own face again, if nobody took it meanwhile. */
 	TArray<int32> NearLast;
 	TArray<double> NearFreeSince;
+
+	/** Passers-by's hair is lit by the sun and the sky only: lamps cast no shadow and shone through heads. CrowdHairLamps=1: by lamps too. */
+	void KeepLampsOffHair();
+	/** To be called for every hair made, near and far, whatever makes it. */
+	void TakeOffLamps(UMeshComponent* Hair);
+	/** How many hair meshes there are, and how many a lamp still lights. */
+	int32 CountHairUnderLamps(int32& OutLit) const;
+	/** The hair near and far that TakeOffLamps was given: a sun found later takes it too. */
+	TArray<TWeakObjectPtr<UMeshComponent>> HairMade;
+	bool bLampsOnHair = false;
+	double NextSunLook = 0.0;
 	void OnLoud(const FVector& Where, float Radius, AActor* Cause);
 	void OnActorThreat(AActor* Body, int32 NewState);
 	void SayWhatIsPlayed(const AGTPPedestrian* Actor, const UAnimSequenceBase* Asked, const TCHAR* What);
@@ -1161,7 +1168,6 @@ private:
 	int32 WithoutShoesWomen = 0;
 	bool bHair = true;
 	bool bHairLooked = false;
-	bool bHairOffLamps = false;
 	/** All the heads of the pack are dealt in turn (-CrowdHeads=0: one of the first three of each sex, drawn). */
 	bool bHeads = true;
 	/** Somebody who comes near keeps the height and the width he had from afar (-CrowdSameSize=0: those of the body). */
@@ -1181,6 +1187,7 @@ private:
 	TArray<int32> HeadsInProject[2];
 	TArray<int32> Heads[2];
 	int32 HeadsDealt[2] = {0, 0};
+	bool bHairOffLamps = false;
 	int32 Dressed = 0;
 	int32 HairPainted = 0;
 	int32 HairMeshes = 0;
