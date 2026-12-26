@@ -20,6 +20,8 @@
 
     Run from the root of the clone, no Unreal running:
         powershell -ExecutionPolicy Bypass -File tools\environment\setup-environment-win.ps1
+    GTP_ENV_ONLY=rain: only the two materials of the falling rain (M_RainDrops, M_RainDropsLate); neither the
+    night lights file nor any other asset is written, and the report lists the files saved.
     UE_ROOT overrides the engine folder (default C:\Program Files\Epic Games\UE_5.8).
     Result: GranTheftPraline\Saved\Environment\setup_report.json ("errors": [] expected; it also
     lists the scalar parameters of the engine cloud material, to check CloudCoverageParameters).
@@ -52,7 +54,9 @@ if ($env:GTP_CITY_FOCUS) {
     $gens += Get-ChildItem $genRoot -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'facade_modules.csv') } |
         ForEach-Object { $_.FullName }
 }
-if ($gens.Count -gt 0) {
+if ($env:GTP_ENV_ONLY) {
+    Write-Host "GTP_ENV_ONLY=$($env:GTP_ENV_ONLY): night lights file left as it is"
+} elseif ($gens.Count -gt 0) {
     & $python (Join-Path $repo 'tools\environment\build_night_lights.py') @gens
     if ($LASTEXITCODE -ne 0) { throw "build_night_lights.py failed ($LASTEXITCODE)" }
 } else {
