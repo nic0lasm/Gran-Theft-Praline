@@ -11,6 +11,8 @@ Creates under /Game/Environment/Weather (kept out of Git, regenerated here):
   T_PuddleNoise     procedural tileable noise for the puddle mask
   SM_RainLayer      copy of the engine cylinder, the rain layer around the camera
   M_RainLayer       translucent lit rain, opacity = streaks x RainIntensity
+  M_RainDrops       the rain as falling lines, one quad a drop (tools/environment/shaders), light
+                    added to the picture; M_RainDropsLate: the same, drawn after the upscaler
   SM_CloudDome      copy of the engine sphere, M_CloudDome unlit 2D clouds: the cheap
                     fallback of the volumetric clouds (bCloudDome of a light budget)
   M_CloudShadowLF   light function of the sun: cheap drifting cloud shadows
@@ -233,6 +235,94 @@ def rain_material(mpc, streaks):
     return mat
 
 
+def shader_body(name):
+    with open(os.path.join(REPO, "tools", "environment", "shaders", name + ".hlsl"), encoding="utf-8") as f:
+        return f.read()
+
+
+def rain_drop_material(name, late):
+    """One quad a drop, placed and lit by shaders/rain_drop_*.hlsl; GTPEnvironmentSubsystem sets the parameters.
+
+    Added to the picture, never laid over it: a drop can only be lighter than what is behind it. Lit by the
+    volume of the translucent lights (street lamps, sky), plus SkyGlow. late: drawn after the upscaler, which then
+    cannot trail the lines; the engine does not test the depth in that pass, the material does it itself."""
+    mat, created = load_or_create(name, unreal.Material, unreal.MaterialFactoryNew())
+    if not created:
+        return mat
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_ADDITIVE)
+    mat.set_editor_property("two_sided", True)
+    mat.set_editor_property("translucency_lighting_mode",
+                            unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL)
+    if late:
+        mat.set_editor_property("translucency_pass", unreal.MaterialTranslucencyPass.MTP_AFTER_MOTION_BLUR)
+    g = Graph(mat)
+
+    def scalar(param, default):
+        return g.node(unreal.MaterialExpressionScalarParameter, parameter_name=param, default_value=default)
+
+    def vector(param, x, y, z):
+        v = g.node(unreal.MaterialExpressionVectorParameter, parameter_name=param,
+                   default_value=unreal.LinearColor(x, y, z, 1.0))
+        rgb = g.node(unreal.MaterialExpressionComponentMask, r=True, g=True, b=True, a=False)
+        g.link(v, rgb)
+        return rgb
+
+    def view(prop):
+        return g.node(unreal.MaterialExpressionViewProperty, property=prop)
+
+    def custom(label, kind, code, inputs):
+        pins = []
+        for pin in inputs:
+            i = unreal.CustomInput()
+            i.set_editor_property("input_name", pin)
+            pins.append(i)
+        node = g.node(unreal.MaterialExpressionCustom, code=code, output_type=kind, description=label, inputs=pins)
+        for pin, source in inputs.items():
+            g.link(source, node, pin)
+        return node
+
+    offsets = unreal.WorldPositionIncludedOffsets
+    corner = g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=0)
+    box = vector("Box", 2400.0, 2400.0, 1600.0)
+    thick = scalar("Thick", 0.3)
+    tan_half = view(unreal.MaterialExposedViewProperty.MEVP_TAN_HALF_FIELD_OF_VIEW)
+    view_size = view(unreal.MaterialExposedViewProperty.MEVP_VIEW_SIZE)
+    pixel = "float PixelAt1 = 2.0 * TanHalf.x / max(ViewSize.x, 1.0);\n"
+    place = custom(
+        "RainDropPlace", unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+        pixel + "float3 Seed = float3(SeedXY, SeedZPick.x);\nfloat Pick = SeedZPick.y;\n" + shader_body("rain_drop_place"),
+        {"Corner": corner,
+         "SeedXY": g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=1),
+         "SeedZPick": g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=2),
+         "Rel": g.node(unreal.MaterialExpressionWorldPosition,
+                       world_position_shader_offset=offsets.WPT_CAMERA_RELATIVE_NO_OFFSETS),
+         "Box": box, "Phase": vector("Phase", 0.0, 0.0, 0.0), "Line": vector("Line", 0.0, 0.0, -25.0),
+         "Thick": thick, "Amount": scalar("Amount", 1.0), "TanHalf": tan_half, "ViewSize": view_size})
+    mel.connect_material_property(place, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+    pins = {"Corner": corner,
+            "Rel": g.node(unreal.MaterialExpressionWorldPosition,
+                          world_position_shader_offset=offsets.WPT_CAMERA_RELATIVE),
+            "Box": box, "Thick": thick, "Strength": scalar("Strength", 0.6), "Nearest": scalar("Nearest", 100.0),
+            "TanHalf": tan_half, "ViewSize": view_size}
+    light = custom("RainDropLight", unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                   pixel + shader_body("rain_drop_light"), pins)
+    if late:
+        light = custom("RainDropDepth", unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                       "return Behind > Depth ? Light : 0.0;",
+                       {"Light": light, "Behind": g.node(unreal.MaterialExpressionSceneDepth),
+                        "Depth": g.node(unreal.MaterialExpressionPixelDepth)})
+    mel.connect_material_property(light, "", unreal.MaterialProperty.MP_OPACITY)
+    white = g.node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(0.9, 0.9, 0.9, 1.0))
+    mel.connect_material_property(white, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    tint = g.node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(0.93, 0.97, 1.0, 1.0))
+    mel.connect_material_property(g.mul(tint, scalar("SkyGlow", 0.0)), "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    for value, prop in ((1.0, unreal.MaterialProperty.MP_ROUGHNESS), (0.0, unreal.MaterialProperty.MP_SPECULAR)):
+        mel.connect_material_property(g.node(unreal.MaterialExpressionConstant, r=value), "", prop)
+    mel.recompile_material(mat)
+    eal.save_loaded_asset(mat)
+    return mat
+
+
 # --------------------------------------------------------------------------- wet materials
 
 def patch_material(mat, roles, mpc, puddle_tex):
@@ -278,6 +368,7 @@ def check_on_disk():
     """Every asset of the folder must be a .uasset on disk, or the package will miss it."""
     content = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir())
     for name in ("MPC_Environment", "T_RainStreaks", "T_PuddleNoise", "SM_RainLayer", "M_RainLayer",
+                 "M_RainDrops", "M_RainDropsLate",
                  "SM_CloudDome", "M_CloudDome", "M_CloudShadowLF"):
         rel = (FOLDER + "/" + name).replace("/Game/", "", 1) + ".uasset"
         if not os.path.isfile(os.path.join(content, rel)):
@@ -291,6 +382,8 @@ def main():
         puddles = texture("T_PuddleNoise", textures.puddle_noise)
         rain_mesh()
         rain_material(mpc, streaks)
+        rain_drop_material("M_RainDrops", late=False)
+        rain_drop_material("M_RainDropsLate", late=True)
         cloud_dome_mesh()
         cloud_dome_material(mpc, puddles)
         cloud_shadow_material(mpc, puddles)
