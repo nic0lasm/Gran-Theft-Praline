@@ -2,6 +2,7 @@
 #include "GTPCityMap.h"
 #include "GTPCombat.h"
 #include "GTPDroppedThing.h"
+#include "GTPCrowdSwitch.h"
 #include "GTPFaceAnim.h"
 #include "GTPPersonAnim.h"
 
@@ -240,7 +241,7 @@ bool AGTPPedestrian::FacesLive()
 	static const bool bLive = []()
 	{
 		int32 Asked = 1;
-		FParse::Value(FCommandLine::Get(), TEXT("CrowdFaces="), Asked);
+		GTPCrowdSwitch::Read(TEXT("CrowdFaces"), Asked);
 		return Asked != 0;
 	}();
 	return bLive;

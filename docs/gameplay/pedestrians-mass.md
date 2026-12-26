@@ -459,7 +459,9 @@ syllables when they speak, and show fear or anger (`GTPFaceLife.h`, tested by `t
 Sample's faces carry a rig (`Face_PostProcess_AnimBP`) that turns 0 to 1 controls into the bones of the lids and the mouth, and
 its facial clips are only such curves: `UGTPFaceAnim` writes them itself, with the neck and the head taken from the body, so no
 clip is needed. The other faces follow the body as before and cost nothing. Log: `crowd: faces: ...`, with what the first one is
-made of, how long it takes to wake one, and how far an upper lid goes when it shuts. `-CrowdFacesMost=N`; `-CrowdFaces=0`: none.
+made of, how long it takes to wake one, and how far an upper lid goes when it shuts. `-CrowdFacesMost=N`; `-CrowdFaces=0`: none. These two, `CrowdHeads`,
+`CrowdSameSize`, `CrowdBuilds` and `CrowdOwnWalks` can also be set in `DefaultGame.ini`, section `[GTPCrowdSwitches]`; the
+command line wins.
 
 **The walkways must lead somewhere.** They stopped 60 m from the generated houses, in the middle of most side streets: at the end
 of rue Simon Maupin (the "rue des Archers" of the films) nobody could come round the corner, and all that was left hidden was

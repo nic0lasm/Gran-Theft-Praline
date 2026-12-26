@@ -499,7 +499,8 @@ regardent là où la tête va se tourner, ouvrent la bouche par syllabes quand i
 ne sont que de telles courbes : `UGTPFaceAnim` les écrit lui-même, avec le cou et la tête pris sur le corps, donc aucune
 animation n'est nécessaire. Les autres visages suivent le corps comme avant et ne coûtent rien. Journal : `crowd: faces: ...`,
 avec ce dont le premier est fait, le temps pour en réveiller un, et de combien une paupière descend quand elle se ferme.
-`-CrowdFacesMost=N` ; `-CrowdFaces=0` : aucun.
+`-CrowdFacesMost=N` ; `-CrowdFaces=0` : aucun. Ces deux-là, `CrowdHeads`, `CrowdSameSize`, `CrowdBuilds` et `CrowdOwnWalks` se
+règlent aussi dans `DefaultGame.ini`, section `[GTPCrowdSwitches]` ; la ligne de lancement garde la priorité.
 
 **Les trottoirs doivent mener quelque part.** Ils s'arrêtaient à 60 m des maisons générées, au milieu de la plupart des rues de
 côté : au bout de la rue Simon Maupin (la « rue des Archers » des films), personne ne pouvait tourner le coin, et tout ce qui

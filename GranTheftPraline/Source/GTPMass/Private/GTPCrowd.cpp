@@ -1,4 +1,5 @@
 #include "GTPCrowd.h"
+#include "GTPCrowdSwitch.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
@@ -238,15 +239,15 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdWinter="), Winter);
 	bWinter = bColours && Winter != 0;
 	int32 AllHeads = 1;
-	FParse::Value(FCommandLine::Get(), TEXT("CrowdHeads="), AllHeads);
+	GTPCrowdSwitch::Read(TEXT("CrowdHeads"), AllHeads);
 	bHeads = AllHeads != 0;
-	FParse::Value(FCommandLine::Get(), TEXT("CrowdFacesMost="), FaceRules.Most);
+	GTPCrowdSwitch::Read(TEXT("CrowdFacesMost"), FaceRules.Most);
 	FaceRules.Most = FMath::Clamp(FaceRules.Most, 0, 24);
 	int32 SameSize = 1;
-	FParse::Value(FCommandLine::Get(), TEXT("CrowdSameSize="), SameSize);
+	GTPCrowdSwitch::Read(TEXT("CrowdSameSize"), SameSize);
 	bSameSize = SameSize != 0;
 	int32 Builds = 1;
-	FParse::Value(FCommandLine::Get(), TEXT("CrowdBuilds="), Builds);
+	GTPCrowdSwitch::Read(TEXT("CrowdBuilds"), Builds);
 	bBuilds = Builds != 0;
 	int32 Flow = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdFlow="), Flow);
@@ -2307,7 +2308,7 @@ void UGTPCrowdSubsystem::SetupNearActors(UWorld& InWorld)
 		WalkFeet[1].Set(170.f);
 	}
 	int32 WantOwnWalks = 1;
-	FParse::Value(FCommandLine::Get(), TEXT("CrowdOwnWalks="), WantOwnWalks);
+	GTPCrowdSwitch::Read(TEXT("CrowdOwnWalks"), WantOwnWalks);
 	OwnWalks.Reset();
 	OwnWalkFeet.Reset();
 	bool bWalkThere[GTPBodyKinds::NumWalks] = {};
