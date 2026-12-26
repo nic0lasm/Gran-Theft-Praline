@@ -662,8 +662,16 @@ private:
 	TArray<int32> NearLast;
 	TArray<double> NearFreeSince;
 
-	/** Passers-by's hair is lit by the sun and the sky only: lamps cast no shadow and shone through heads. -CrowdHairLamps=1: by lamps too. */
+	/** Passers-by's hair is lit by the sun and the sky only: lamps cast no shadow and shone through heads. CrowdHairLamps=1: by lamps too. */
 	void KeepLampsOffHair();
+	/** To be called for every hair made, near and far, whatever makes it. */
+	void TakeOffLamps(UMeshComponent* Hair);
+	/** How many hair meshes there are, and how many a lamp still lights. */
+	int32 CountHairUnderLamps(int32& OutLit) const;
+	/** The hair near and far that TakeOffLamps was given: a sun found later takes it too. */
+	TArray<TWeakObjectPtr<UMeshComponent>> HairMade;
+	bool bLampsOnHair = false;
+	double NextSunLook = 0.0;
 	void OnLoud(const FVector& Where, float Radius, AActor* Cause);
 	void OnActorThreat(AActor* Body, int32 NewState);
 	void SayWhatIsPlayed(const AGTPPedestrian* Actor, const UAnimSequenceBase* Asked, const TCHAR* What);

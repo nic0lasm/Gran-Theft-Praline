@@ -355,8 +355,10 @@ standing in one another, runners merged into one, the player inside somebody, a 
 - **Hair lit from behind**: the hair shading lets light through, far more than a matt surface gives back, and headlights and
   street lamps cast no shadow: they went through heads and the whole hair shone, white or blond above a dark face. The hair of
   passers-by moves to lighting channel 1, which only the sun gets on top of its own (`UGTPCrowdSubsystem::KeepLampsOffHair`);
-  the sky and indirect light still reach it. So at night it is dark, under a lamp too. `-CrowdHairLamps=1` goes back. To be
-  seen in the game.
+  the sky and indirect light still reach it. So at night it is dark, under a lamp too. `CrowdHairLamps=1` goes back. Bright pink
+  hair came back on 26 December: this was done when the first body near the player asked for its hair, and the builds had asked
+  before; and the far hair, newer, had never left the lamps. It is now done with the search itself, every hair made goes through
+  `TakeOffLamps`, near or far, and a sun that comes later is looked for again. Log: `crowd: hair and lamps: ...`, 0 lit by lamps.
 - **Skin through the clothes**: the head mesh goes down to the shoulders. `CrowdNeckTuckCm` (4, `-CrowdNeckTuck=2` as made)
   pulls that part in, as for the player; the same for the police officer, who also gets the short painted hair.
 - **The log line, every 10 s:** `crowd: room: on; pairs of people one in the other (under 40 cm) N now (most N), N where the graph

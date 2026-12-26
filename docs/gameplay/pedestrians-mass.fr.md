@@ -383,7 +383,11 @@ d'une vitrine.
   les phares et lampadaires n'ont pas d'ombre : ils traversaient les têtes et la chevelure entière brillait, blanche ou blonde
   au-dessus d'un visage noir. Les cheveux des passants passent sur le canal d'éclairage 1, que seul le soleil reçoit en plus du
   sien (`UGTPCrowdSubsystem::KeepLampsOffHair`) ; le ciel et la lumière indirecte les éclairent toujours. La nuit ils sont donc
-  sombres, même sous une lampe. `-CrowdHairLamps=1` revient en arrière. À voir en jeu.
+  sombres, même sous une lampe. `CrowdHairLamps=1` revient en arrière. Des cheveux rose vif sont revenus le 26 décembre : cela
+  se faisait quand le premier corps proche du joueur demandait ses cheveux, et les corpulences les avaient demandés avant ; et les
+  cheveux de loin, plus récents, n'avaient jamais quitté les lampes. C'est maintenant fait avec la recherche elle-même, tous les
+  cheveux créés passent par `TakeOffLamps`, de près ou de loin, et un soleil arrivé plus tard est cherché de nouveau. Journal :
+  `crowd: hair and lamps: ...`, 0 éclairé par les lampes.
 - **La peau à travers les vêtements** : la tête descend jusqu'aux épaules. `CrowdNeckTuckCm` (4, `-CrowdNeckTuck=2` comme à
   l'origine) rentre cette partie, comme pour le joueur ; pareil pour le policier, qui reçoit aussi les cheveux courts peints.
 - **La ligne du journal, toutes les 10 s :** `crowd: room: on; pairs of people one in the other (under 40 cm) N now (most N), N where

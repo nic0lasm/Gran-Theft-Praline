@@ -920,6 +920,10 @@ void UGTPCrowdSubsystem::Tick(float DeltaTime)
 		StepNatures(DeltaTime);
 		LookForGun(DeltaTime);
 	}
+	if (bHairLooked && !bHairOffLamps && !bLampsOnHair && GetWorld() && GetWorld()->GetTimeSeconds() >= NextSunLook)
+	{
+		KeepLampsOffHair();
+	}
 	UpdateNear(DeltaTime);
 	SinceFlow += DeltaTime;
 	if (bFlow && SinceFlow >= 0.1f)
@@ -3591,6 +3595,10 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				bBuilds ? TEXT("on") : TEXT("off (-CrowdBuilds=0)"), BodiesGiven, BodiesOfAnotherBuild);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: same hair: %s; bodies given with the hair he had from afar %d, with the same outline %d, with another %d; %d wear far hair now, within %.0f m"),
 				bSameHair ? TEXT("on") : TEXT("off (CrowdSameHair=0, or see the line crowd: same hair of the start)"), HairAsAfar, HairSameShape, HairOther, FarHairNow, FarHairWithin / 100.f);
+			int32 HairLit = 0;
+			const int32 HairThere = CountHairUnderLamps(HairLit);
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: hair and lamps: %s; %d hair meshes near and far, %d lit by lamps%s"), bLampsOnHair ? TEXT("lit by them (CrowdHairLamps=1)") : TEXT("kept off them"),
+				HairThere, HairLit, !bLampsOnHair && HairLit > 0 ? TEXT(": HAIR WILL SHINE AT NIGHT") : TEXT(""));
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: hair on the head: for the width of the bodies it was up to %.1f cm off, put right unless CrowdHairOnHead=0"), HairWasOff);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: faces: %s; %d live now, %d at most of %d, within %.0f m; woken %d times, %.2f ms the slowest; an upper lid went %.2f cm when it shut%s"),
 				AGTPPedestrian::FacesLive() ? TEXT("on") : TEXT("off (-CrowdFaces=0)"), FacesNow, MostFaces, FaceRules.Most, FaceRules.Within / 100.f, FacesWoken, SlowestWake, LidMoved,
@@ -4290,6 +4298,8 @@ void UGTPCrowdSubsystem::SpreadPanic()
 void UGTPCrowdSubsystem::FindHair()
 {
 	bHairLooked = true;
+	// Whoever asks for the hair first: the bodies near the player were last to, and the lamps were back on it (26/12).
+	KeepLampsOffHair();
 	if (CrowdCharacterRoot.IsEmpty())
 	{
 		return;
@@ -4588,6 +4598,7 @@ bool UGTPCrowdSubsystem::FindSameHair()
 					}
 				}
 				Made->SetupAttachment(InstanceActor->GetRootComponent());
+				TakeOffLamps(Made);
 				Made->RegisterComponent();
 				FarHairInstances[FarHairIndex(Sex, Hair, Shade)] = Made;
 			}
@@ -4651,9 +4662,11 @@ void UGTPCrowdSubsystem::WearFarHair(FGTPCrowdLookFragment& Look, int32 Hair)
 void UGTPCrowdSubsystem::KeepLampsOffHair()
 {
 	int32 Lamps = 0;
-	if (FParse::Value(FCommandLine::Get(), TEXT("CrowdHairLamps="), Lamps) && Lamps != 0)
+	GTPCrowdSwitch::Read(TEXT("CrowdHairLamps"), Lamps);
+	bLampsOnHair = Lamps != 0;
+	if (bLampsOnHair)
 	{
-		UE_LOG(LogGTPCrowd, Log, TEXT("crowd hair: lit by every lamp (-CrowdHairLamps=1)"));
+		GTP_TRACE(LogGTPCrowd, TEXT("crowd hair: lit by every lamp (CrowdHairLamps=1)"));
 		return;
 	}
 	// The sun is given the hair's channel on top of its own, before any hair leaves the common one: without a sun that
@@ -4674,8 +4687,49 @@ void UGTPCrowdSubsystem::KeepLampsOffHair()
 		}
 	}
 	bHairOffLamps = Suns > 0;
-	UE_LOG(LogGTPCrowd, Log, TEXT("crowd hair: %s (%d directional lights took the hair's channel)"),
-		bHairOffLamps ? TEXT("lit by the sun and the sky, not by lamps") : TEXT("lit by every lamp: NO SUN took the hair's channel"), Suns);
+	// The sky of the level may come after the crowd: looked for again (Tick).
+	NextSunLook = GetWorld()->GetTimeSeconds() + 2.0;
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd hair: %s (%d directional lights took the hair's channel)"),
+		bHairOffLamps ? TEXT("lit by the sun and the sky, not by lamps") : TEXT("lit by every lamp: NO SUN took the hair's channel, looked for again in two seconds"), Suns);
+	for (const TWeakObjectPtr<UMeshComponent>& Made : HairMade)
+	{
+		if (bHairOffLamps && Made.IsValid())
+		{
+			Made->SetLightingChannels(false, true, false);
+		}
+	}
+}
+
+void UGTPCrowdSubsystem::TakeOffLamps(UMeshComponent* Hair)
+{
+	// Hair lets light through from behind, ten times what a grey wall gives back, and headlights and street lamps cast no
+	// shadow: they went through the head and lit the whole hair of whoever stood between them and the camera, white, blond or
+	// pink above a dark face (views 27 and 32 of 24/12). The hair leaves the channel of the lamps.
+	if (!Hair)
+	{
+		return;
+	}
+	HairMade.RemoveAll([](const TWeakObjectPtr<UMeshComponent>& Made) { return !Made.IsValid(); });
+	HairMade.AddUnique(Hair);
+	if (bHairOffLamps)
+	{
+		Hair->SetLightingChannels(false, true, false);
+	}
+}
+
+int32 UGTPCrowdSubsystem::CountHairUnderLamps(int32& OutLit) const
+{
+	int32 There = 0;
+	OutLit = 0;
+	for (const TWeakObjectPtr<UMeshComponent>& Made : HairMade)
+	{
+		if (Made.IsValid())
+		{
+			++There;
+			OutLit += Made->LightingChannels.bChannel0 ? 1 : 0;
+		}
+	}
+	return There;
 }
 
 void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
@@ -4683,7 +4737,6 @@ void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
 	if (!bHairLooked)
 	{
 		FindHair();
-		KeepLampsOffHair();
 	}
 	USkeletalMeshComponent* Face = Actor ? Actor->GetFace() : nullptr;
 	if (!Face)
@@ -4817,9 +4870,9 @@ void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
 	// The colour of a hair component (groom or mesh): the two scalars that carry it, and no other whose name has the word
 	// in it. MelaninVariationFine, MelaninVariationRough and WhiteMelaninVariation are how much one strand differs from the
 	// next (0.5, 0.15 and 0.3 as made): given the melanin too, up to 1, they left white and pink locks on dark hair, which
-	// shone under every lamp at night (views 22, 27 and 32 of 23/12). -CrowdHairStreaks=1 gives them back.
+	// shone under every lamp at night (views 22, 27 and 32 of 23/12). CrowdHairStreaks=1 gives them back.
 	int32 Streaks = 0;
-	FParse::Value(FCommandLine::Get(), TEXT("CrowdHairStreaks="), Streaks);
+	GTPCrowdSwitch::Read(TEXT("CrowdHairStreaks"), Streaks);
 	auto Tint = [this, Melanin, Redness, Streaks](UMeshComponent* Hair, const FString& What)
 	{
 		for (int32 Slot = 0; Hair && Slot < Hair->GetNumMaterials(); ++Slot)
@@ -4892,16 +4945,8 @@ void UGTPCrowdSubsystem::GiveHair(AGTPPedestrian* Actor, bool bFemale)
 		Hair = Actor->SetHair(Cast<UStaticMesh>(Mesh), Cast<USkeletalMesh>(Mesh));
 		Tint(Hair, FString::Printf(TEXT("far mesh %s (%s)"), *Style->Mesh.GetAssetName(), Style->bMeshIsSkinned ? TEXT("skinned") : TEXT("fixed to the head bone")));
 	}
-	// Hair lets light through from behind, ten times what a grey wall gives back, and headlights and street lamps cast no
-	// shadow: they went through the head and lit the whole hair of whoever stood between them and the camera, white, blond or
-	// pink above a dark face (views 27 and 32 of 24/12). The hair leaves the channel of the lamps.
-	for (UMeshComponent* Lit : {Groom, Hair})
-	{
-		if (Lit && bHairOffLamps)
-		{
-			Lit->SetLightingChannels(false, true, false);
-		}
-	}
+	TakeOffLamps(Groom);
+	TakeOffLamps(Hair);
 	NoHeadMaterial += bHeadMaterial ? 0 : 1;
 	HairPainted += bPainted ? 1 : 0;
 	BrowsPainted += bBrows ? 1 : 0;
