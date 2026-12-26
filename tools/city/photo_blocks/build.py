@@ -51,7 +51,7 @@ STONE = (200, 190, 172)
 
 
 def read_nodes(path):
-    """The meshes of a generated file: name, translation, triangles, normals and colours by corner."""
+    """The meshes of a generated file: name, material, translation, triangles, normals and colours by corner."""
     with open(path, "rb") as f:
         b = f.read()
     n = struct.unpack("<I", b[12:16])[0]
@@ -72,7 +72,8 @@ def read_nodes(path):
         for p in g["meshes"][node["mesh"]]["primitives"]:
             i = read(p["indices"]).astype(np.int64)
             at = {k: read(v)[i] for k, v in p["attributes"].items()}
-            yield dict(name=node["name"], at=np.array(node.get("translation", (0, 0, 0)), float),
+            slot = g["materials"][p["material"]].get("name", "") if "material" in p else ""
+            yield dict(name=node["name"], slot=slot, at=np.array(node.get("translation", (0, 0, 0)), float),
                        P=at["POSITION"].reshape(-1, 3, 3).astype(float), N=at["NORMAL"].reshape(-1, 3, 3).astype(float),
                        C=at["COLOR_0"].reshape(-1, 3, 4) if "COLOR_0" in at else None)
 

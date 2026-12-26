@@ -2,6 +2,7 @@
 
 import csv
 import io
+import json
 import math
 import os
 import sys
@@ -67,6 +68,46 @@ class Night(unittest.TestCase):
             self.assertTrue(3.0 < n.lux(rows, x, y, n.STREET_CM) < 10.0, (x, y, n.lux(rows, x, y, n.STREET_CM)))
         for x, y in n.hung():
             self.assertFalse(n.inside(n.ring(), x, y))
+
+    def test_the_two_streets_of_the_photographed_fronts_can_be_seen(self):
+        rows = n.lit([], n.ring())
+        for (x0, y0), (x1, y1) in (((-790, 47000), (-1250, 52500)), ((-5160, 43000), (-6500, 50700))):
+            seen = [n.lux(rows, x0 + (x1 - x0) * k / 20, y0 + (y1 - y0) * k / 20, -70.0) for k in range(21)]
+            self.assertGreater(min(seen), 1.0)
+            self.assertTrue(2.5 < sum(seen) / len(seen) < 6.0, sum(seen) / len(seen))
+
+    def test_no_more_lights_there_than_in_rue_des_archers(self):
+        """15 rows on 43 m of rue des Archers: 0.35 a metre."""
+        for name, count, metres in (("rue-gasparin", 5, 60), ("rue-emile-zola", 4, 80)):
+            self.assertLessEqual((len(n.WINDOWS[name]) + count) / metres, 0.35)
+        self.assertEqual(len(n.windows()), sum(len(w) for w in n.WINDOWS.values()))
+
+    def test_the_lights_stand_in_the_street_and_look_at_it(self):
+        """In front of the panels, and each shop light turned away from the front that it hangs on."""
+        fronts = []
+        for name in n.WINDOWS:
+            with open(os.path.join(n.HERE, "photo_fronts", "blocks", name + ".json"), encoding="utf-8") as f:
+                block = json.load(f)
+            fronts += [(block["walls"][front["front"]], front["gap"]) for front in block["fronts"]]
+
+        def out(x, y):
+            """How far a point stands from the panel of the nearest front (cm)."""
+            best = 1e9
+            for wall, gap in fronts:
+                (xa, za), (xb, zb) = wall["from"], wall["to"]
+                size, dx, dz = math.hypot(xb - xa, zb - za), x / 100 - xa, y / 100 - za
+                share = (dx * (xb - xa) + dz * (zb - za)) / size ** 2
+                away = (dz * (xb - xa) - dx * (zb - za)) / size
+                if 0 < share < 1 and abs(away) < 4:
+                    best = min(best, 100 * (away - n.FRONT_OUT_M - gap[0] - (gap[1] - gap[0]) * share))
+            return best
+
+        for x, y, _ in n.LANTERNS:
+            self.assertGreater(out(x, y), 80, (x, y))
+        for r in n.windows():
+            yaw = math.radians(r["yaw"])
+            self.assertAlmostEqual(out(r["x"], r["y"]), 60, delta=2)
+            self.assertAlmostEqual(out(r["x"] + 100 * math.cos(yaw), r["y"] + 100 * math.sin(yaw)), 160, delta=3)
 
 
 if __name__ == "__main__":

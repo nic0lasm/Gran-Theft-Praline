@@ -77,6 +77,9 @@ openings, string courses and cornices in relief. Nothing is removed from the map
    again the glass that a picture shows only through a hedge (the restaurant at the corner of place Bellecour);
    `plaster.py <atlas> <new atlas>` gives the two fronts of a house on a corner the same plaster, when one was
    photographed on a dull day and the other in the evening sun (Seiko, rue Édouard-Herriot and rue des Archers).
+   `corners.py --fronts <out> --city backdrop.glb <cells> volumes.glb` then looks at the ends of the panels: one that
+   stops short of its neighbour, or goes on past it, lets the player walk behind it. Move the end with `shift` until
+   the two meet, or close it with `ends: 0` and a `deep` that reaches the wall.
 6. Put the three files in `assets/geo/processed/<zone>/gen/<focus>/photo_fronts/` and run
    `tools/city/unreal/place_photo_fronts.py` in the editor, with `GTP_PHOTO_FRONTS_MAP=<copy>`: the result goes to a
    copy of the city map, and the city map itself is refused, because it is not in Git. `GTP_PHOTO_FRONTS=0` makes

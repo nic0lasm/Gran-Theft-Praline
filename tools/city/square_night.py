@@ -10,7 +10,9 @@ each lit as one lantern when the post carries five. Run after unreal/place_squar
   middle   lights without a post, 30 m up, a warm glow of 3 to 5 lux: enough to tell a face at ten metres.
            None casts a shadow: the budget of shadowed lights stays with the lamps;
   streets  the same, 9 m up along the middle of rue de la République, of rue Édouard-Herriot and of the street
-           between them, where the real lanterns hang: the shop windows light the pavements, and the middle was black.
+           between them, where the real lanterns hang: the shop windows light the pavements, and the middle was black;
+  walls    rue Gasparin and rue Émile-Zola, all black: the lanterns on the fronts, each where the street pictures show
+           it, and the shop windows whose lights are on there, in front of the photographed fronts.
 The rows added or changed carry a last column, "by", that --undo reads; the game ignores it.
 """
 
@@ -38,6 +40,26 @@ STREETS = {                                 # the middle of the street, from the
                 (4430.0, 46500.0), (4500.0, 43000.0), (4455.0, 39500.0), (4580.0, 31200.0)],
     "between": [(5100.0, 47480.0), (7065.0, 47895.0), (9200.0, 48340.0)],
 }
+# The lanterns on brackets of rue Gasparin and rue Émile-Zola: x, y and height in cm. OpenStreetMap has none of them.
+# Each was read on two to five street pictures whose place is known, and the lines of sight cross within 25 cm. The
+# drawn fronts stand up to 1.5 m further out than the real ones: a lantern less than 90 cm out of them is moved there.
+LANTERNS = [(-1705.0, 52428.0, 840.0), (-605.0, 51110.0, 935.0), (-1447.0, 49471.0, 850.0), (-377.0, 48488.0, 830.0),
+            (-1204.0, 46454.0, 855.0), (-6433.0, 50765.0, 735.0), (-5899.0, 47812.0, 820.0), (-5410.0, 45420.0, 810.0),
+            (-4974.0, 43088.0, 845.0)]
+# The shop windows lit there, by front of the blocks of photo_fronts: from and to, in metres along the front. The empty
+# shops, the closed blinds and the doors of the houses stay dark.
+WINDOWS = {
+    "rue-gasparin": [(0, 0.8, 7.5), (1, 2.6, 7.65), (2, 0.95, 4.35), (2, 5.25, 9.35), (3, 8.7, 13.85), (3, 17.8, 22.65),
+                     (3, 23.5, 28.4), (4, 1.25, 8.55), (4, 9.5, 13.85), (4, 18.4, 23.15), (4, 24.6, 28.9), (5, 0.75, 10.4),
+                     (5, 14.4, 21.8)],
+    "rue-emile-zola": [(0, 18.65, 26.25), (0, 28.0, 32.75), (1, 1.0, 5.85), (1, 10.85, 15.4), (2, 1.05, 3.9),
+                       (2, 5.35, 12.65), (2, 17.0, 21.2), (2, 22.2, 27.45), (3, 1.12, 3.52), (4, 0.15, 5.5),
+                       (4, 9.3, 13.2), (5, 0.6, 8.05)],
+}
+# As the shops of build_night_lights.py: 60 cm out of the front, 2.6 m up, turned down, 1,500 lm for 3 m of window.
+PANEL_OUT_M, PANEL_UP_M, PANEL_DOWN_DEG, FRONT_OUT_M = 0.6, 2.6, -25.0, 0.22
+WINDOW_LM_BY_M, WINDOW_LM = 500.0, (1200.0, 3000.0)
+WINDOW = dict(height_cm=150.0, kelvin=4000.0, radius_cm=1000.0)
 MARK = "square_night"
 
 
@@ -116,6 +138,31 @@ def hung():
     return out
 
 
+def windows():
+    """The rows of the shop windows of WINDOWS, in front of the photographed fronts."""
+    out = []
+    for name, lit_ones in WINDOWS.items():
+        with open(os.path.join(HERE, "photo_fronts", "blocks", name + ".json"), encoding="utf-8") as f:
+            block = json.load(f)
+        fronts = {front["front"]: front for front in block["fronts"]}
+        for k, u0, u1 in lit_ones:
+            front, wall = fronts[k], block["walls"][k]
+            (xa, za), (xb, zb) = wall["from"], wall["to"]
+            size = math.hypot(xb - xa, zb - za)
+            tx, tz = (xb - xa) / size, (zb - za) / size
+            u = (u0 + u1) / 2
+            share = u / front["L"]
+            along = u + front["shift"][0] + (front["shift"][1] - front["shift"][0]) * share
+            away = FRONT_OUT_M + front["gap"][0] + (front["gap"][1] - front["gap"][0]) * share + PANEL_OUT_M
+            out.append(dict(WINDOW, kind="shop", x=round(100 * (xa + tx * along - tz * away), 1),
+                            y=round(100 * (za + tz * along + tx * away), 1),
+                            z=round(100 * (front.get("ground", block["ground"]) + PANEL_UP_M), 1),
+                            yaw=round(math.degrees(math.atan2(tx, -tz)), 1), pitch=PANEL_DOWN_DEG,
+                            width_cm=round(80 * (u1 - u0), 1),
+                            lumens=round(min(max(WINDOW_LM_BY_M * (u1 - u0), WINDOW_LM[0]), WINDOW_LM[1]), 1)))
+    return out
+
+
 def undone(rows):
     out = []
     for r in rows:
@@ -141,6 +188,8 @@ def lit(rows, outline):
                 lumens=GLOW["lumens"], kelvin=GLOW["kelvin"], radius_cm=GLOW["radius_cm"]) for x, y in glows(outline)]
     new += [dict(kind="glow", x=x, y=y, z=STREET_CM + HUNG["height_cm"], yaw=0, pitch=0, width_cm=0, height_cm=0,
                  lumens=HUNG["lumens"], kelvin=HUNG["kelvin"], radius_cm=HUNG["radius_cm"]) for x, y in hung()]
+    new += [dict(HUNG, kind="glow", x=x, y=y, z=z, yaw=0, pitch=0, width_cm=0, height_cm=0) for x, y, z in LANTERNS]
+    new += windows()
     # "shop": the game makes a rectangle that shines one way of it
     new += [dict(FLOOD, kind="shop", x=round(x, 1), y=round(y, 1), z=z, yaw=round(yaw, 1), pitch=round(pitch, 1))
             for x, y, z, yaw, pitch in floods()]
@@ -179,10 +228,12 @@ def main():
         w.writeheader()
         w.writerows(rows)
     mine = [r for r in rows if (r.get("by") or "").startswith(MARK)]
-    print("night lights: %d rows, %d lamps of the square brighter, %d glows, %d floodlights, "
-          "middle %.1f lux, rue de la Republique %.1f lux" % (
-        len(rows), sum(":" in r["by"] for r in mine), sum(r["kind"] == "glow" for r in mine),
-        sum(r["kind"] == "shop" for r in mine), lux(rows, -9000.0, 60000.0), lux(rows, 10650.0, 47000.0, STREET_CM)))
+    shops = sum(r["kind"] == "shop" for r in mine)
+    print("night lights: %d rows, %d lamps of the square brighter, %d glows, %d floodlights, %d shop windows, middle %.1f "
+          "lux, rue de la Republique %.1f lux, rue Gasparin %.1f lux, rue Emile-Zola %.1f lux" % (
+              len(rows), sum(":" in r["by"] for r in mine), sum(r["kind"] == "glow" for r in mine),
+              min(shops, len(floods())), max(0, shops - len(floods())), lux(rows, -9000.0, 60000.0),
+              lux(rows, 10650.0, 47000.0, STREET_CM), lux(rows, -1010.0, 50000.0, -70.0), lux(rows, -6000.0, 48500.0, -70.0)))
     return 0
 
 
