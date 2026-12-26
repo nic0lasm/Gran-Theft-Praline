@@ -10,6 +10,13 @@
 // - That often in the same place, or no way made for WaitSeconds behind a car or a person (longer than a red light):
 //   the drive goes on from another lane, which is said in the log and counted.
 //
+// In thirty minutes on 26 December it went elsewhere ten times. Four were behind a car parked at the kerb, seen straight
+// ahead in the middle of a turn that went past it: the look ahead now follows the way (FGTPLaneFollower::FreeMetres).
+// Two were against a wall, met again after each back-off with the wheels turned the wrong way:
+//
+// - It backs off with the wheels turned so that the nose comes round to the way it wants to go.
+// - Behind a car nobody drives off, with no way past, it makes itself room in the same way after ParkedSeconds.
+//
 // Units: metres, seconds, kilometres an hour.
 #pragma once
 
@@ -24,6 +31,10 @@ struct FSettings
 	/** What is ahead holds the car from this near (metres): it stands some 4 m behind a car. */
 	float HoldsWithin = 8.f;
 	double PushSeconds = 2.0;
+	/** The same behind a parked car: nobody will drive it off. */
+	double ParkedSeconds = 4.0;
+	/** The steering asked counts as a side from here on (share of the lock). */
+	float WantsSide = 0.12f;
 	double BackSeconds = 1.8;
 	/** Backed off this often in the same place, it goes elsewhere. */
 	int Tries = 3;
@@ -46,6 +57,10 @@ struct FInput
 	float SpeedKmh = 0.f;
 	/** A car, a person or a thing this near ahead (metres); negative: nothing the look ahead sees. */
 	float AheadM = -1.f;
+	/** What is ahead is a parked car. */
+	bool bParkedAhead = false;
+	/** The steering its way asks for, -1 (left) to 1 (right). */
+	float Wants = 0.f;
 	/** Room to back into (nothing right behind). */
 	bool bRoomBehind = true;
 };
@@ -112,9 +127,9 @@ inline EDo Step(FState& State, const FInput& In, const FSettings& S = FSettings(
 	{
 		return EDo::Elsewhere;
 	}
-	const bool bPushes = std::fabs(In.SpeedKmh) < S.SlowKmh && (In.AheadM < 0.f || In.AheadM > S.HoldsWithin);
+	const bool bPushes = std::fabs(In.SpeedKmh) < S.SlowKmh && (In.AheadM < 0.f || In.AheadM > S.HoldsWithin || In.bParkedAhead);
 	State.SlowFrom = bPushes ? (State.SlowFrom < 0.0 ? In.Now : State.SlowFrom) : -1.0;
-	if (State.SlowFrom < 0.0 || In.Now - State.SlowFrom <= S.PushSeconds)
+	if (State.SlowFrom < 0.0 || In.Now - State.SlowFrom <= (In.bParkedAhead ? S.ParkedSeconds : S.PushSeconds))
 	{
 		return EDo::Drive;
 	}
@@ -129,7 +144,8 @@ inline EDo Step(FState& State, const FInput& In, const FSettings& S = FSettings(
 	{
 		return EDo::Drive;
 	}
-	State.Steer = -State.Steer;
+	// Twice towards its way, then the other side.
+	State.Steer = std::fabs(In.Wants) >= S.WantsSide && State.Held < S.Tries ? (In.Wants > 0.f ? 1.f : -1.f) : -State.Steer;
 	State.BackUntil = In.Now + S.BackSeconds;
 	State.bBegan = true;
 	return EDo::BackOff;

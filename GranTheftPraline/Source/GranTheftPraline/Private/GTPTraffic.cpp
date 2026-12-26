@@ -1161,6 +1161,50 @@ bool UGTPAIDriverComponent::GiveJunctionBack(float Seconds)
 	return true;
 }
 
+namespace
+{
+	/** What stands or drives within 20 m of the car and could be on its way: the cars, the people, the things (GTPTrafficJam.h). */
+	void BodiesNear(const AGTPVehicle& Vehicle, float CreepKmh, const AActor* AtTheWheel, TArray<const AActor*>& Who, std::vector<GTPTrafficJam::FBody>& Bodies)
+	{
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPTrafficWay), false, &Vehicle);
+		FCollisionObjectQueryParams Objects;
+		Objects.AddObjectTypesToQuery(ECC_Pawn);
+		Objects.AddObjectTypesToQuery(ECC_Vehicle);
+		Objects.AddObjectTypesToQuery(ECC_PhysicsBody);
+		TArray<FOverlapResult> Near;
+		Vehicle.GetWorld()->OverlapMultiByObjectType(Near, Vehicle.GetActorLocation(), FQuat::Identity, Objects, FCollisionShape::MakeSphere(2000.f), Params);
+		for (const FOverlapResult& Each : Near)
+		{
+			const AActor* Other = Each.GetActor();
+			// What is far above or under the road (a bridge, a balcony) is not on its way.
+			if (!Other || Other == &Vehicle || Other == AtTheWheel || Who.Contains(Other) || FMath::Abs(Other->GetActorLocation().Z - Vehicle.GetActorLocation().Z) > 300.0)
+			{
+				continue;
+			}
+			const UStaticMeshComponent* Thing = Cast<UStaticMeshComponent>(Each.GetComponent());
+			if (Thing && Thing->IsSimulatingPhysics() && !Other->IsA<APawn>() && GTPLoose::DrivenThrough(Thing->GetMass(), CreepKmh))
+			{
+				continue;
+			}
+			Who.Add(Other);
+			Bodies.push_back(SeenFromAbove(*Other));
+		}
+	}
+}
+
+float FGTPLaneFollower::FreeMetres(const AGTPVehicle& Vehicle, float MaxMetres) const
+{
+	if (!IsActive() || Path.empty() || !Vehicle.GetWorld())
+	{
+		return -1.f;
+	}
+	const GTPTrafficJam::FSettings Rules;
+	TArray<const AActor*> Who;
+	std::vector<GTPTrafficJam::FBody> Bodies;
+	BodiesNear(Vehicle, Rules.CreepSpeed * 3.6f, Vehicle.GetDriver(), Who, Bodies);
+	return GTPTrafficJam::FreeAhead(Path, Closest, SeenFromAbove(Vehicle), Bodies, Settings, Rules.SideMargin, MaxMetres);
+}
+
 void UGTPAIDriverComponent::LookAtWay(const AGTPVehicle* Vehicle, float DeltaTime)
 {
 	const GTPTrafficJam::FSettings& Rules = Network->JamRules;
@@ -1179,31 +1223,9 @@ void UGTPAIDriverComponent::LookAtWay(const AGTPVehicle* Vehicle, float DeltaTim
 		return;
 	}
 	LookAtWayLeft = 0.25f;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPTrafficWay), false, Vehicle);
-	FCollisionObjectQueryParams Objects;
-	Objects.AddObjectTypesToQuery(ECC_Pawn);
-	Objects.AddObjectTypesToQuery(ECC_Vehicle);
-	Objects.AddObjectTypesToQuery(ECC_PhysicsBody);
-	TArray<FOverlapResult> Near;
-	Vehicle->GetWorld()->OverlapMultiByObjectType(Near, Vehicle->GetActorLocation(), FQuat::Identity, Objects, FCollisionShape::MakeSphere(2000.f), Params);
 	TArray<const AActor*> Who;
 	std::vector<GTPTrafficJam::FBody> Bodies;
-	for (const FOverlapResult& Each : Near)
-	{
-		const AActor* Other = Each.GetActor();
-		// What is far above or under the road (a bridge, a balcony) is not on its way.
-		if (!Other || Other == Vehicle || Who.Contains(Other) || FMath::Abs(Other->GetActorLocation().Z - Vehicle->GetActorLocation().Z) > 300.0)
-		{
-			continue;
-		}
-		const UStaticMeshComponent* Thing = Cast<UStaticMeshComponent>(Each.GetComponent());
-		if (Thing && Thing->IsSimulatingPhysics() && !Other->IsA<APawn>() && GTPLoose::DrivenThrough(Thing->GetMass(), Rules.CreepSpeed * 3.6f))
-		{
-			continue;
-		}
-		Who.Add(Other);
-		Bodies.push_back(SeenFromAbove(*Other));
-	}
+	BodiesNear(*Vehicle, Rules.CreepSpeed * 3.6f, nullptr, Who, Bodies);
 	int32 First = INDEX_NONE;
 	const float FreeM = GTPTrafficJam::FreeAhead(Path, Closest, SeenFromAbove(*Vehicle), Bodies, Settings, Rules.SideMargin, 14.f, &First);
 	FreeWayM = FreeM >= Rules.FreeToGo || (bWasFree && FreeM >= 2.f) ? FreeM : -1.f;

@@ -161,6 +161,11 @@ struct GRANTHEFTPRALINE_API FGTPLaneFollower
 	/** Metres between Location and the path being followed (the segment after the closest point); 0 when idle. */
 	float OffPathMetres(const FVector& Location) const;
 
+	/** Metres the car can drive along its way, steering as it does, before its body comes near a car, a person or a thing
+	 *  (GTPTrafficJam::FreeAhead); MaxMetres when nothing is on it, negative when idle. A car parked beside the lane is
+	 *  straight ahead in the middle of a turn, and not on the way. */
+	float FreeMetres(const AGTPVehicle& Vehicle, float MaxMetres) const;
+
 	/** Metres to Location along the way being followed, negative when it is not within AsideM of its next AheadM (m). */
 	float MetresAhead(const FVector& Location, float AheadM, float AsideM) const;
 

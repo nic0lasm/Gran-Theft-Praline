@@ -71,4 +71,14 @@ brake pressed, which put it in reverse and back in first for good. Now (`GTPDemo
 - pushing for 2 s without moving, it backs off, the wheels turned one way then the other;
 - after three times in the same place, or 45 s without making 6 m, it goes on from another lane 80 to 150 m away.
 
+In thirty minutes on 26 December it went elsewhere ten times. Four of them were behind a car parked at the kerb, seen
+straight ahead in the middle of a turn that went past it; two were against the walls of the town, one of them after the
+end of a dead-end street where it looked for its lane again and again. Since then:
+
+- past a car that stands beside its way it drives on at 14 km/h (`FGTPLaneFollower::FreeMetres`: its body is driven
+  along the way, not the look ahead);
+- behind a parked car with no way past, it backs off after 4 s;
+- it backs off with the wheels turned so that its nose comes round to its way, twice, then the other side;
+- at the end of a dead-end street it goes on from another lane at once ("lanes ended" in the log).
+
 Each time the log says "Demo route: held at ... ahead: ...", with what stands there. `-DemoUnstick=0`: none of it.

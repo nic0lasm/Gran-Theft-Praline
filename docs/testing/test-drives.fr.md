@@ -71,5 +71,15 @@ le frein appuyé, ce qui passait la marche arrière puis la première sans fin. 
 - s'il pousse 2 s sans avancer, il recule, roues tournées d'un côté puis de l'autre ;
 - après trois fois au même endroit, ou 45 s sans faire 6 m, il repart d'une autre voie, à 80 à 150 m.
 
+En trente minutes, le 26 décembre, il est reparti d'ailleurs dix fois. Quatre fois derrière une voiture garée au bord du
+trottoir, vue droit devant au milieu d'un virage qui passait à côté ; deux fois contre les murs de la ville, dont une après
+le bout d'une impasse, où il recherchait sa voie sans fin. Depuis :
+
+- à côté d'une voiture arrêtée hors de son chemin, il continue à 14 km/h (`FGTPLaneFollower::FreeMetres` : c'est sa
+  carrosserie qui est menée le long du chemin, et non le regard droit devant) ;
+- derrière une voiture garée sans passage, il recule au bout de 4 s ;
+- il recule roues tournées pour que son nez revienne vers son chemin, deux fois, puis de l'autre côté ;
+- au bout d'une impasse, il repart aussitôt d'une autre voie (« lanes ended » dans le journal).
+
 À chaque fois, le journal écrit « Demo route: held at ... ahead: ... », avec ce qui se trouve là.
 `-DemoUnstick=0` : rien de tout cela.
