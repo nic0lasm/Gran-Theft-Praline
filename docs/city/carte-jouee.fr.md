@@ -115,8 +115,11 @@ Hors de l'éditeur aussi, après l'étape 5 : `python tools/city/square_night.py
 le milieu des rues de la République et Édouard-Herriot, jusque-là noir entre deux rangées de vitrines : 25 lueurs sans mât, à
 9 m, tous les 20 m, là où pendent les vraies lanternes. Les projecteurs sont 1,5 m au-dessus du haut du socle (6,95 m) et tournés
 vers le cavalier : il garde sa lumière, la pierre blanche en reçoit douze fois moins (1,6 lux en moyenne au lieu de 20).
-Attendu : 103 lampes, 40 lueurs, 4 projecteurs, environ 3,5 lux au milieu de la place et 5 au milieu de la rue de la
-République. Aucune ombre portée de plus. À relancer si l'étape 5 est refaite ; `--undo` rend le fichier.
+Rue Gasparin et rue Émile-Zola, elles aussi noires, il ajoute les 9 lanternes accrochées aux façades, chacune à la place et à
+la hauteur relevées sur les photos de rue (OpenStreetMap n'en a aucune), et 25 vitrines allumées devant les façades
+photographiées : 0,3 lumière par mètre de rue, contre 0,35 rue des Archers. Le jeu n'allume toujours que les plus proches.
+Attendu : 103 lampes, 49 lueurs, 4 projecteurs, 25 vitrines, environ 3,5 lux au milieu de la place, 5 au milieu de la rue de la
+République, 4 rue Gasparin et 3 rue Émile-Zola. Aucune ombre portée de plus. À relancer si l'étape 5 est refaite ; `--undo` rend le fichier.
 
 ## Le contrôle des murs
 
