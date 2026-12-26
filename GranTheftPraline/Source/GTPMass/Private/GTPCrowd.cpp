@@ -240,6 +240,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 AllHeads = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdHeads="), AllHeads);
 	bHeads = AllHeads != 0;
+	int32 SameSize = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdSameSize="), SameSize);
+	bSameSize = SameSize != 0;
 	int32 Flow = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdFlow="), Flow);
 	bFlow = Flow != 0;
@@ -807,6 +810,7 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 			++Placed;
 		}
 		Look.Scale = Rng.Range(1.f - HeightSpread, 1.f + HeightSpread);
+		Look.Size = bSameSize ? GTPBodyKinds::SizeOf(static_cast<uint32>(Index), Look.Scale) : GTPBodyKinds::FSize{Look.Scale, Look.Scale, Look.Scale};
 		// A man or a woman, by a rule of their own: the draws of the walkers stay what they were.
 		Look.FarBody = static_cast<uint8>(bFarPeople && GTPFarPeople::FirstPhase(Index * 7 + 3) < 0.5f ? 1 : 0);
 		// His clothes by another: neighbours of the crowd are not dressed alike.
@@ -2139,7 +2143,7 @@ void UGTPCrowdRepresentationProcessor::Execute(FMassEntityManager& EntityManager
 			const bool bHidden = L.bNear || FVector::DistSquared2D(W.Location, Player) < TooNear;
 			const FTransform Transform = bHidden
 				? FTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, -100000.f), FVector(0.01f))
-				: FTransform(FRotator(0.f, W.Yaw + YawOffset, 0.f), FVector(W.Location.X, W.Location.Y, W.GroundZ), BaseScale * L.Scale);
+				: FTransform(FRotator(0.f, W.Yaw + YawOffset, 0.f), FVector(W.Location.X, W.Location.Y, W.GroundZ), BaseScale * FVector(L.Size.Side, L.Size.Front, L.Size.Up));
 			Body->UpdateInstanceTransform(L.InstanceIndex, Transform, true, false, true);
 			if (!bMoves || bHidden)
 			{
@@ -3323,6 +3327,12 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			if (bColours && NearLast[Free] != EntityIndex)
 			{
 				GiveColours(NearActors[Free], Far->Colours, NearWoman[Free], Far->Wardrobe, Far->Outfit);
+			}
+			if (bSameSize && NearLast[Free] != EntityIndex)
+			{
+				// The body looks along +Y as the far mesh does, and the engine multiplies the scales axis by axis, each in its own
+				// space: the first number of the actor is the width of the body.
+				NearActors[Free]->SetActorScale3D(FVector(Far->Size.Side, Far->Size.Front, Far->Size.Up));
 			}
 		}
 		NearEntity[Free] = EntityIndex;

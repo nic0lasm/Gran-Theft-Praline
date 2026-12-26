@@ -55,4 +55,25 @@ inline int DealtAt(int Turn, int Cards)
 	}
 	return Order[static_cast<std::size_t>(Turn % Cards)];
 }
+
+/** A person's own size, as scales of a body: across the shoulders, from back to front, and in height. */
+struct FSize
+{
+	float Side = 1.f;
+	float Front = 1.f;
+	float Up = 1.f;
+};
+
+/** How much broader or narrower than his height asks somebody is at most. */
+constexpr float SlimSpread = 0.04f;
+
+/**
+ * The size of person number Who, Tall times the height of the body. Broader or narrower across only: from back to front
+ * a step would be longer than the way he goes, and his feet would slide.
+ */
+inline FSize SizeOf(std::uint32_t Who, float Tall)
+{
+	std::uint32_t State = Who * 104729u + 11u;
+	return {Tall * (1.f - SlimSpread + 2.f * SlimSpread * GTPWinterClothes::Next(State)), Tall, Tall};
+}
 } // namespace GTPBodyKinds

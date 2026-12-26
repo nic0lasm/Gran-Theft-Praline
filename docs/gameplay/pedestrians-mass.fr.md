@@ -468,6 +468,11 @@ tête à laquelle Epic n'a lié aucune coiffure de la foule, car une coiffure ne
 têtes pour les hommes, six pour les femmes. Journal : `crowd: heads: ...`, avec les têtes distribuées et celles laissées de côté.
 `-CrowdHeads=0` : les trois premières, tirées au hasard, comme avant.
 
+**La même taille de près que de loin.** Les corps gardés prêts près du joueur avaient leur hauteur et leur largeur à eux, tirées
+une fois : quelqu'un qui s'approchait pouvait grandir d'un dixième en une image. Il garde maintenant les siennes
+(`GTPBodyKinds::SizeOf`) : sa hauteur, et jusqu'à 4 % de plus ou de moins en largeur d'épaules seulement, car un corps étiré
+d'avant en arrière fait des pas plus longs que le chemin parcouru. `-CrowdSameSize=0` : la taille du corps, comme avant.
+
 **Les trottoirs doivent mener quelque part.** Ils s'arrêtaient à 60 m des maisons générées, au milieu de la plupart des rues de
 côté : au bout de la rue Simon Maupin (la « rue des Archers » des films), personne ne pouvait tourner le coin, et tout ce qui
 restait caché était plus loin que le chemin permis : 0 personne envoyée en 74 s. `pedestrians.py --join 140` suit une telle rue

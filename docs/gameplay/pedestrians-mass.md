@@ -433,6 +433,11 @@ Epic, since a groom only holds on the head it was bound to. `tools/pedestrians/m
 missing ones (about 90 MB, out of Git): five heads for the men, six for the women. Log: `crowd: heads: ...`, with the heads dealt
 and those left out. `-CrowdHeads=0`: the first three, drawn, as before.
 
+**The same size near as from afar.** The bodies kept ready near the player had a height and a width of their own, drawn once:
+somebody who came near could grow by a tenth in one image. He now keeps his own (`GTPBodyKinds::SizeOf`): his height, and up to
+4 % broader or narrower across the shoulders only, since a body scaled from back to front takes longer steps than the way it goes.
+`-CrowdSameSize=0`: the size of the body, as before.
+
 **The walkways must lead somewhere.** They stopped 60 m from the generated houses, in the middle of most side streets: at the end
 of rue Simon Maupin (the "rue des Archers" of the films) nobody could come round the corner, and all that was left hidden was
 further than the way allowed: 0 people sent in 74 s. `pedestrians.py --join 140` follows such a street to the next one (rue

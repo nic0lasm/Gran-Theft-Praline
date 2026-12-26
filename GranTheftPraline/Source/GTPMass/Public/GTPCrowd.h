@@ -21,6 +21,7 @@
 #include "GTPWalkRing.h"
 #include "GTPMassTrafficCars.h"
 #include "GTPWantedLogic.h"
+#include "GTPBodyKinds.h"
 #include "GTPWinterClothes.h"
 #include "MassEntityHandle.h"
 #include "GTPCrowd.generated.h"
@@ -77,6 +78,8 @@ struct GTPMASS_API FGTPCrowdLookFragment : public FMassFragment
 
 	int32 InstanceIndex = INDEX_NONE;
 	float Scale = 1.f;
+	/** The same with his width (GTPBodyKinds::SizeOf), for the far mesh and the near body alike. */
+	GTPBodyKinds::FSize Size;
 	/** Which far mesh: 0 the man (or the stand-in), 1 the woman. */
 	uint8 FarBody = 0;
 	/** And in which clothes (GTPPersonColours::EWardrobe): each wardrobe is a far mesh of its own. */
@@ -1017,6 +1020,8 @@ private:
 	bool bHairLooked = false;
 	/** All the heads of the pack are dealt in turn (-CrowdHeads=0: one of the first three of each sex, drawn). */
 	bool bHeads = true;
+	/** Somebody who comes near keeps the height and the width he had from afar (-CrowdSameSize=0: those of the body). */
+	bool bSameSize = true;
 	bool bHeadsLooked = false;
 	TArray<int32> HeadsInProject[2];
 	TArray<int32> Heads[2];

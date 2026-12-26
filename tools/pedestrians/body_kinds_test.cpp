@@ -1,6 +1,8 @@
 // Who gets which head (GTPBodyKinds.h), checked without the engine:
 //   g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/body_kinds_test.cpp -o /tmp/body_kinds && /tmp/body_kinds
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <set>
@@ -71,6 +73,23 @@ int main()
 		}
 		std::printf("     six bodies in a row: at least %d heads of 5\n", Fewest);
 		Check(Fewest >= 4, "six people in a row have four faces or more");
+	}
+	{
+		float Least = 9.f, Most = 0.f, Sum = 0.f;
+		bool bLong = false;
+		for (std::uint32_t Who = 0; Who < 5000; ++Who)
+		{
+			const FSize Size = SizeOf(Who, 1.05f);
+			Least = std::min(Least, Size.Side / 1.05f);
+			Most = std::max(Most, Size.Side / 1.05f);
+			Sum += Size.Side / 1.05f;
+			bLong |= Size.Front != 1.05f || Size.Up != 1.05f;
+		}
+		std::printf("     width for his height: %.3f to %.3f, %.3f on average\n", static_cast<double>(Least), static_cast<double>(Most), static_cast<double>(Sum / 5000.f));
+		Check(Least >= 1.f - SlimSpread && Least < 0.965f && Most <= 1.f + SlimSpread && Most > 1.035f, "some are broader, some narrower, none by more than the spread");
+		Check(std::abs(Sum / 5000.f - 1.f) < 0.002f, "as many of the one as of the other");
+		Check(!bLong, "a step is as long as his height makes it");
+		Check(SizeOf(12, 0.96f).Side == SizeOf(12, 0.96f).Side && SizeOf(12, 1.f).Side != SizeOf(13, 1.f).Side, "always the same person, never his neighbour");
 	}
 	std::printf("%s\n", Failures == 0 ? "all good" : "FAILED");
 	return Failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
