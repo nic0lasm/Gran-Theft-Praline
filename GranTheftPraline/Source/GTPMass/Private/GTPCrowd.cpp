@@ -3876,7 +3876,8 @@ void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPC
 	UAnimSequenceBase* Loop = bRuns ? (FearRun ? FearRun.Get() : Run.Get()) : HisWalk;
 	GTPGait::FFootSpeed& Feet = bRuns ? RunFeet : (Own != INDEX_NONE ? OwnWalkFeet[Own] : WalkFeet[bOther ? 1 : 0]);
 	const float Natural = Feet.Get(bRuns ? RunAnimationSpeed : WalkAnimationSpeed) * Tall / (bRuns ? 1.f : NearTrim[Slot].Get());
-	const GTPGait::FStride Stride = bRuns ? GTPGait::RunFor(Legs.Speed, Natural) : GTPGait::StrideFor(Legs.Speed, Natural);
+	// The two loops are made for a brisk walk and are toned down with the standing loop; his own goes at the pace of the street.
+	const GTPGait::FStride Stride = bRuns ? GTPGait::RunFor(Legs.Speed, Natural) : (Own != INDEX_NONE ? GTPGait::StrideFor(Legs.Speed, Natural, 1.f) : GTPGait::StrideFor(Legs.Speed, Natural));
 	const bool bSame = Actor->GetLoop() == Loop && Actor->IsLoopSettled();
 	Actor->PlayLoop(Loop, Stride.Rate, Idle, Stride.Share);
 	if (!bRuns)
