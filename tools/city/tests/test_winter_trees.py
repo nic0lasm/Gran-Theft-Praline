@@ -162,6 +162,11 @@ class Winter(unittest.TestCase):
         self.assertAlmostEqual(comp.at[0].scale3d.z, 1.6)
         self.assertIs(comp.static_mesh, self.assets[FIELD])
 
+    def test_a_sapling_becomes_a_young_tree_on_one_trunk(self):
+        for name in self.s["SAPLINGS"]:
+            self.assertEqual(self.s["STREET"][name], FOREST)
+        self.assertTrue(500 < self.s["YOUNG_CM"] < self.s["GROWN_CM"])
+
     def test_only_a_material_with_the_switch_has_a_winter(self):
         made = {}
         leaf = Asset("/Game/X/MI_Leaf", switches=("Seasons", "Winter"))

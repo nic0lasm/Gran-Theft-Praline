@@ -67,7 +67,8 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
 8. `winter_trees.py`, avec `GTP_WINTER_TREES_MAP`, après `place_square_set.py` : des arbres à tronc dégagé, sans feuilles.
    Les 63 troncs de platane coupés à 3,5 m deviennent de grands arbres. Attendu au rapport : `undone` 0 la première fois,
    au moins un matériau `_Winter`, `SM_PlaneTree_Trunk_A` avec 63 `instances`, `still` égal à `components`, `errors` vide.
-   Les grands arbres dont les premières branches pendent à moins de 3 m grandissent jusqu'à les dégager, de 60 % au
+   Les jeunes arbres, des buissons dont les branches partaient du sol et cachaient le héros à la caméra, deviennent des arbres de 6,5 m sur
+   un seul tronc (`SM_BlackAlder_Sapling_06`, avec ou sans `_M1`, au rapport). Les arbres dont les premières branches pendent à moins de 3 m grandissent jusqu'à les dégager, de 60 % au
    plus : elles passaient entre la caméra et le héros. Attendu : `first_branches_cm` (la hauteur lue sur le modèle) et `raised`, le nombre
    d'arbres relevés de chaque sorte ; `GTP_WINTER_TREES_CLEAR=0` les laisse à leur taille.
    Le vent de ces arbres est arrêté : vu de près, il dessinait des troncs en morceaux (`GTP_WINTER_TREES_WIND=1` le rend) ;

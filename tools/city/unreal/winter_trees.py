@@ -14,11 +14,12 @@ Run on the copy of the map after place_square_set.py. Steps (idempotent):
      /Game/Environment/City/<Zone>/Trees; the pack itself is not written to
   3. the field alders become forest alders of the same height, at the same places; so do the 63 bare
      plane trunks of the street set, cut at 3.5 m without a branch, which stood for grown trees and
-     that the game only covers with leaves where a pack is there: as forest alders of 9 m
+     that the game only covers with leaves where a pack is there: as forest alders of 9 m; so do the saplings, bushes
+     with branches from the ground up, that hid the hero from the camera: as young trees of 6.5 m on one trunk
   4. their wind is stopped: seen from close up it drew stems in pieces, some standing beside the trunk
      and some hanging in the air (already so with leaves). A bare tree hardly moves, and a mesh that
      does not move is cheaper to draw
-  5. a grown tree whose first branches hang lower than 3 m is raised until they clear it: they passed between
+  5. a tree whose first branches hang lower than 3 m is raised until they clear it: they passed between
      the camera and the hero on place Bellecour. The trunk grows by what is missing, the crown widens
      by the square root of it only
   6. Saved/CityImport/winter_trees_report.json
@@ -59,7 +60,9 @@ MOVES = ("Animate Foliage", "Use Additional Wind Animation", "Animate Level 1", 
 TAG = "GTPWinterTree="              # + path of the mesh the component had, "|", scale it was given, "|up" when raised
 PACK = "/Game/BlackAlder/Geometry/SimpleWind/SM_BlackAlder_"
 TRUNK, GROWN_CM = "SM_PlaneTree_Trunk_A", 900.0
-STREET = {TRUNK: PACK + "Forest_06", "SM_BlackAlder_Field_05": PACK + "Forest_06", "SM_BlackAlder_Field_05_M1": PACK + "Forest_06"}
+SAPLINGS, YOUNG_CM = ("SM_BlackAlder_Sapling_06", "SM_BlackAlder_Sapling_06_M1"), 650.0
+STREET = {TRUNK: PACK + "Forest_06", "SM_BlackAlder_Field_05": PACK + "Forest_06", "SM_BlackAlder_Field_05_M1": PACK + "Forest_06",
+          **{name: PACK + "Forest_06" for name in SAPLINGS}}
 
 eal = unreal.EditorAssetLibrary
 mel = unreal.MaterialEditingLibrary
@@ -240,7 +243,8 @@ def main():
                     if name not in street:
                         street[name] = eal.load_asset(STREET[name]) if eal.does_asset_exist(STREET[name]) else None
                     if street[name] is not None:
-                        factor = (GROWN_CM if name == TRUNK else height(mesh)) / height(street[name])
+                        tall = GROWN_CM if name == TRUNK else YOUNG_CM if name in SAPLINGS else height(mesh)
+                        factor = tall / height(street[name])
                         mesh = street[name]
                         reshape(comp, mesh, factor)
                 grown = 0
