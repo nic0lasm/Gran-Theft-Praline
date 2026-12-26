@@ -55,6 +55,10 @@ One key: **F** on keyboard, **Y** (top face button) on gamepad.
 4. The player takes control of the car; the character is attached to the
    seat (`seat_driver` socket). It stays hidden until we have a seated pose
    for our character (`bShowDriverInside` option).
+   A car that comes back from the traffic's pool or from the far cars keeps
+   its driver unseen too (`AGTPVehicle::ShowPutAwayCar`): until 26/12/2026
+   it showed him, standing in his seat, and his two white legs hung under
+   the floor. `-DriverUnseen=0`: as before.
 
 One animation per case (montage) plugs in without code: when the montage
 exists, its length replaces the default duration.

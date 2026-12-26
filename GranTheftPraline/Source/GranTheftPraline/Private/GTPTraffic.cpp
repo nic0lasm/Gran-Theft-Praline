@@ -3725,11 +3725,7 @@ AGTPVehicle* AGTPTrafficNetwork::TakeFromPool(const FTransform& Transform)
 			return nullptr;
 		}
 		// Placed by the caller as a ghost (PlaceGhost), collision on once it is there.
-		Car->SetActorHiddenInGame(false);
-		if (ACharacter* Driver = Car->GetDriver())
-		{
-			Driver->SetActorHiddenInGame(false);
-		}
+		Car->ShowPutAwayCar();
 		return Car;
 	}
 	return nullptr;

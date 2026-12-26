@@ -55,6 +55,10 @@ Une seule touche : **F** au clavier, **Y** (bouton du haut) à la manette.
 4. Le joueur prend le contrôle de la voiture ; le personnage est attaché au
    siège (socket `seat_driver`). Il reste caché tant qu'on n'a pas de pose
    assise pour notre personnage (option `bShowDriverInside`).
+   Une voiture qui revient du réservoir du trafic ou des voitures lointaines
+   garde aussi son conducteur caché (`AGTPVehicle::ShowPutAwayCar`) :
+   jusqu'au 26/12/2026 elle le montrait, debout sur son siège, et ses deux
+   jambes blanches pendaient sous le plancher. `-DriverUnseen=0` : comme avant.
 
 Une animation par cas (montage) se branche sans code : si le montage existe,
 sa durée remplace la durée par défaut.

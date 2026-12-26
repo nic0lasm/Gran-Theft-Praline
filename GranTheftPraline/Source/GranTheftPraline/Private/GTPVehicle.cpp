@@ -2962,6 +2962,23 @@ void AGTPVehicle::AttachToSeat(ACharacter* Character)
 	}
 }
 
+void AGTPVehicle::ShowPutAwayCar()
+{
+	static const bool bUnseen = []
+	{
+		int32 UnseenSwitch = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("DriverUnseen="), UnseenSwitch);
+		GTP_TRACE(LogGTPVehicle, TEXT("vehicle: the driver of a car that comes back on the road %s"), UnseenSwitch != 0 ? TEXT("stays unseen at the wheel")
+			: TEXT("is shown, standing in his seat (-DriverUnseen=0)"));
+		return UnseenSwitch != 0;
+	}();
+	SetActorHiddenInGame(false);
+	if (Driver)
+	{
+		Driver->SetActorHiddenInGame(bUnseen && !bShowDriverInside);
+	}
+}
+
 void AGTPVehicle::KeepDriverSeated()
 {
 	// Gate 86, long take, 75 to 91 s: a head and a shoulder out of the driver's door, riding with the car at 18 km/h.
