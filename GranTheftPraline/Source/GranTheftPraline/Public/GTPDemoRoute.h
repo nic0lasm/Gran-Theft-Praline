@@ -146,6 +146,11 @@ private:
 	float UnstickSteer = 0.f;
 	bool bUnstick = true;
 	GTPDemoHeld::FState Held;
+	/** The way past what stands straight ahead (FGTPLaneFollower::FreeMetres), looked at now and then; negative: none looked for or none. */
+	float PastM = -1.f;
+	double NextPastLook = 0.0;
+	/** The steering asked last. */
+	float WantsSteer = 0.f;
 	/** Metres to the lane it heads for, negative when it follows one or knows of none. */
 	float JoinM = -1.f;
 	double DriveTime = 45.0;

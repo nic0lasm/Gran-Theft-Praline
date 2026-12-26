@@ -2,6 +2,7 @@
 // (GTPTrafficHeld.h): g++ -std=c++17 -I <Public> junction_test.cpp
 #include "GTPDriveLogic.h"
 #include "GTPTrafficHeld.h"
+#include "GTPTrafficLights.h"
 #include "GTPTrafficRoom.h"
 
 #include <cstdio>
@@ -220,6 +221,50 @@ int main()
 			"whichever lane was first, both go on");
 		FGTPJunctionTable Alone;
 		Check(Alone.TryClaim(7, 101, 0, 2) && !Alone.TryClaim(7, 102, 1, 3), "without the pairs, one lane at a time");
+	}
+
+	// --- A short link inside a crossroads: the car that is on it is in the crossroads already ---
+	{
+		const GTPTrafficRoom::FSettings Rules;
+		Check(GTPTrafficRoom::IsInside(20, 20, 5.f, Rules) && GTPTrafficRoom::IsInside(0, 0, 15.f, Rules), "a short lane from a junction to the same one is inside it");
+		Check(!GTPTrafficRoom::IsInside(20, 21, 5.f, Rules) && !GTPTrafficRoom::IsInside(-1, -1, 5.f, Rules) && !GTPTrafficRoom::IsInside(20, 20, 80.f, Rules),
+			"not one that goes to another, nor a plain join, nor a street that comes round to where it left");
+
+		// Lane 0 goes east into junction 20 and on by the link 1; lane 2 comes from the south.
+		const auto LightsWith = [](bool bLinkHasLight)
+		{
+			FGTPTrafficLights Lights;
+			Lights.AddApproach(0, 20, 0.f);
+			Lights.AddApproach(2, 20, 1.57f);
+			if (bLinkHasLight)
+			{
+				Lights.AddApproach(1, 20, 0.f);
+			}
+			Lights.Build(FGTPLightTimings());
+			return Lights;
+		};
+		const FGTPTrafficLights Old = LightsWith(true), New = LightsWith(false);
+		int StoppedOld = 0, StoppedNew = 0;
+		for (float Time = 0.f; Time < 120.f; Time += 1.f)
+		{
+			StoppedOld += Old.StopDistance(1, Time, 4.f, 3.f, 2.f) >= 0.f ? 1 : 0;
+			StoppedNew += New.StopDistance(1, Time, 4.f, 3.f, 2.f) >= 0.f ? 1 : 0;
+		}
+		Check(StoppedOld > 20 && StoppedNew == 0, "with a light of its own the link stops cars in the middle, without it never");
+
+		// It keeps the junction on the link however long it stands there, and gives it back once out.
+		FGTPJunctionTable Table;
+		FGTPJunctionClaims Claims;
+		Check(Claims.Update(Table, 101, 20, {0.f, 0.f}, -3.f, 0.f, 5.f, 2.f, 0.f, 0) < 0.f && !Table.TryClaim(20, 102, 2), "a car comes in, the other street waits");
+		Claims.Update(Table, 101, 20, {5.f, 0.f}, 2.f, 0.f, 0.f, 2.f, 20.f, 1);
+		Check(!Table.TryClaim(20, 102, 2), "stopped 20 s on the link: the other street still waits");
+		Claims.Update(Table, 101, -1, {60.f, 0.f}, 12.f, 0.f, 5.f, 2.f, 0.f, 3);
+		bool bGoes = false;
+		for (int Ask = 0; Ask < 200 && !bGoes; ++Ask)
+		{
+			bGoes = Table.TryClaim(20, 102, 2);
+		}
+		Check(bGoes, "out of the crossroads: the other street goes");
 	}
 
 	// --- A way that is full ---
