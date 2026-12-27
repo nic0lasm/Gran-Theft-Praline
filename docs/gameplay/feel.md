@@ -99,6 +99,18 @@ One key does one thing; at most ten rows on foot in the controls screen (`tools/
   switches it off. `-FeelTest` shuts him in between four walls, then moves him through one. And nobody gets out of a car
   on the far side of a wall any more (`AGTPVehicle::FindExitLocation`): behind the front of a building the place was
   empty, hence taken for free.
+- **Never fallen out of the city** (`UGTPFallGuard`, rules in `GTPFallNet.h`): under the streets there is nothing, or a
+  surface nobody was meant to see. The last 32 places where he stood or drove on firm ground are kept, one every 1.5 m.
+  1.5 m under the last one and in the air, he has fallen when there is no ground under him, when the street goes over the
+  point where he went down, when it goes on all round with no walls under it (a stairwell has walls), or after 2.5 s far
+  under the lanes. In a river: in the water, or landed on its flat ground 3 m or more under the quay. Then the picture goes
+  black and he is back at the newest place that has ground and room, 2.5 m from the edge or more (7 m for a car): 1.4 s after
+  the first step into nothing, 2.6 s off a quay. At the wheel his car comes with him, whole; his health is as before, his
+  mission goes on. Whoever walks or drives down to a bank, a stairwell or a car park never fell, and is left there. A police
+  car, an officer or an empty car that has fallen is taken away; the last car he drove is put back. Lines `fall: ...`, with
+  why, from where and to where; `-FallNet=0` switches it off. `-SkipTitle -FallTest -FallTestQuit` drops him, then him in a
+  car, through the street and into the river: `fall test: PASS 4/4` when each is back in 3 s at most. Not yet seen in the
+  game.
 
 The scripts (filmed flight, test drives), the traffic and the police keep the car they were tuned with. Only the lower
 centre of mass of our own models is shared. `bHandsOn=False` in `DefaultGame.ini`

@@ -250,6 +250,56 @@ int main()
 		}
 		Check(Nearest > 150.f, "who arrives before a car that comes on stops short of its way (cm from its middle)", Nearest);
 	}
+	// He stands beside the car, and it turns: its flank comes at him.
+	{
+		const FSettings S;
+		FGraph G;
+		FEdge E;
+		E.NodeA = 0;
+		E.NodeB = 1;
+		E.Kind = EKind::Crossing;
+		E.Points = {{0.f, -900.f}, {0.f, 900.f}};
+		G.Edges.push_back(E);
+		G.Finalize();
+		const auto Deepest = [&G](const FSettings& Rules)
+		{
+			FCarBox Car;
+			Car.HalfWidth = 85.f;
+			Car.Center = {-330.f, 0.f};
+			Car.bComes = true;
+			FWalker W;
+			W.Edge = 0;
+			W.S = 960.f;
+			float Deep = 0.f;
+			for (float Time = 0.f; Time < 8.f; Time += 1.f / 30.f)
+			{
+				StepOutOfWay(G, W, &Car, 1, Rules, 1.f / 30.f);
+				FPoint At, Dir;
+				Locate(G, W, At, Dir);
+				Deep = std::max(Deep, DepthInCar(Car, At, 60.f));
+				if (Time > 2.f)
+				{
+					// At 2 m/s, straight on until its nose is past him, then to his side, as wide as a street corner.
+					const float Yaw = std::max(0.f, std::min(1.2f, (Time - 2.6f) * 0.5f));
+					Car.Forward = {std::cos(Yaw), std::sin(Yaw)};
+					Car.Center = {Car.Center.X + Car.Forward.X * 200.f / 30.f, Car.Center.Y + Car.Forward.Y * 200.f / 30.f};
+				}
+			}
+			return Deep;
+		};
+		FSettings Old;
+		Old.CarComesKerb = 0.f;
+		Check(Deepest(Old) > 5.f, "as it was, the car that turned brushed past him (cm nearer than 60)", Deepest(Old));
+		Check(Deepest(S) < 30.f, "he steps further off (cm nearer than 60)", Deepest(S));
+		// And nobody steps off the kerb before a car that comes on, near its nose; behind it they do.
+		FCarBox Car;
+		Car.Center = {-500.f, 0.f};
+		bool bNear = false, bDangerous = false, bBehind = false, bFar = false;
+		LookAtCarThatComes(G.Edges[0], Car.Center, Car.Forward, Car.HalfLength, S, bNear, bDangerous);
+		LookAtCarThatComes(G.Edges[0], {500.f, 0.f}, Car.Forward, Car.HalfLength, S, bBehind, bBehind);
+		LookAtCarThatComes(G.Edges[0], {-1500.f, 0.f}, Car.Forward, Car.HalfLength, S, bFar, bFar);
+		Check(bNear && bDangerous && !bBehind && !bFar, "who arrives stays at the kerb while it passes, and no longer", 0.0);
+	}
 	std::printf(Failures ? "%d FAILED\n" : "all good\n", Failures);
 	return Failures ? 1 : 0;
 }

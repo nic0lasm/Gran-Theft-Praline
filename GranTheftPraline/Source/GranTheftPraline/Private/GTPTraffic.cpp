@@ -599,7 +599,8 @@ void UGTPAIDriverComponent::Start(AGTPTrafficNetwork* InNetwork, int32 Lane, int
 	Closest = StartPoint;
 	StoppedTime = 0.f;
 	PersonWait = GTPPersonAhead::FWait();
-	OtherStopM = -1.f;
+	OtherStop = GTPPersonAhead::FOther();
+	bSaidComes = false;
 	PushTime = 0.f;
 	BackOffTime = 0.f;
 	MakeRoomLeft = 0.f;
@@ -1719,9 +1720,12 @@ void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		const GTPPersonAhead::FPerson& Him = OnRoad[static_cast<size_t>(WhoAhead)];
 		PersonWait.Side = FMath::Abs((Him.Y - Y) * FMath::Cos(Yaw) - (Him.X - X) * FMath::Sin(Yaw));
 	}
-	const bool bCame = PersonWait.Comes(Network->PersonRules), bWent = PersonWait.Goes(Network->PersonRules);
-	const float Person = GTPPersonAhead::Wait(PersonWait, DeltaTime, Speed, FreeToPerson, WhoAhead >= 0 ? &OnRoad[static_cast<size_t>(WhoAhead)] : nullptr, Network->PersonRules, OtherStopM);
-	if ((PersonWait.Comes(Network->PersonRules) && !bCame) || (PersonWait.Goes(Network->PersonRules) && !bWent))
+	const bool bWent = PersonWait.Goes(Network->PersonRules);
+	const float Person = GTPPersonAhead::Wait(PersonWait, DeltaTime, Speed, FreeToPerson, WhoAhead >= 0 ? &OnRoad[static_cast<size_t>(WhoAhead)] : nullptr, Network->PersonRules, OtherStop);
+	bSaidComes = bSaidComes && PersonWait.Ready(Network->PersonRules);
+	const bool bSaysComes = !bSaidComes && WhoAhead >= 0 && PersonWait.Comes(Network->PersonRules);
+	bSaidComes = bSaidComes || bSaysComes;
+	if (bSaysComes || (PersonWait.Goes(Network->PersonRules) && !bWent))
 	{
 		GTP_TRACE(LogGTPTraffic, TEXT("traffic people: %s on lane %d %s after %.0f s: person %d of the crowd, who %s, %.1f m from its bumper and %.1f m from the middle of its way, is the last of %d"), *Vehicle->GetName(), Route[0],
 			PersonWait.Goes(Network->PersonRules) ? TEXT("goes on whoever is there") : TEXT("comes on at a walk"), PersonWait.Waited, PersonWait.Who, UTF8_TO_TCHAR(PersonWait.Does), FreeToPerson, PersonWait.Side, PersonWait.People);
@@ -1793,6 +1797,7 @@ void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	const bool bAmongPeople = bForCrowd && PersonWait.Ready(Network->PersonRules);
 	const bool bBehindSomething = BehindWhat == GTPTrafficStop::ELimit::CarAhead || (BehindWhat == GTPTrafficStop::ELimit::PersonAhead && !bAmongPeople)
 		|| BehindWhat == GTPTrafficStop::ELimit::OtherAhead || BehindWhat == GTPTrafficStop::ELimit::Queue;
+	Junctions.KeepWithin = Network->PersonRules.bAllWaits ? FGTPJunctionClaims().KeepWithin : 0.f;
 	// On a link inside the crossroads it is in it already: it keeps the junction, and no line stops it there.
 	const float AskedLine = bIgnoreSignals ? -1.f : Junctions.Update(Network->GetJunctionTable(), static_cast<int>(Vehicle->GetUniqueID()), LightStop >= 0.f || LetGoLeft > 0.f || GoFirstLeft > 0.f ? -1 : Lane.ToJunction,
 		{static_cast<float>(LaneEnd.X) * CmToM, static_cast<float>(LaneEnd.Y) * CmToM}, X, Y, Speed, Settings.ComfortDecel, StoppedTime, Route[0],
@@ -1804,11 +1809,13 @@ void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		Limit = GTPTrafficStop::ELimit::Junction;
 	}
 	// A light or a junction is given its whole room; a car ahead only when it stands just behind the person: up to there he comes on.
-	OtherStopM = -1.f;
+	// His turn at a junction is waited for as people are; at a red light they have theirs.
+	OtherStop = GTPPersonAhead::FOther();
 	const float BehindHim = Network->PersonRules.Near - 2.f;
-	for (const float Stop : {bPassing || bPassesBeside || Probe < 0.f ? -1.f : Probe + BehindHim, bPassesBeside || Queue < 0.f ? -1.f : Queue + BehindHim, LightStop, StopLine})
+	const GTPPersonAhead::FOther Stops[] = {{bPassing || bPassesBeside || Probe < 0.f ? -1.f : Probe + BehindHim}, {bPassesBeside || Queue < 0.f ? -1.f : Queue + BehindHim}, {LightStop, true, false}, {StopLine, false, true}};
+	for (const GTPPersonAhead::FOther& Stop : Stops)
 	{
-		OtherStopM = Stop >= 0.f && (OtherStopM < 0.f || Stop < OtherStopM) ? Stop : OtherStopM;
+		OtherStop = Stop.Stop >= 0.f && (OtherStop.Stop < 0.f || Stop.Stop < OtherStop.Stop) ? Stop : OtherStop;
 	}
 	if (Room.StopM >= 0.f && (Obstacle < 0.f || Room.StopM + Settings.SafeGap < Obstacle))
 	{
@@ -2969,6 +2976,14 @@ void AGTPTrafficNetwork::BeginPlay()
 			: TEXT("nothing undoes a jam (-TrafficUnjam=0)"));
 	}
 	{
+		int32 TurnsSwitch = PersonRules.bAllWaits ? 1 : 0;
+		FParse::Value(FCommandLine::Get(), TEXT("TrafficTurns="), TurnsSwitch);
+		if (TurnsSwitch == 0)
+		{
+			PersonRules.AsBefore();
+		}
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic: %s"), PersonRules.bAllWaits ? TEXT("a driver's wait for his turn at a junction counts with his wait for people, then he has his turn; past the line he keeps the junction")
+			: TEXT("a driver's wait for his turn at a junction does not count with his wait for people (-TrafficTurns=0)"));
 		int32 PatienceSwitch = PersonRules.ComesAfter > 0.f ? 1 : 0;
 		FParse::Value(FCommandLine::Get(), TEXT("TrafficPatience="), PatienceSwitch);
 		PersonRules.ComesAfter = PatienceSwitch != 0 ? PersonRules.ComesAfter : 0.f;
@@ -4465,7 +4480,7 @@ void AGTPTrafficNetwork::LogCars(const APawn* Player)
 			const FHead& Head = Heads[Index];
 			const AActor* Met = Head.Driver->GetAhead();
 			const GTPPersonAhead::FWait& ForPeople = Head.Driver->GetPersonWait();
-			const FString OfCrowd = !Met && ForPeople.People > 0 ? FString::Printf(TEXT(": person %d of the crowd, who %s, %.1f m from the middle of its way, the last of %d; %.0f s of it for people%s"), ForPeople.Who,
+			const FString OfCrowd = !Met && ForPeople.People > 0 ? FString::Printf(TEXT(": person %d of the crowd, who %s, %.1f m from the middle of its way, the last of %d; %.0f s waited for them or for its turn%s"), ForPeople.Who,
 				UTF8_TO_TCHAR(ForPeople.Does), ForPeople.Side, ForPeople.People, ForPeople.Waited, ForPeople.bHeld ? TEXT(", and a light, a junction or a car stops it anyway") : TEXT("")) : FString();
 			Text += FString::Printf(TEXT("%s%s%s on lane %d, %.0f s for %s%s%s, %s from the player"), Index > 0 ? TEXT("; ") : TEXT(""), *Head.Car->GetName(),
 				Head.Driver->IsGhost() ? TEXT(" (ghost)") : TEXT(""), Head.Driver->GetLane(), Head.Driver->GetStoppedTime(),

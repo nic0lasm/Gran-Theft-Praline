@@ -87,7 +87,7 @@ int main()
 	FWait AtLight;
 	for (int Tick = 0; Tick < 1800; ++Tick)
 	{
-		(void)Wait(AtLight, 1.f / 30.f, 0.f, 2.f, nullptr, FWaitRules(), 1.f);
+		(void)Wait(AtLight, 1.f / 30.f, 0.f, 2.f, nullptr, FWaitRules(), FOther{1.f, true, false});
 	}
 	// A junction taken by turns: another car has it 6 s out of 9, and somebody is before the car all along (quai Jean Moulin, 26/12).
 	FWait InTurn;
@@ -97,13 +97,40 @@ int main()
 	{
 		const float Time = static_cast<float>(Tick) / 30.f;
 		const bool bTaken = std::fmod(Time, 9.f) < 6.f;
-		(void)Wait(InTurn, 1.f / 30.f, 0.f, 2.f, nullptr, FWaitRules(), bTaken ? 1.f : -1.f);
+		(void)Wait(InTurn, 1.f / 30.f, 0.f, 2.f, nullptr, FWaitRules(), bTaken ? FOther{1.f, false, true} : FOther());
 		bPushed = bPushed || (bTaken && InTurn.Comes(FWaitRules()));
 		Stands = InTurn.Comes(FWaitRules()) ? 0.f : Stands + 1.f / 30.f;
 		Longest = std::max(Longest, Stands);
 	}
 	Check(Longest < 20.f, "a junction taken by turns: his patience does not start again each time (s)", Longest);
 	Check(!bPushed, "and he comes on only when the junction is his", 0.0);
+	// He stands at the line for his turn, people pass now and then; when it comes he goes, he does not begin to wait for them (27/12).
+	const auto Turn = [](const FWaitRules& Rules)
+	{
+		FWait W;
+		float Before = 0.f;
+		for (int Tick = 0; Tick < 30 * 90 && !W.Comes(Rules); ++Tick)
+		{
+			const float Time = static_cast<float>(Tick) / 30.f;
+			const bool bTaken = std::fmod(Time, 22.f) < 20.f;
+			(void)Wait(W, 1.f / 30.f, 0.f, std::fmod(Time, 2.f) < 1.f ? 2.f : -1.f, nullptr, Rules, bTaken ? FOther{1.f, false, true} : FOther());
+			Before = Time;
+		}
+		return Before;
+	};
+	FWaitRules Old;
+	Old.AsBefore();
+	Check(Turn(FWaitRules()) < 20.1f, "his turn finds him ready (s)", Turn(FWaitRules()));
+	Check(Turn(Old) > 60.f, "as it was, it went by three times (s)", Turn(Old));
+	FWait Going;
+	Going.Waited = 6.f;
+	int Lasts = 0;
+	for (; Lasts < 30 * 60 && Going.Comes(FWaitRules()); ++Lasts)
+	{
+		(void)Wait(Going, 1.f / 30.f, 1.f, -1.f, nullptr);
+	}
+	Check(std::fabs(static_cast<float>(Lasts) / 30.f - 25.f) < 0.5f, "his turn lasts until he is over the junction (m)", static_cast<float>(Lasts) / 30.f);
+	Check(SpeedThen(Going, 8.f) > 7.f, "then he drives as before (m/s)", SpeedThen(Going, 8.f));
 	const std::vector<FPerson> Beside{{5.f, 1.4f, 0.f, 0.f, 1, "stands aside for a car", true}};
 	Check(Find(0.f, 0.f, 0.f, 0.f, Beside) < 0.f, "who stands aside just beside its way is passed", 0.0);
 	Check(Find(0.f, 0.f, 0.f, 0.f, {{5.f, 0.9f, 0.f, 0.f, 1, "stands aside for a car", true}}) >= 0.f, "but not where the car would touch him", 0.0);

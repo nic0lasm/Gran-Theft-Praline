@@ -323,6 +323,15 @@ void UGTPRagdollComponent::RestoreCharacter()
 	}
 }
 
+void UGTPRagdollComponent::StandUp()
+{
+	if (bActive && State.Health > 0.f)
+	{
+		RestoreCharacter();
+		Finish(true);
+	}
+}
+
 void UGTPRagdollComponent::Freeze()
 {
 	if (bActive)

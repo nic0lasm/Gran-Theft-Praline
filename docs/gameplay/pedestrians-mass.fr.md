@@ -750,6 +750,24 @@ prend 17 à 20 s, car les conducteurs s'arrêtent maintenant pour tout le monde 
 compilé ni vu en jeu à l'écriture. Les lignes « traffic people: » et « traffic heads » du journal disent à quelle distance du
 milieu de la voie se trouve la personne et depuis combien de temps le conducteur attend des gens.
 
+**Son tour, qui que ce soit qui arrive** (27/12, au même endroit : encore 139 s pour une personne). Le journal disait « 0 s of it
+for people » de presque tous les conducteurs arrêtés depuis une minute : leur patience ne repartait pas de zéro, elle ne courait
+pas, parce que le carrefour devant était occupé ou qu'une voiture était proche. Quand leur tour venait, des gens étaient devant
+eux et ils le rendaient. Maintenant :
+- tout ce qu'il attend compte, les gens, son tour au carrefour, la voiture devant les gens ; pas un feu rouge, où les gens ont le
+  bonhomme vert. Après 3 s, son tour le trouve prêt, et il dure 25 m, le temps de passer le carrefour (`GTPPersonAhead::FWaitRules`).
+- Celui qui arrive reste au bord tant qu'une telle voiture est à moins de 6 m du passage, devant son capot
+  (`GTPWalk::LookAtCarThatComes`), 45 s au plus comme devant toute voiture ; celui qui est sur la chaussée continue. Le conducteur
+  roule jusqu'à 2,5 m/s parmi eux, et ils voient sa voiture comme une voiture arrêtée : ils la contournent, et celui qui s'est
+  écarté recule encore quand elle tourne vers lui.
+- Une voiture dont le capot a passé sa ligne garde le carrefour (`FGTPJunctionClaims::KeepWithin`) : elle le rendait après 2 s, la
+  suivante entrait et les deux se retrouvaient nez à nez. C'est ce qui fermait le carrefour pour de bon.
+
+`-TrafficTurns=0` : tout cela comme avant. Dans un modèle du lieu (quatre voies qui passent à tour de rôle, 300 personnes sur les
+trottoirs installés, 4 fois 5 minutes) : 53 voitures passées, puis 142 ; plus long arrêt pour une personne 130 s, puis 39 s, 10 sur
+260 au-dessus de 20 s, la plupart à la ligne avec des gens qui passent entre-temps ; voitures en mouvement 9 %, puis 18 % ; gens
+vus dans une voiture qui roule 13 vingtièmes de seconde par passage, puis 3. Ni compilé ni vu en jeu à l'écriture.
+
 **La rue vit** (`-CrowdLife=0` comme avant) : sur dix personnes, trois environ sont occupées, les autres marchent
 (`GTPErrand.h` ; modèle `tools/pedestrians/errand_test.cpp`, cinq minutes d'une rue de 70 personnes : 30 à 33 % occupées,
 personne ne saute, personne ne se tient dans un autre). Certains s'arrêtent devant une vitrine (cherchée par trois lancers vers

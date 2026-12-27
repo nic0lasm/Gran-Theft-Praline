@@ -772,6 +772,11 @@ struct FGTPJunctionClaims
 	 * crossed it: one street shut by a standing car shut the junction behind it, then the streets that lead there.
 	 */
 	float HeldUpSeconds = 2.f;       // negative: never (as until gate 106)
+	/**
+	 * Not once it is this near the end of its lane: its nose is past the line, in the way of whoever is let in instead. It
+	 * stood there for the junction and the other stood in the junction for it (quai Jean Moulin, 27 December). 0: it does.
+	 */
+	float KeepWithin = 5.f;
 	std::vector<FClaim> Claims;
 
 	/** StoppedSeconds: how long the car has been standing still. Lane: the lane it is on. bBehind: what stops it is
@@ -779,7 +784,8 @@ struct FGTPJunctionClaims
 	float Update(FGTPJunctionTable& Table, int Car, int NextJunction, const FGTPDrivePoint& LaneEnd,
 		float X, float Y, float Speed, float ComfortDecel, float StoppedSeconds = 0.f, int Lane = -1, bool bBehind = false, int Exit = -1)
 	{
-		if (NextJunction >= 0 && bBehind && HeldUpSeconds >= 0.f && StoppedSeconds > HeldUpSeconds)
+		const float ToEnd = std::hypot(LaneEnd.X - X, LaneEnd.Y - Y);
+		if (NextJunction >= 0 && bBehind && HeldUpSeconds >= 0.f && StoppedSeconds > HeldUpSeconds && ToEnd >= KeepWithin)
 		{
 			Table.GiveBack(NextJunction, Car);
 			Forget(NextJunction);
@@ -801,7 +807,6 @@ struct FGTPJunctionClaims
 		{
 			return -1.f;
 		}
-		const float ToEnd = std::hypot(LaneEnd.X - X, LaneEnd.Y - Y);
 		const float Braking = Speed * Speed / (2.f * ComfortDecel);
 		if (ToEnd > ApproachDistance + Braking)
 		{

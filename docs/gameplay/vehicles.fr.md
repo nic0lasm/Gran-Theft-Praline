@@ -234,6 +234,8 @@ trafic complet avec feux et priorités, c'est la 0.9) :
 - À pied : le joueur flotte `SwimSeconds` (4 s), l'écran passe au noir et le joueur se retrouve au point de sortie le plus proche.
 - En voiture : la voiture est noyée (épave, plus de commandes) ; après `SinkSeconds` (2,5 s), le conducteur est sorti par `AGTPVehicle::EjectDriverTo` et ramené au point de sortie le plus proche avec le même fondu. La voiture disparaît `RemoveCarSeconds` (12 s) après sa chute, avec son conducteur non joueur.
 
+Depuis le 27/12/2026, pour le joueur, ce n'est ainsi qu'avec `-FallNet=0` : sinon il revient à sa dernière place sûre en moins de 3 s, avec sa voiture ([feel.fr.md](feel.fr.md), « Jamais tombé hors de la ville »). Les voitures des autres se noient et sont retirées comme ci-dessus.
+
 Pas de plugin Water ni de volume physique : de simples événements de chevauchement, presque gratuits sur le M1.
 ### 8.4 Feux tricolores (version 0.4)
 
@@ -807,7 +809,8 @@ demande une voie entière libre à gauche).
 - **Ce qui change** (trois règles, chacune avec son interrupteur) :
   - une voiture arrêtée depuis 2 s derrière une voiture, une file, une personne ou un objet rend le
     carrefour devant elle et le redemande quand elle repart (`FGTPJunctionClaims::HeldUpSeconds` ;
-    `-TrafficJunctionGiveBack=0` : elle le garde, comme jusqu'au 106) ;
+    `-TrafficJunctionGiveBack=0` : elle le garde, comme jusqu'au 106) ; plus une fois
+    son capot au-delà de la ligne (`KeepWithin`, 27/12) ;
   - les voitures évitent une voie tenue (`GTPTrafficHeld.h`) : une voiture arrêtée depuis 30 s derrière
     une autre ou une file (un feu rouge tient une file 22 s), ou depuis 8 s derrière une chose immobile
     sans place pour la contourner, le dit ; pendant 20 s après le dernier signalement, aucune voiture ne

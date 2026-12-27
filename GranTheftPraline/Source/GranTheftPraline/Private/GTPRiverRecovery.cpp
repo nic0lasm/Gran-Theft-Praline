@@ -1,5 +1,6 @@
 #include "GTPRiverRecovery.h"
 
+#include "GTPFallGuard.h"
 #include "GTPLog.h"
 #include "GTPVehicle.h"
 #include "Camera/PlayerCameraManager.h"
@@ -16,6 +17,8 @@ namespace
 {
 	const FName RecoveryTag(TEXT("GTP_RiverRecovery"));
 	const FName ExitTag(TEXT("GTP_RiverExit"));
+	/** The water over the middle of its box (cm): tools/city/riverside.py, BED_DEPTH_M / 2 - 0.3. */
+	constexpr double RiverOverBoxCm = 95.0;
 }
 
 bool UGTPRiverRecovery::ShouldCreateSubsystem(UObject* Outer) const
@@ -80,6 +83,37 @@ bool UGTPRiverRecovery::FindExit(const FVector& Location, FTransform& OutExit) c
 	return Exits.Num() > 0;
 }
 
+bool UGTPRiverRecovery::FindWater(const FVector& Near, FVector& OutAt) const
+{
+	double Best = TNumericLimits<double>::Max();
+	for (const TWeakObjectPtr<AActor>& Box : WaterBoxes)
+	{
+		if (const AActor* Actor = Box.Get())
+		{
+			FVector Origin, Extent;
+			Actor->GetActorBounds(false, Origin, Extent);
+			const double Away = FVector::DistSquared2D(Origin, Near);
+			if (Away < Best)
+			{
+				Best = Away;
+				OutAt = Origin + FVector(0.0, 0.0, RiverOverBoxCm);
+			}
+		}
+	}
+	return Best < TNumericLimits<double>::Max();
+}
+
+bool UGTPRiverRecovery::FindLevel(const FVector& Near, double& OutZ) const
+{
+	FVector At;
+	if (!FindWater(Near, At) || FVector::Dist2D(At, Near) > 150000.0)
+	{
+		return false;
+	}
+	OutZ = At.Z;
+	return true;
+}
+
 void UGTPRiverRecovery::OnEnterWater(AActor* Water, AActor* Other)
 {
 	if (!Other || InWater.Contains(Other))
@@ -87,12 +121,18 @@ void UGTPRiverRecovery::OnEnterWater(AActor* Water, AActor* Other)
 		return;
 	}
 	UWorld* World = GetWorld();
+	UGTPFallGuard* Net = World->GetSubsystem<UGTPFallGuard>();
 	if (AGTPVehicle* Car = Cast<AGTPVehicle>(Other))
 	{
 		InWater.Add(Car);
+		const bool bPlayerInside = Car->GetController() && Car->GetController()->IsPlayerController();
+		if (Net && bPlayerInside)
+		{
+			Net->EnteredWater(*Car);
+			return;
+		}
 		Car->Drown();
 		GTP_TRACE(LogGTPRiver, TEXT("river: %s fell in"), *Car->GetName());
-		const bool bPlayerInside = Car->GetController() && Car->GetController()->IsPlayerController();
 		if (bPlayerInside)
 		{
 			FTimerHandle Handle;
@@ -116,6 +156,11 @@ void UGTPRiverRecovery::OnEnterWater(AActor* Water, AActor* Other)
 		Move->Velocity = FVector::ZeroVector;
 	}
 	GTP_TRACE(LogGTPRiver, TEXT("river: player in the water"));
+	if (Net)
+	{
+		Net->EnteredWater(*Character);
+		return;
+	}
 	FTimerHandle Handle;
 	World->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateUObject(this, &UGTPRiverRecovery::BringAshore, TWeakObjectPtr<APawn>(Character)), SwimSeconds, false);
 }
@@ -190,8 +235,13 @@ void UGTPRiverRecovery::RemoveCar(TWeakObjectPtr<AGTPVehicle> Car)
 		return;
 	}
 	InWater.Remove(Target);
+	TakeAway(*Target);
+}
+
+void UGTPRiverRecovery::TakeAway(AGTPVehicle& Car)
+{
 	// A non-player driver goes with the car (the traffic network forgets destroyed cars).
-	if (ACharacter* Occupant = Target->GetDriver())
+	if (ACharacter* Occupant = Car.GetDriver())
 	{
 		if (!(Occupant->GetController() && Occupant->GetController()->IsPlayerController()))
 		{
@@ -202,5 +252,5 @@ void UGTPRiverRecovery::RemoveCar(TWeakObjectPtr<AGTPVehicle> Car)
 			Occupant->Destroy();
 		}
 	}
-	Target->Destroy();
+	Car.Destroy();
 }
