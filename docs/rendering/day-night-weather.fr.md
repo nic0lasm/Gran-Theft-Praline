@@ -79,6 +79,8 @@ brûlés ; avec 2,5 EV, 62 à 71 et 51. Pour essayer d'autres valeurs sur une m�
 `DaySunGain` et `DaySkyGain` d'une météo multiplient le soleil et la lumière du ciel, de jour seulement (fondu entre 6 degrés
 au-dessus et 6 au-dessous de l'horizon) : Rain 2,5 et 1,4, Storm 1,6 et 1,4, les autres 1. `-RainSun=X -RainSky=X` essaient d'autres
 valeurs pour les deux sur n'importe quelle version, Shipping comprise ; 1 et 1 rendent l'image d'avant.
+`-RainWet=X` (0 à 1, 1 par défaut) essaie moins d'assombrissement et de brillance des surfaces mouillées : trempées, leur couleur est
+multipliée par 0,55 (`WET_DARKEN` dans `tools/environment/unreal/gtp_weather.py`), à 0,5 par 0,78. Les flaques restent.
 
 Pourquoi (27 décembre) : à 14 h sous la pluie, les rues autour de la rue Émile-Zola étaient plus sombres qu'à 22 h, gris médian de
 28 à 30 sur 255 contre 46 à 86, murs et passants presque noirs, seules les vitrines à 210. Le soleil à 0,1 assombrit aussi le ciel, et

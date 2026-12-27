@@ -79,6 +79,8 @@ burnt pixels; with 2.5 EV, 62 to 71 and 51. To try other values on one build (no
 `DaySunGain` and `DaySkyGain` of a weather multiply the sun and the sky light by day only (faded out with the sun between
 6 degrees over the horizon and 6 under): Rain 2.5 and 1.4, Storm 1.6 and 1.4, the others 1. `-RainSun=X -RainSky=X` try other values
 for both on any build, Shipping included; 1 and 1 give the picture from before.
+`-RainWet=X` (0 to 1, default 1) tries less of the darkening and shine of wet surfaces: soaked, their colour is multiplied by 0.55
+(`WET_DARKEN` in `tools/environment/unreal/gtp_weather.py`), at 0.5 by 0.78. The puddles stay.
 
 Why (27 December): at 2 pm in the rain the streets round rue Émile-Zola were darker than at 10 pm, median grey 28 to 30 of 255
 against 46 to 86, walls and passers-by nearly black, the shop windows alone at 210. The sun at 0.1 also dims the sky, and the sky

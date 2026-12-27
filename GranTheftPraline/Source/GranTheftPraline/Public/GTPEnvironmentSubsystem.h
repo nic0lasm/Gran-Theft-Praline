@@ -239,6 +239,7 @@ struct FGTPLightBudget
  *  shadow map; volumetric clouds with light function shadows; 2D dome with light function shadows)
  * -CloudShadowLF=0|1 (cheap light function cloud shadows)
  * -RainSun=X -RainSky=X (DaySunGain and DaySkyGain of the weathers with rain; 1 and 1: as before 27 December)
+ * -RainWet=X (how much soaked surfaces darken and shine, 0 to 1; 1: as the materials have it; the puddles stay)
  * -CloudShadows=0 (no cloud shadows, exposure compensated by NoCloudShadowExposureOffset)
  * -CloudDome=1 (2D cloud dome instead of the volumetric clouds, 0 = never)
  * -DayNight=0 or -NoEnvironment (leave the map lighting untouched)
@@ -672,6 +673,8 @@ private:
 	float WeatherAlpha = 1.f;
 	float WeatherBlendSpeed = 1.f;
 	float Wetness = 0.f;
+	/** How much of it the materials show (-RainWet=X). */
+	float WetShown = 1.f;
 
 	FGTPSkyPosition SunPosition;
 	FGTPSkyPosition MoonPosition;

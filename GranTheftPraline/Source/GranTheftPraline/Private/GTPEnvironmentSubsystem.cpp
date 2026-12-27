@@ -953,6 +953,11 @@ void UGTPEnvironmentSubsystem::ReadCommandLine()
 			UE_LOG(LogGTPEnvironment, Warning, TEXT("Unknown weather '%s' on the command line"), *Text);
 		}
 	}
+	if (FParse::Value(Cmd, TEXT("RainWet="), WetShown))
+	{
+		WetShown = FMath::Clamp(WetShown, 0.f, 1.f);
+		GTP_TRACE(LogGTPEnvironment, TEXT("wet surfaces: %.2f of their darkening and shine (-RainWet=X)"), WetShown);
+	}
 	float SunGain = -1.f;
 	float SkyGain = -1.f;
 	FParse::Value(Cmd, TEXT("RainSun="), SunGain);
@@ -1454,7 +1459,7 @@ void UGTPEnvironmentSubsystem::ApplyParameters()
 		return;
 	}
 	const FGTPWeatherPreset Weather = BlendedWeather();
-	Instance->SetScalarParameterValue(TEXT("Wetness"), Wetness);
+	Instance->SetScalarParameterValue(TEXT("Wetness"), Wetness * WetShown);
 	Instance->SetScalarParameterValue(TEXT("Puddles"), FMath::SmoothStep(0.55f, 1.f, Wetness));
 	Instance->SetScalarParameterValue(TEXT("RainIntensity"), Weather.Rain);
 	Instance->SetScalarParameterValue(TEXT("CityLights"), NightFactor);
