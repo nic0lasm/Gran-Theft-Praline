@@ -30,6 +30,7 @@ from scipy.spatial import cKDTree
 from shapely.geometry import Polygon
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lamps
 import solid
 from solid import Plan, below, grow, one_front, prism, shrink
 
@@ -269,6 +270,19 @@ def returns(block, walls):
         block.ground = np.concatenate([block.ground, np.zeros(2, bool)])
 
 
+def beside(p, line):
+    """Which triangles belong to a front [x0, z0, x1, z1] that starts against a house of the map, and the
+    triangles with the corners that go past its start brought back to it: a straight border."""
+    a, d = np.array(line[:2], float), np.array(line[2:4], float) - line[:2]
+    size = np.hypot(*d)
+    share, off = along(line, p.mean(1)[:, [0, 2]])
+    on = (((p[:, :, [0, 2]] - a) @ d).max(1) > 1e-3) & (share < 1) & (off < 1.3)
+    past = np.minimum((p[:, :, [0, 2]] - a) @ d / size, 0) * on[:, None]
+    q = p.copy()
+    q[:, :, [0, 2]] -= past[..., None] * d / size
+    return on, q
+
+
 def cut_small(p, t, extra, where, edge=0.5):
     """The triangles for which where(p) holds, split until no side is longer than `edge`, with their uv
     and the arrays of `extra` (one row a triangle): what is then taken away leaves a straight border."""
@@ -502,7 +516,15 @@ def main():
             hung &= ~((share > 0) & (share < 1) & (off < 1.2) & (b.p[:, :, 1].max(1) < (own or [spec["hung_top"]])[0]))
         for x0, z0, x1, z1, high in spec.get("drawn", {}).get(b.name, []):
             hung &= ~torn(b.p, (x0, z0, x1, z1), high)
-        b.keep(hung & free(b.p), free(b.lamps[:, :3]) if len(b.lamps) else np.zeros(0, bool))
+        whole = free(b.p)
+        for line in spec.get("beside", {}).get(b.name, []):  # its survey was taken for the end of the map's house
+            b.p, b.t, (b.tex, b.ground, hung, whole) = cut_small(
+                b.p, b.t, [b.tex, b.ground, hung, whole],
+                lambda p: beside(p, line)[0] & (along(line, p.mean(1)[:, [0, 2]])[0] < 0.1), 0.25)
+            on, b.p = beside(b.p, line)
+            share, off = along(line, b.p.mean(1)[:, [0, 2]])
+            whole = (whole | on) & (on | (share < -0.3) | (share > 0) | (off > 1.3))
+        b.keep(hung & whole, free(b.lamps[:, :3]) if len(b.lamps) else np.zeros(0, bool))
 
     # what stands behind them, and the ground floors of the blocks the map does not have
     roof = cv2.erode(photo, np.ones((2 * solid.K + 1,) * 2))
@@ -581,11 +603,13 @@ def main():
         picture, uv, scale = atlas(b, spec.get("biggest", {}).get(b.name, (2048, 2048)))
         cv2.imwrite(os.path.join(a.out, "T_PhotoBlock_%s.jpg" % b.name.replace("-", "_")), picture, [cv2.IMWRITE_JPEG_QUALITY, 93])
         slots = dict(Photo=dict(P=b.p, N=soften(b.p), T=uv))
+        b.lamps = lamps.fitted(b.lamps, b.p, uv, picture)
         if len(b.lamps):
             q = b.lamps.reshape(-1, 3, 3)
             n = flat_normals(q)
             r = np.repeat(rng.integers(0, 256, len(b.lamps)), 6)
-            corner = np.tile([[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]], (len(b.lamps), 1)).astype(float)
+            # their first side lies along the wall: x, the first of the two, goes up
+            corner = np.tile([[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]], (len(b.lamps), 1)).astype(float)
             slots["Lamp"] = dict(P=q + n[:, None] * LAMP_OUT, N=np.repeat(n[:, None], 3, 1), T=corner,
                                  C=np.column_stack([r, r, r, np.full(len(r), 255)]))
         write_glb(os.path.join(a.out, b.name + ".glb"), b.name, slots)

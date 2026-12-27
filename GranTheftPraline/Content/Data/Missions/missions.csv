@@ -6,3 +6,4 @@ act_order_car,activity,mission.order.title,mission.order.brief,z_start_order,mis
 act_lose_cops,activity,mission.flee.title,mission.flee.brief,z_start_flee,mission.start.prompt,1,60,250,300,restart,ensure_stars=2,
 act_time_trial,activity,mission.trial.title,mission.trial.brief,z_start_trial,mission.start.prompt,1,60,300,150,restart,spawn_vehicle=trial_car@z_trial_car,
 act_courier,activity,mission.courier.title,mission.courier.brief,z_start_courier,mission.start.prompt,1,60,120,300,restart,,
+story_pralus_van,story,mission.van.title,mission.van.brief,z_lulu,mission.start.prompt,1,60,1200,0,checkpoint,,

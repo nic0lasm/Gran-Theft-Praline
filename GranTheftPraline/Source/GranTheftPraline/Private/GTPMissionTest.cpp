@@ -16,6 +16,7 @@
 #include "GTPMissionSubsystem.h"
 #include "GTPPedestrians.h"
 #include "GTPPlayerController.h"
+#include "GTPStory.h"
 #include "GTPVehicle.h"
 #include "GTPVehicleInteractionComponent.h"
 #include "GTPWalkRoute.h"
@@ -36,7 +37,11 @@ namespace
 	constexpr double LongestOffer = 90.0;
 	constexpr double LongestPlay = 700.0;
 	constexpr double NearStartCm = 6000.0;
-	constexpr float TestKmh = 45.f;
+	/** In the chase for this long before it goes wrong (s), and how long he waits at most for the police to take him. */
+	constexpr double TripAfter = 8.0;
+	constexpr double LongestArrest = 90.0;
+	/** The slowing down before a stop (cm/s2). */
+	constexpr double SlowsBy = 350.0;
 	/** Held up for this long he does something about it; with less than PressingClock on the clock, in a queue too (s). */
 	constexpr double HeldUpAfter = 4.0;
 	constexpr float PressingClock = 180.f;
@@ -56,6 +61,11 @@ void UGTPMissionTest::Initialize(FSubsystemCollectionBase& Collection)
 		FParse::Value(FCommandLine::Get(), TEXT("MissionTestRuns="), Rounds);
 		FParse::Value(FCommandLine::Get(), TEXT("MissionTestOnly="), Only);
 		FParse::Value(FCommandLine::Get(), TEXT("MissionTestPatience="), LongestInQueue);
+		FParse::Value(FCommandLine::Get(), TEXT("MissionTestKmh="), DriveKmh);
+		DriveKmh = FMath::Clamp(DriveKmh, 10.f, 90.f);
+		int32 Trips = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("MissionTestTrips="), Trips);
+		bTrips = Trips != 0;
 		bQuit = FParse::Param(FCommandLine::Get(), TEXT("MissionTestQuit"));
 		Rounds = FMath::Clamp(Rounds, 1, 50);
 		Handle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UGTPMissionTest::Tick), 0.f);
@@ -446,7 +456,7 @@ void UGTPMissionTest::DriveTo(AGTPVehicle& Car, const FVector& Goal)
 	}
 	FGTPDriveCommand Command;
 	const float Free = LastTime - AtWheelSince < 3.0 ? 1000.f : UGTPAIDriverComponent::ProbeAhead(&Car, 3000.f, 80.f, nullptr, true);
-	if (Follower.IsActive() && Follower.Step(At, Yaw, Kmh, TestKmh, Free, Command))
+	if (Follower.IsActive() && Follower.Step(At, Yaw, Kmh, FMath::Min(DriveKmh, CapKmh), Free, Command))
 	{
 		Pedals(Car, Command.Throttle, Command.Brake, GTPFlightPedals::SteeringSent(Command.Steering, Kmh), false);
 	}
@@ -463,8 +473,96 @@ void UGTPMissionTest::DriveTo(AGTPVehicle& Car, const FVector& Goal)
 	}
 }
 
+bool UGTPMissionTest::StepTrip(UGTPMissionSubsystem& Missions, APawn& Pawn)
+{
+	const int32 Kind = bTrips && Aim == EAim::Finish ? Round % 3 : 0;
+	GTPMission::FObjective Objective;
+	AGTPVehicle* Car = Cast<AGTPVehicle>(&Pawn);
+	if (Kind == 0 || Trip == ETrip::Lost || Trip == ETrip::Over || (!Car && Trip == ETrip::None) || !Missions.GetObjective(Objective)
+		|| Objective.Type != GTPMission::EObjectiveType::LoseWanted || !Missions.RetriesAtCheckpoint())
+	{
+		return false;
+	}
+	if (Trip == ETrip::None)
+	{
+		Trip = ETrip::Asked;
+		TripSince = LastTime;
+	}
+	const double In = LastTime - TripSince;
+	if (In < TripAfter)
+	{
+		return false;
+	}
+	if (Kind == 1)
+	{
+		UGTPHealthComponent* Health = Car && Car->GetDriver() ? UGTPHealthComponent::Find(Car->GetDriver(), true) : nullptr;
+		if (Health && !Health->IsDead())
+		{
+			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: he dies in the chase, at the wheel"));
+			Health->ApplyDamage(100000.f, EGTPDamageCause::Other, nullptr, true);
+		}
+	}
+	else if (In > TripAfter + LongestArrest)
+	{
+		Finish(false, FString::Printf(TEXT("he gives himself up and nobody arrests him in %.0f s"), LongestArrest));
+	}
+	// Pulled out of the car, he stays where he is.
+	if (Car)
+	{
+		Pedals(*Car, 0.f, 1.f, 0.f, false);
+	}
+	return true;
+}
+
+void UGTPMissionTest::StepRetry(APawn& Pawn)
+{
+	AGTPPlayerController* PC = GetController();
+	const ACharacter* Character = Cast<ACharacter>(&Pawn);
+	const UGTPHealthComponent* Health = Character ? Character->FindComponentByClass<UGTPHealthComponent>() : nullptr;
+	if (PC && Character && !(Health && Health->IsDead()) && !PC->IsMoveInputIgnored() && LastTime - LostAt > 2.5 && LastTime >= NextKey)
+	{
+		NextKey = LastTime + 2.0;
+		TapKey(EKeys::Enter);
+	}
+}
+
+bool UGTPMissionTest::StopsAt(AGTPVehicle& Car, const FVector& Goal, float RadiusCm)
+{
+	const double Left = FVector::Dist2D(Car.GetActorLocation(), Goal) - 0.6 * RadiusCm;
+	if (Left > 0.0)
+	{
+		// As fast as he can still stop from.
+		CapKmh = FMath::Max(8.f, static_cast<float>(FMath::Sqrt(2.0 * SlowsBy * Left)) * 0.036f);
+		return false;
+	}
+	Pedals(Car, 0.f, 1.f, 0.f, false);
+	return true;
+}
+
 void UGTPMissionTest::StepPlay(UGTPMissionSubsystem& Missions, APawn& Pawn)
 {
+	CapKmh = 1000.f;
+	if (Trip == ETrip::Asked && Missions.HasFailedMission())
+	{
+		Trip = ETrip::Lost;
+		LostAt = LastTime;
+		NextKey = LastTime;
+		GTP_TRACE(LogGTPMissionTest, TEXT("mission test: lost in the chase (%s), he tries again"), *Missions.GetResultReason().ToString());
+	}
+	if (Trip == ETrip::Lost)
+	{
+		if (Missions.HasFailedMission())
+		{
+			StepRetry(Pawn);
+			return;
+		}
+		Trip = ETrip::Over;
+		AtWheelSince = 0.0;
+		KeyTries = 0;
+		Way.Reset();
+		GTP_TRACE(LogGTPMissionTest, TEXT("mission test: taken up again at objective %d after %.0f s, a car there: %s"), Missions.GetObjectiveIndex(), LastTime - LostAt,
+			Missions.GetMissionCar() ? *Missions.GetMissionCar()->GetActorLocation().ToCompactString() : TEXT("NO"));
+	}
 	if (Missions.HasResult())
 	{
 		const bool bDone = Missions.ResultIsSuccess();
@@ -473,6 +571,10 @@ void UGTPMissionTest::StepPlay(UGTPMissionSubsystem& Missions, APawn& Pawn)
 		{
 			Finish(false, TEXT("done and not paid"));
 			return;
+		}
+		if (bDone && Trip == ETrip::Asked)
+		{
+			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: the chase was over before anything went wrong in it, trying again was NOT seen this round"));
 		}
 		Finish(bDone, Why);
 		return;
@@ -487,16 +589,64 @@ void UGTPMissionTest::StepPlay(UGTPMissionSubsystem& Missions, APawn& Pawn)
 		Finish(false, TEXT("never ends"));
 		return;
 	}
+	if (Missions.IsBehindCurtain())
+	{
+		return; // the picture is dark, he has no pedals
+	}
+	if (Missions.IsTalking())
+	{
+		// He listens; every other round he passes the lines with the key.
+		HeardSince = HeardSince > 0.0 ? HeardSince : LastTime;
+		if (Round % 2 == 1 && LastTime >= NextSkip)
+		{
+			NextSkip = LastTime + 1.0;
+			TapKey(EKeys::Enter);
+		}
+		return;
+	}
+	if (HeardSince > 0.0)
+	{
+		const UGTPStorySubsystem* Story = UGTPStorySubsystem::Get(this);
+		GTP_TRACE(LogGTPMissionTest, TEXT("mission test: heard out in %.0f s, %d person(s) there"), LastTime - HeardSince, Story ? Story->CountPeople() : 0);
+		HeardSince = 0.0;
+	}
+	if (StepTrip(Missions, Pawn))
+	{
+		return;
+	}
 	FVector Goal;
 	float Radius = 0.f;
 	if (!Missions.GetWaypoint(Goal, Radius))
 	{
 		return; // nothing to go to: the police to shake off, an event to come
 	}
+	GTPMission::FObjective Objective;
+	const bool bObjective = Missions.GetObjective(Objective);
 	if (AGTPVehicle* Car = Cast<AGTPVehicle>(&Pawn))
 	{
 		ClockLeft = Missions.GetTimeLeft();
-		DriveTo(*Car, Goal);
+		if (bObjective && Objective.Type == GTPMission::EObjectiveType::Talk)
+		{
+			// There he is awaited on foot.
+			Pedals(*Car, 0.f, 1.f, 0.f, false);
+			if (FMath::Abs(Car->GetSpeedKmh()) < 3.f && LastTime >= NextKey)
+			{
+				NextKey = LastTime + 6.0;
+				if (++KeyTries > 5)
+				{
+					Finish(false, TEXT("cannot get out of the car"));
+					return;
+				}
+				LeaveCar(*Car);
+			}
+			return;
+		}
+		KeyTries = 0;
+		const bool bHides = bObjective && !Objective.ParamStr("hideout").empty() && UGTPWantedComponent::Find(this) && UGTPWantedComponent::Find(this)->GetStars() > 0;
+		if (!(bHides && StopsAt(*Car, Goal, Radius)))
+		{
+			DriveTo(*Car, Goal);
+		}
 		return;
 	}
 	AtWheelSince = 0.0;
@@ -505,9 +655,9 @@ void UGTPMissionTest::StepPlay(UGTPMissionSubsystem& Missions, APawn& Pawn)
 	{
 		return;
 	}
-	GTPMission::FObjective Objective;
-	const bool bToCar = Missions.GetObjective(Objective)
-		&& (Objective.Type == GTPMission::EObjectiveType::EnterVehicle || Objective.Type == GTPMission::EObjectiveType::DeliverVehicle || Objective.Param("in_vehicle", 0.f) > 0.f);
+	const bool bToCar = bObjective
+		&& (Objective.Type == GTPMission::EObjectiveType::EnterVehicle || Objective.Type == GTPMission::EObjectiveType::DeliverVehicle
+			|| Objective.Type == GTPMission::EObjectiveType::LoseWanted || Objective.Param("in_vehicle", 0.f) > 0.f);
 	AGTPVehicle* Wanted = bToCar ? Missions.GetMissionCar() : nullptr;
 	if (bToCar && !Wanted)
 	{
@@ -691,6 +841,8 @@ bool UGTPMissionTest::Tick(float DeltaTime)
 			MoneyBefore = Wallet ? Wallet->GetMoney() : 0;
 			PlayStart = LastTime;
 			AtWheelSince = 0.0;
+			Trip = ETrip::None;
+			HeardSince = 0.0;
 			Go(Aim == EAim::GiveUp ? EPhase::GiveUp : Aim == EAim::Death ? EPhase::Die : EPhase::Play);
 			return true;
 		}

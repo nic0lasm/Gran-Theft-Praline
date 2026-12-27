@@ -24,3 +24,9 @@ z_courier_archers,112.0,-411.0,9
 z_courier_herriot,51.3,-396.3,9
 z_courier_bellecour,35.0,-533.5,12
 z_courier_statue,-88.0,-575.2,20
+# The Pralus van: Lulu by the statue of Louis XIV, the van in rue Edouard-Herriot, the hideout in rue Grolee, the end in rue de la Barre
+z_lulu,-83.7,-562.3,4
+z_van,44.0,-437.0,22
+z_hideout,274.5,-190.0,10
+z_van_end,141.0,-590.8,14
+z_lulu_end,139.7,-594.6,4

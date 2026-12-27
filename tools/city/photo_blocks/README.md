@@ -13,7 +13,8 @@ with the sharper fronts taken from its street pictures (both Licence Ouverte 2.0
 3. `see.mjs <out>` finds the triangles that somebody on the square or in the streets round it can see: about half.
 4. `build.py … --seen <out>/seen.json` keeps those, without the torn pieces that hang apart and the windows whose wall is
    gone, packs what they show into one picture a block, and writes the
-   package. Behind the photographs stand plain volumes, a metre back, that cast their shade, fill their holes and stop
+   package. A lit window of the survey is first put back on the window the photograph shows there (`lamps.py`): some spanned
+   two of them or a cornice, some hung on a bare wall and are dropped. Behind the photographs stand plain volumes, a metre back, that cast their shade, fill their holes and stop
    whoever walks; they have roofs but no floors inside, which a car that slid in would climb one by one.
    `python3 ../over_lanes.py <map>.lanes.csv <out>/volumes.glb <out>/SM_Backdrop_*0.glb --known "COUR DES ARCHERS" "PL DE L'HOPITAL"`
    checks that nothing solid hangs over a lane less than 6 m up, and that no such stair is left beside one.
@@ -23,7 +24,8 @@ with the sharper fronts taken from its street pictures (both Licence Ouverte 2.0
 volumes are removed because `../square_set/` puts the real pavilions and kiosks there; `hung`, the fronts that
 `../photo_fronts/` already has (x0, z0, x1, z1, then the height under which the survey goes away: the cornice of that
 front, `hung_top` if there is none); `drawn`, the sides of a block that the survey shows torn (x0, z0, x1, z1 and the height of
-the eaves): the plain wall of the map stays there, whole; `returns`, the narrow walls between two fronts, which it does not
+the eaves): the plain wall of the map stays there, whole; `beside`, a front that starts against a house of the map (x0, z0, x1, z1, from that house): its first two metres were
+taken for the end of the house and torn away; `returns`, the narrow walls between two fronts, which it does not
 show at all (the two ends, then the heights), laid in the plaster next to them; `far`, the blocks whose first model is better than the sharp one; `whole`, those kept
 whole; `below`, the height over which nothing of a block is kept (a scrap of its neighbour hangs there in the survey);
 `storey`, the storey a tower lost between its walls and its roof (x, z, radius, bottom and top of the hole): the one under

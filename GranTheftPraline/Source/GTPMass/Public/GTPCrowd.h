@@ -40,6 +40,7 @@ class UMaterialInterface;
 class UStaticMesh;
 class AGTPPedestrian;
 class AGTPTrafficNetwork;
+struct FGTPCharacterLook;
 class UGTPCombatSubsystem;
 class UGTPWantedComponent;
 class UAnimSequenceBase;
@@ -672,6 +673,8 @@ private:
 	void SayClothesParameters(const UStaticMesh* Mesh) const;
 	void SetupNearActors(UWorld& InWorld);
 	bool DressFromCitySample(AGTPPedestrian* Actor);
+	/** Somebody of the story (GTPStory.h): the same person each time for the same number, and the crowd's own dice as they were. */
+	bool DressCharacter(AGTPPedestrian* Actor, FGTPCharacterLook& Look);
 	void UpdateNear(float DeltaTime);
 	void SpreadPanic();
 	void LookAtCars();

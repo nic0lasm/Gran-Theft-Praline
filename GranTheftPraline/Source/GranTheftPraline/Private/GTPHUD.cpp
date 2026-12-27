@@ -98,6 +98,10 @@ void AGTPHUD::DrawHUD()
 	DrawWanted(Scale);
 	DrawDeath(Scale);
 	GTPHudMissions::Draw(Canvas, PC, Scale);
+	if (GTPHudMissions::HidesAll(GetWorld()))
+	{
+		return;
+	}
 	GTPHudMoney::Draw(Canvas, PC, Scale);
 	DrawMessage(Scale);
 	// Bottom left; the driving panel and the prompts sit on the right (UGTPMinimapSubsystem).

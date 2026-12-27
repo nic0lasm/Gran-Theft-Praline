@@ -473,6 +473,8 @@ jobs:
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/kerb_test/kerb_test.cpp -o /tmp/kerb_test
           /tmp/kerb_test
+          printf '#include "GTPKerbSide.h"\nint main() { return 0; }\n' > /tmp/hdr_kerb_side.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_kerb_side.cpp
       - name: The driver's pose, eyes at the camera and hands on the wheel
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/seat_pose_test/seat_pose_test.cpp -o /tmp/seat_pose_test
@@ -491,6 +493,10 @@ jobs:
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions/mission_test/mission_test.cpp -o /tmp/mission_test
           /tmp/mission_test GranTheftPraline/Content/Data/Missions tools/missions/mission_test/fixtures
+          printf '#include "GTPDialogue.h"\nint main() { return 0; }\n' > /tmp/hdr_dialogue.cpp
+          printf '#include "GTPHudLabels.h"\nint main() { return 0; }\n' > /tmp/hdr_labels.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_labels.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_dialogue.cpp
       - name: Way on foot of the automatic player
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions/walk_route_test/walk_route_test.cpp -o /tmp/walk_route_test

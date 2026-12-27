@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "GTPDialogue.h"
 #include "GTPMissionRunner.h"
 #include "GTPVehicle.h"
 #include "GTPMissionSubsystem.generated.h"
@@ -24,7 +25,7 @@ DECLARE_MULTICAST_DELEGATE_ThreeParams(FGTPMissionReward, int32 /*Amount*/, FNam
  * Command line: -Missions=0 turns it all off (no subsystem). -MissionsAll also offers the ones kept out (HeldBack in
  * DefaultGame.ini); the hold-up is offered only when its restaurant is there (-Interiors=1 -HoldUp=1). -MissionAutoStart=1 starts a
  * mission on entering its start zone (tests; the interface thread offers a prompt otherwise).
- * -MissionStart=<id> [-MissionStartDelay=<s>] starts a mission by itself (scripted scenarios, with -TestDrive).
+ * -Story=0 leaves out the missions of the story (GTPStory.h). -MissionStart=<id> [-MissionStartDelay=<s>] starts a mission by itself (scripted scenarios, with -TestDrive).
  * Console: GTPMission.Start <id>, GTPMission.Retry, GTPMission.Abort, GTPMission.TagVehicle <tag>
  * (tags the vehicle the player drives, to test the car order without a spawned target).
  * Log lines "LogGTPMission: mission: ..." follow the soak-log convention.
@@ -62,6 +63,18 @@ public:
 	TArray<FName> GetPlayableMissions() const;
 	/** The car of the mission being played (the ordered one, the one waiting at the start of the race), null without. */
 	AGTPVehicle* GetMissionCar() const { return MissionCar.Get(); }
+	/** Offered in this game (neither held back nor switched off), whether it can start now or not. */
+	bool IsOffered(FName MissionId) const;
+	/** Which objective of the mission being played, or that has just been lost, he is at. */
+	int32 GetObjectiveIndex() const { return Runner ? Runner->GetObjectiveIndex() : 0; }
+	/** Somebody speaks to him and the mission waits for the end of it. */
+	bool IsTalking() const { return Runner && Runner->IsTalking(); }
+	/** He is hidden and the picture is dark meanwhile: how dark, 0 to 1, and what is written on it. */
+	float GetDarkness() const { return Curtain.Darkness(); }
+	bool IsBehindCurtain() const { return Curtain.IsOn(); }
+	FName GetCurtainText() const { return CurtainText; }
+	/** Lost now, it would be taken up again at a checkpoint further than its start. */
+	bool RetriesAtCheckpoint() const;
 	/** What the player has to do now, for the automatic player. */
 	bool GetObjective(GTPMission::FObjective& Out) const;
 
@@ -76,6 +89,8 @@ public:
 		FVector LocationCm = FVector::ZeroVector;
 		float RadiusCm = 0.f;
 		bool bAvailable = false;
+		/** A mission of the story, not an activity: seen from further away. */
+		bool bStory = false;
 	};
 	TArray<FStartMarker> GetStartMarkers() const;
 
@@ -112,6 +127,10 @@ private:
 	/** Missions the game does not offer yet (DefaultGame.ini), -MissionsAll for all of them. */
 	UPROPERTY(Config)
 	TArray<FString> HeldBack;
+	/** The car class a mission asks for its vehicle, "<tag>:<class path>"; any car of the traffic for a tag that is not named. */
+	UPROPERTY(Config)
+	TArray<FString> MissionCarClasses;
+	TSubclassOf<AGTPVehicle> CarClassFor(FName Tag) const;
 	/** How long the result stays on screen when no key answers it (s). A failure given no answer is given up. */
 	UPROPERTY(Config)
 	float SuccessCardSeconds = 6.f;
@@ -134,6 +153,20 @@ private:
 	TWeakObjectPtr<AGTPVehicle> BoundVehicle;
 	TWeakObjectPtr<AGTPVehicle> MissionCar;
 	FName MissionCarTag;
+	/** Where it was put (cm). */
+	FVector MissionCarSpot = FVector::ZeroVector;
+	/** A car of the story, just put beside its lane, goes against the kerb when nothing stands there. */
+	void BringToKerb(AGTPVehicle& Car) const;
+	/** The police lose him behind a dark picture: his car stands and he has no pedals, then they are gone. */
+	void FallCurtain(FName TextKey);
+	void TendCurtain(float DeltaTime);
+	void LiftCurtain();
+	void LosePolice();
+	GTPDialogue::FCurtain Curtain;
+	FName CurtainText;
+	TWeakObjectPtr<AGTPVehicle> CurtainCar;
+	/** Dialogues that could not be played: told as over at the next frame, so that the mission goes on. */
+	TArray<FName> UnheardDialogues;
 	TArray<TWeakObjectPtr<AGTPVehicle>> LeftCars;
 	float TendTimer = 0.f;
 	float ResultSeconds = 0.f;

@@ -32,6 +32,8 @@ struct FContext
 	float X = 0.f;
 	float Y = 0.f;
 	bool bInVehicle = false;
+	/** How fast he goes, on foot or at the wheel. */
+	float SpeedKmh = 0.f;
 	/** Tag of the vehicle the player drives (empty on foot). */
 	std::string VehicleTag;
 	/** 0..1 */
@@ -59,8 +61,15 @@ enum class ECommand
 	ClearWaypoint,
 	/** Make the player wanted: Amount stars at least (through the police API, ReportCrime). */
 	EnsureStars,
+	/** The police lose the player: he is hidden. Key: what is written over the dark picture meanwhile (hide_text), empty for none. */
+	LosePolice,
 	/** Make sure a vehicle tagged Key exists near zone Extra. */
 	SpawnVehicle,
+	/**
+	 * The lines of the dialogue Key are to be heard. Amount 1: the mission waits for their end, told by the event
+	 * "dialogue.done" with the dialogue as its subject. Amount 0: over what he does.
+	 */
+	StartDialogue,
 	Checkpoint,
 	GiveReward,
 	MissionSucceeded,
@@ -210,6 +219,9 @@ public:
 		}
 	}
 
+	/** He is heard out: the lines of a talk have begun. */
+	bool IsTalking() const { return Status == EStatus::Active && bTalking; }
+
 	void Tick(float Dt, const FContext& Ctx)
 	{
 		for (auto& Pair : CooldownLeft)
@@ -239,7 +251,7 @@ public:
 			Fail("time");
 			return;
 		}
-		if (!BoundVehicle.empty() && Objective.Type == EObjectiveType::DeliverVehicle)
+		if (!BoundVehicle.empty() && (Objective.Type == EObjectiveType::DeliverVehicle || Objective.Type == EObjectiveType::LoseWanted))
 		{
 			const float AbandonM = Objective.Param("abandon_m", 0.f);
 			const float AbandonS = Objective.Param("abandon_s", 0.f);
@@ -257,8 +269,26 @@ public:
 				return;
 			}
 		}
+		if (Hides(Objective, Ctx, Dt))
+		{
+			Emit(ECommand::LosePolice, Objective.ParamStr("hide_text"));
+			Say(Objective, "done_hideout");
+			HideTime = 0.f;
+			if (Objective.Type == EObjectiveType::LoseWanted)
+			{
+				Advance();
+			}
+			return;
+		}
+		ShowWay(Objective, Ctx);
+		if (Objective.Type == EObjectiveType::Talk)
+		{
+			TickTalk(Objective, Ctx, Dt);
+			return;
+		}
 		if (Satisfied(Objective, Ctx, Dt))
 		{
+			Say(Objective, "done_alone");
 			Advance();
 		}
 	}
@@ -296,6 +326,10 @@ public:
 			return;
 		}
 		if (Objective.Type == EObjectiveType::WaitEvent && Event.Name == Objective.Target && Event.Value >= Objective.Param("min", 0.f))
+		{
+			Advance();
+		}
+		else if (bTalking && Event.Name == "dialogue.done" && Event.Subject == Objective.ParamStr("dialogue"))
 		{
 			Advance();
 		}
@@ -385,12 +419,82 @@ private:
 				}
 				else if (Effect.first == "spawn_vehicle")
 				{
-					const size_t At = Effect.second.find('@');
-					Emit(ECommand::SpawnVehicle, Effect.second.substr(0, At), At == std::string::npos ? std::string() : Effect.second.substr(At + 1));
+					EmitSpawn(Effect.second);
 				}
 			}
 		}
 		BeginObjective();
+	}
+
+	/** "<tag>@<zone>" */
+	void EmitSpawn(const std::string& What)
+	{
+		const size_t At = What.find('@');
+		Emit(ECommand::SpawnVehicle, What.substr(0, At), At == std::string::npos ? std::string() : What.substr(At + 1));
+	}
+
+	void Say(const FObjective& Objective, const char* Param)
+	{
+		const std::string Dialogue = Objective.ParamStr(Param);
+		if (!Dialogue.empty())
+		{
+			Emit(ECommand::StartDialogue, Dialogue);
+		}
+	}
+
+	void EmitWay(const std::string& Zone)
+	{
+		Emit(Zone.empty() ? ECommand::ClearWaypoint : ECommand::SetWaypoint, Zone);
+	}
+
+	/** The police are after him where the objective wants them gone (max_stars on a delivery or a talk). */
+	static bool HeldByPolice(const FObjective& Objective, const FContext& Ctx)
+	{
+		return (Objective.Type == EObjectiveType::DeliverVehicle || Objective.Type == EObjectiveType::Talk) && Ctx.Stars > static_cast<int>(Objective.Param("max_stars", 5.f));
+	}
+
+	/** While the police keep him from the end: what to do about it (wanted_hint) and the way to the hideout; then his way again. */
+	void ShowWay(const FObjective& Objective, const FContext& Ctx)
+	{
+		const bool bHeld = HeldByPolice(Objective, Ctx) && !bTalking;
+		if (bHeld == bWayToHideout)
+		{
+			return;
+		}
+		bWayToHideout = bHeld;
+		const std::string Hint = Objective.ParamStr("wanted_hint");
+		const std::string Hideout = Objective.ParamStr("hideout");
+		Emit(ECommand::ShowObjective, bHeld && !Hint.empty() ? Hint : Objective.HintKey, std::string(), ObjectiveIndex);
+		EmitWay(bHeld && !Hideout.empty() ? Hideout : Objective.WayZone());
+	}
+
+	/** The mission's vehicle stopped in the hideout for long enough, with the police after him. Being seen there does not count against him. */
+	bool Hides(const FObjective& Objective, const FContext& Ctx, float Dt)
+	{
+		const std::string Hideout = Objective.ParamStr("hideout");
+		const bool bIn = !Hideout.empty() && Ctx.Stars > 0 && Ctx.bInVehicle && (BoundVehicle.empty() || Ctx.VehicleTag == BoundVehicle)
+			&& Ctx.SpeedKmh <= Objective.Param("hide_kmh", 12.f) && InZone(Hideout, Ctx);
+		HideTime = bIn ? HideTime + Dt : 0.f;
+		return bIn && HideTime >= Objective.Param("hide_s", 2.f);
+	}
+
+	void TickTalk(const FObjective& Objective, const FContext& Ctx, float Dt)
+	{
+		if (bTalking)
+		{
+			// Whoever plays the lines says when they are over. Should he never, the mission goes on all the same.
+			TalkTime += Dt;
+			if (TalkTime > LongestTalk)
+			{
+				Advance();
+			}
+		}
+		else if (!Ctx.bInVehicle && !HeldByPolice(Objective, Ctx) && InZone(Objective.Target, Ctx))
+		{
+			bTalking = true;
+			TalkTime = 0.f;
+			Emit(ECommand::StartDialogue, Objective.ParamStr("dialogue"), std::string(), 1);
+		}
 	}
 
 	void BeginObjective()
@@ -400,21 +504,27 @@ private:
 		ObjectiveElapsed = 0.f;
 		HoldTime = 0.f;
 		AwayTime = 0.f;
+		HideTime = 0.f;
+		TalkTime = 0.f;
+		bTalking = false;
+		bWayToHideout = false;
 		if (Objective.bCheckpoint && ObjectiveIndex > CheckpointObjective)
 		{
 			CheckpointObjective = ObjectiveIndex;
 			Emit(ECommand::Checkpoint, std::string(), std::string(), ObjectiveIndex);
 		}
 		Emit(ECommand::ShowObjective, Objective.HintKey, std::string(), ObjectiveIndex);
-		const std::string Zone = (Objective.Type == EObjectiveType::GoTo || Objective.Type == EObjectiveType::DeliverVehicle) ? Objective.Target : Objective.ParamStr("search_zone");
-		if (!Zone.empty())
+		EmitWay(Objective.WayZone());
+		// Unlike the start effects these come with the objective itself, so also when a retry takes it up again.
+		if (const std::string Spawn = Objective.ParamStr("spawn_vehicle"); !Spawn.empty())
 		{
-			Emit(ECommand::SetWaypoint, Zone);
+			EmitSpawn(Spawn);
 		}
-		else
+		if (const int Stars = static_cast<int>(Objective.Param("ensure_stars", 0.f)); Stars > 0)
 		{
-			Emit(ECommand::ClearWaypoint, std::string());
+			Emit(ECommand::EnsureStars, std::string(), std::string(), Stars);
 		}
+		Say(Objective, "say");
 	}
 
 	bool InZone(const std::string& ZoneId, const FContext& Ctx) const
@@ -450,11 +560,12 @@ private:
 			}
 			return false;
 		case EObjectiveType::DeliverVehicle:
-			return Ctx.bInVehicle && Ctx.VehicleTag == BoundVehicle && Ctx.VehicleHealth >= Objective.Param("min_health", 0.f) && InZone(Objective.Target, Ctx);
+			return !HeldByPolice(Objective, Ctx) && Ctx.bInVehicle && Ctx.VehicleTag == BoundVehicle && Ctx.VehicleHealth >= Objective.Param("min_health", 0.f) && InZone(Objective.Target, Ctx);
 		case EObjectiveType::LoseWanted:
 			HoldTime = Ctx.Stars == 0 ? HoldTime + Dt : 0.f;
 			return Ctx.Stars == 0 && HoldTime >= Objective.Param("hold_s", 0.f);
 		case EObjectiveType::WaitEvent:
+		case EObjectiveType::Talk:
 		case EObjectiveType::Invalid:
 			break;
 		}
@@ -504,6 +615,13 @@ private:
 	float ObjectiveElapsed = 0.f;
 	float HoldTime = 0.f;
 	float AwayTime = 0.f;
+	/** Seconds stopped in the hideout, and since the lines of a talk began. */
+	float HideTime = 0.f;
+	float TalkTime = 0.f;
+	static constexpr float LongestTalk = 120.f;
+	bool bTalking = false;
+	/** The way shown is the one to the hideout, the police being after him. */
+	bool bWayToHideout = false;
 	std::string BoundVehicle;
 	std::string FailReason;
 	std::map<std::string, int> Completions;

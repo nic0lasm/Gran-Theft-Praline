@@ -15,7 +15,9 @@
 
 #if __has_include("GTPMissionSubsystem.h")
 #define GTP_HAS_MISSIONS 1
+#include "GTPHudLabels.h"
 #include "GTPMissionSubsystem.h"
+#include "GTPStory.h"
 #else
 #define GTP_HAS_MISSIONS 0
 #endif
@@ -46,6 +48,14 @@ namespace
 
 	/** A start is shown in the street from this far (cm). */
 	constexpr double StartSeenCm = 9000.0;
+	/** A mission of the story, from this far: from where the game starts to who gives it. */
+	constexpr double StorySeenCm = 40000.0;
+
+	/** Yellow for the activities, the colour of a praline for the story. */
+	FLinearColor StartColor(const UGTPMissionSubsystem::FStartMarker& Marker)
+	{
+		return Marker.bStory ? FLinearColor(1.f, 0.32f, 0.42f) : FLinearColor(1.f, 0.85f, 0.1f);
+	}
 
 	FString Loc(const FName& Key)
 	{
@@ -176,34 +186,77 @@ namespace
 	}
 
 	/** A place shown in the street itself: a diamond over it, its name when given, and the metres left. */
-	void DrawPlace(UCanvas* Canvas, const APlayerController* Controller, const FVector& Player, const FVector& Place, const FString& Name, const FLinearColor& Color, float Scale)
+	struct FPlace
 	{
-		// The tables give no height: the ground under the player's feet is right within a metre or two on this side of the city.
-		const FVector At(Place.X, Place.Y, Player.Z + 110.0);
-		const FVector Seen = Canvas->Project(At);
+		FVector At = FVector::ZeroVector;
+		FString Name;
+		FLinearColor Color = FLinearColor::White;
+	};
+
+	/** Places, the one that matters most first: it keeps its label where it is, those that would cover it go under it. */
+	void DrawPlaces(UCanvas* Canvas, const APlayerController* Controller, const FVector& Player, const TArray<FPlace>& Places, float Scale)
+	{
 		const float Edge = 60.f * Scale;
-		if (Seen.Z <= 0.0 || Seen.X < Edge || Seen.X > Canvas->ClipX - Edge || Seen.Y < Edge || Seen.Y > Canvas->ClipY - Edge)
+		const float Half = 9.f * Scale;
+		TArray<TPair<const FPlace*, FVector2D>> Shown;
+		std::vector<GTPHudLabels::FBox> Taken;
+		for (const FPlace& Place : Places)
+		{
+			// The tables give no height: the ground under the player's feet is right within a metre or two on this side of the city.
+			const FVector Seen = Canvas->Project(FVector(Place.At.X, Place.At.Y, Player.Z + 110.0));
+			if (Seen.Z <= 0.0 || Seen.X < Edge || Seen.X > Canvas->ClipX - Edge || Seen.Y < Edge || Seen.Y > Canvas->ClipY - Edge)
+			{
+				continue;
+			}
+			const FVector2D Middle(Seen.X, Seen.Y);
+			Shown.Emplace(&Place, Middle);
+			Taken.push_back({static_cast<float>(Middle.X) - Half, static_cast<float>(Middle.Y) - Half, 2.f * Half, 2.f * Half});
+			const FVector2D Up(Middle.X, Middle.Y - Half), Down(Middle.X, Middle.Y + Half), Left(Middle.X - Half, Middle.Y), Right(Middle.X + Half, Middle.Y);
+			for (const FVector2D& Tip : {Up, Down})
+			{
+				FCanvasTriangleItem Triangle(Left, Tip, Right, GWhiteTexture);
+				Triangle.SetColor(Place.Color);
+				Triangle.BlendMode = SE_BLEND_Translucent;
+				Canvas->DrawItem(Triangle);
+			}
+		}
+		const float Px = PlacePx * FMath::Max(Scale, LeastTextScale);
+		for (const TPair<const FPlace*, FVector2D>& Each : Shown)
+		{
+			const FPlace& Place = *Each.Key;
+			const FString Metres = FString::Printf(TEXT("%d m"), FMath::RoundToInt(static_cast<float>(FVector::Dist2D(Player, Place.At)) * 0.01f));
+			const FString Text = Place.Name.IsEmpty() ? Metres : Place.Name + TEXT("  ") + Metres;
+			const float Width = WidthOf(Controller, Text, Px) + Px * 0.8f;
+			GTPHudLabels::FBox Label{static_cast<float>(Each.Value.X) - Width * 0.5f, static_cast<float>(Each.Value.Y) + 12.f * Scale, Width, Px * 1.2f};
+			if (!GTPHudLabels::Put(Label, Taken, 2.f * Scale, Canvas->ClipY))
+			{
+				continue;
+			}
+			DrawPanel(Canvas, FVector2D(Label.Left, Label.Top), FVector2D(Label.Width, Label.Height));
+			PutText(Canvas, Controller, Text, FVector2D(Each.Value.X, Label.Top + Px * 0.1f), Px, FLinearColor::White, true);
+		}
+	}
+
+	/** What is being said, at the bottom of the picture: who, his words, and the key that passes on. */
+	void DrawSaid(UCanvas* Canvas, const APlayerController* Controller, float Scale)
+	{
+		const UGTPStorySubsystem* Story = UGTPStorySubsystem::Get(Controller);
+		UGTPStorySubsystem::FSaid Said;
+		if (!Story || !Story->GetSaid(Said))
 		{
 			return;
 		}
-		const float Half = 9.f * Scale;
-		const FVector2D Middle(Seen.X, Seen.Y);
-		const FVector2D Up(Middle.X, Middle.Y - Half), Down(Middle.X, Middle.Y + Half), Left(Middle.X - Half, Middle.Y), Right(Middle.X + Half, Middle.Y);
-		for (const FVector2D& Tip : {Up, Down})
-		{
-			FCanvasTriangleItem Triangle(Left, Tip, Right, GWhiteTexture);
-			Triangle.SetColor(Color);
-			Triangle.BlendMode = SE_BLEND_Translucent;
-			Canvas->DrawItem(Triangle);
-		}
-		const FString Metres = FString::Printf(TEXT("%d m"), FMath::RoundToInt(static_cast<float>(FVector::Dist2D(Player, Place)) * 0.01f));
-		const FString Text = Name.IsEmpty() ? Metres : Name + TEXT("  ") + Metres;
-		const float Px = PlacePx * FMath::Max(Scale, LeastTextScale);
-		const float Width = WidthOf(Controller, Text, Px);
-		DrawPanel(Canvas, FVector2D(Middle.X - Width * 0.5f - Px * 0.4f, Middle.Y + 12.f * Scale), FVector2D(Width + Px * 0.8f, Px * 1.2f));
-		PutText(Canvas, Controller, Text, FVector2D(Middle.X, Middle.Y + 12.f * Scale + Px * 0.1f), Px, FLinearColor::White, true);
+		const float TextScale = FMath::Max(Scale, LeastTextScale);
+		// Between the map on the left and the driving panel on the right.
+		const float MostWidth = FMath::Max(300.f * TextScale, FMath::Min(900.f * TextScale, Canvas->ClipX - 820.f * Scale)) - 2.f * PanelPad * TextScale;
+		TArray<FHudLine> Lines;
+		AddWrapped(Lines, Controller, Loc(Said.NameKey), KeysPx * TextScale, FLinearColor(1.f, 0.55f, 0.6f), MostWidth);
+		AddWrapped(Lines, Controller, Loc(Said.TextKey), TitlePx * TextScale, FLinearColor::White, MostWidth);
+		AddWrapped(Lines, Controller, GTPLocString(Said.bWaitedFor ? "mission.keys.skip" : "mission.keys.skip_driving"), 0.8f * KeysPx * TextScale, FLinearColor(0.75f, 0.75f, 0.72f), MostWidth);
+		const FVector2D Size = PanelSize(Controller, Lines, 0.f, TextScale);
+		// Over the messages of the game (AGTPHUD::DrawMessage), which keep their place.
+		DrawLines(Canvas, Controller, Lines, FVector2D((Canvas->ClipX - Size.X) * 0.5, Canvas->ClipY - 165.f * Scale - Size.Y), Size, 0.f, TextScale);
 	}
-
 }
 
 void GTPHudMissions::Update(const UWorld* World, const APlayerController* Controller)
@@ -231,8 +284,9 @@ void GTPHudMissions::Update(const UWorld* World, const APlayerController* Contro
 		{
 			UGTPMinimapSubsystem::FMapMarker Marker;
 			Marker.WorldCm = FVector2D(M.LocationCm.X, M.LocationCm.Y);
-			Marker.Color = M.bAvailable ? FLinearColor(1.f, 0.85f, 0.1f) : FLinearColor(0.5f, 0.5f, 0.5f);
-			Marker.bClampToEdge = false;
+			Marker.Color = M.bAvailable ? StartColor(M) : FLinearColor(0.5f, 0.5f, 0.5f);
+			// The story is on the edge of the map when it is further away, so that it is found; not while something is played.
+			Marker.bClampToEdge = M.bStory && M.bAvailable && bFree;
 			Markers.Add(Marker);
 			if (bFree && M.bAvailable && FVector::Dist2D(Player, M.LocationCm) <= M.RadiusCm)
 			{
@@ -280,6 +334,23 @@ void GTPHudMissions::Draw(UCanvas* Canvas, const APlayerController* Controller, 
 	{
 		return;
 	}
+	if (const float Dark = Missions->GetDarkness(); Dark > 0.f)
+	{
+		FCanvasTileItem Tile(FVector2D::ZeroVector, FVector2D(Canvas->ClipX, Canvas->ClipY), FLinearColor(0.f, 0.f, 0.f, Dark));
+		Tile.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(Tile);
+		if (Dark > 0.5f)
+		{
+			const float Px = FMath::Max(Scale, LeastTextScale);
+			TArray<FHudLine> Lines;
+			AddWrapped(Lines, Controller, Loc(Missions->GetCurtainText()), TitlePx * Px, FLinearColor::White, Canvas->ClipX * 0.6f);
+			const FVector2D Size = PanelSize(Controller, Lines, 0.f, Px);
+			DrawLines(Canvas, Controller, Lines, FVector2D((Canvas->ClipX - Size.X) * 0.5, Canvas->ClipY * 0.42), Size, 0.f, Px);
+			DrawSaid(Canvas, Controller, Scale);
+			return;
+		}
+	}
+	DrawSaid(Canvas, Controller, Scale);
 	const float CentreX = Canvas->ClipX * 0.5f;
 	const float TextScale = FMath::Max(Scale, LeastTextScale);
 	const float MostWidth = MostPanelWidth(Canvas, Scale, TextScale) - 2.f * PanelPad * TextScale;
@@ -343,20 +414,33 @@ void GTPHudMissions::Draw(UCanvas* Canvas, const APlayerController* Controller, 
 		float Radius = 0.f;
 		if (const APawn* Pawn = Controller->GetPawn(); Pawn && Missions->GetWaypoint(Place, Radius) && FVector::Dist2D(Pawn->GetActorLocation(), Place) > Radius * 0.5f)
 		{
-			DrawPlace(Canvas, Controller, Pawn->GetActorLocation(), Place, FString(), FLinearColor(0.3f, 0.85f, 1.f, 0.9f), Scale);
+			DrawPlaces(Canvas, Controller, Pawn->GetActorLocation(), {FPlace{Place, FString(), FLinearColor(0.3f, 0.85f, 1.f, 0.9f)}}, Scale);
 		}
 		return;
 	}
 
 	if (const APawn* Pawn = Controller->GetPawn(); Pawn && Offered.IsNone())
 	{
+		const FVector Player = Pawn->GetActorLocation();
+		TArray<const UGTPMissionSubsystem::FStartMarker*> Starts;
 		for (const UGTPMissionSubsystem::FStartMarker& M : CachedMarkers)
 		{
-			if (M.bAvailable && FVector::Dist2D(Pawn->GetActorLocation(), M.LocationCm) < StartSeenCm)
+			if (M.bAvailable && FVector::Dist2D(Player, M.LocationCm) < (M.bStory ? StorySeenCm : StartSeenCm))
 			{
-				DrawPlace(Canvas, Controller, Pawn->GetActorLocation(), M.LocationCm, Loc(M.TitleKey), FLinearColor(1.f, 0.85f, 0.1f, 0.9f), Scale);
+				Starts.Add(&M);
 			}
 		}
+		// The story first, then the nearest.
+		Starts.Sort([&Player](const UGTPMissionSubsystem::FStartMarker& A, const UGTPMissionSubsystem::FStartMarker& B)
+		{
+			return A.bStory != B.bStory ? A.bStory : FVector::DistSquared2D(Player, A.LocationCm) < FVector::DistSquared2D(Player, B.LocationCm);
+		});
+		TArray<FPlace> Places;
+		for (const UGTPMissionSubsystem::FStartMarker* M : Starts)
+		{
+			Places.Add(FPlace{M->LocationCm, Loc(M->TitleKey), StartColor(*M).CopyWithNewOpacity(0.9f)});
+		}
+		DrawPlaces(Canvas, Controller, Player, Places, Scale);
 	}
 
 	if (!Offered.IsNone())
@@ -418,6 +502,21 @@ bool GTPHudMissions::HandleKey(APlayerController* Controller, const FKey& Key)
 		}
 		return false;
 	}
+	// The line on the screen has been read. Enter at any time; the button of the pad has its own use at the wheel, so only when
+	// somebody speaks to him and he stands there for it.
+	if (UGTPStorySubsystem* Story = UGTPStorySubsystem::Get(Controller); Story && bConfirm)
+	{
+		UGTPStorySubsystem::FSaid Said;
+		if (Story->GetSaid(Said) && (Key == EKeys::Enter || Said.bWaitedFor))
+		{
+			Story->Skip();
+			return true;
+		}
+	}
+	if (Missions->IsBehindCurtain() && (Key == EKeys::F || Key == EKeys::Gamepad_FaceButton_Top || Key == EKeys::Tab || Key == EKeys::Gamepad_LeftShoulder))
+	{
+		return true; // Neither out of the car nor a weapon in the dark.
+	}
 	if (Missions->HasActiveMission() && (Key == EKeys::BackSpace || Key == EKeys::Gamepad_DPad_Left))
 	{
 		// Twice within three seconds: a key touched by mistake does not lose what he has done.
@@ -444,6 +543,12 @@ bool GTPHudMissions::HandleKey(APlayerController* Controller, const FKey& Key)
 	return false;
 }
 
+bool GTPHudMissions::HidesAll(const UWorld* World)
+{
+	const UGTPMissionSubsystem* Missions = World ? UGTPMissionSubsystem::Get(World) : nullptr;
+	return Missions && Missions->GetDarkness() > 0.5f;
+}
+
 bool GTPHudMissions::TellsDeath(const UWorld* World)
 {
 	const UGTPMissionSubsystem* Missions = World ? UGTPMissionSubsystem::Get(World) : nullptr;
@@ -455,6 +560,7 @@ bool GTPHudMissions::TellsDeath(const UWorld* World)
 void GTPHudMissions::Update(const UWorld*, const APlayerController*) {}
 void GTPHudMissions::Draw(UCanvas*, const APlayerController*, float) {}
 bool GTPHudMissions::HandleKey(APlayerController*, const FKey&) { return false; }
+bool GTPHudMissions::HidesAll(const UWorld*) { return false; }
 bool GTPHudMissions::TellsDeath(const UWorld*) { return false; }
 
 #endif

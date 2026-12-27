@@ -538,8 +538,13 @@ public:
 	 * bQuietMiss is false (a request that must be met) they are taken if no other spot is free.
 	 * The car of a mission (any tag but the street's own GTPStreetParked) is to be driven off: beside a
 	 * lane from which some way goes on (FGTPTrafficLane::bNeverEnds) unless nothing else is free.
+	 * bBesideFlight: also beside the line of the filmed flight (ParkFlightClearance), which no mission meets: with it the
+	 * whole rue Edouard-Herriot had no spot.
 	 */
-	AGTPVehicle* SpawnParkedVehicle(FName Tag, const FVector& Near, float RadiusCm, TSubclassOf<AGTPVehicle> Class = nullptr, bool bQuietMiss = false);
+	AGTPVehicle* SpawnParkedVehicle(FName Tag, const FVector& Near, float RadiusCm, TSubclassOf<AGTPVehicle> Class = nullptr, bool bQuietMiss = false, bool bBesideFlight = false);
+
+	/** Length before and behind the pivot and half the width of a parked car of this class (cm), as SpawnParkedVehicle counts it. */
+	static void GetParkedBody(TSubclassOf<AGTPVehicle> Class, float& OutFront, float& OutBack, float& OutHalfWidth);
 
 	/** Distance from the lane's centre line to the kerb spot of SpawnParkedVehicle (cm). */
 	UPROPERTY(Config, EditAnywhere, Category = "Traffic|Missions")

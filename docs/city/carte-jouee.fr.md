@@ -44,7 +44,8 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
    `rue-archers-ouest`, posés devant les murs de la carte, ceux de ces rues et du nord de la place vont avec les immeubles réels du même lot
    (étape 6) : les façades relevées d'avion y sont retirées. Attendu au rapport : 17 entrées dans `blocks` avec les
    enseignes, `errors` vide. `ilot-145` et `ilot-147` ne sont que des rez-de-chaussée, au sud-est de la place et rue de la Barre :
-   les immeubles relevés d'avion s'arrêtent à 3,4 ou 3,9 m du sol, et le mur dessiné dessous cachait les vraies boutiques ;
+   les immeubles relevés d'avion s'arrêtent à 3,4 ou 3,9 m du sol, et le mur dessiné dessous cachait les vraies boutiques.
+   Le reflet du jeu sur les vitrines photographiées est faible (`GTP_PHOTO_FRONTS_GLASS`, 0,2) : la photo contient déjà le sien ;
 2. `fix_blade_signs.py`, avec `GTP_BLADE_MAP` et `GTP_BLADE_FIX=1` ;
 3. `fix_perched_props.py`, avec `GTP_PERCHED_MAP` et `GTP_PERCHED_FIX=1` : redescend ce qui était posé sur un parasol, et
    les bancs suspendus à 2 m au nord de la place. Attendu au rapport : `W1-01` dans `by_asset`, `errors` vide ;
@@ -57,7 +58,8 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
    `blocks`, 6 dans `cells`, `placed` 26, `solid` et `hulls` vides (relus dans la carte rouverte : aucun mur invisible autour des
    immeubles), `errors` vide. Il retire aussi les sept volumes gris qui se trouvaient à la place
    des pavillons et des kiosques, même avec `GTP_PHOTO_BLOCKS=0`. La nuit, une fenêtre sur trois est allumée, d'une teinte
-   chaude qui change de l'une à l'autre, avec ses rideaux et ses montants (`GTP_PHOTO_BLOCKS_LAMPS`, 0,30 : leur lumière) ;
+   chaude qui change de l'une à l'autre, avec ses rideaux et ses montants, à la place de la vraie fenêtre sur la photo : 1 396 fenêtres
+   (`windows` des 25 immeubles, aucune à `ilot-125`) (`GTP_PHOTO_BLOCKS_LAMPS`, 0,30 : leur lumière) ;
 7. `place_square_ground.py`, avec `GTP_SQUARE_GROUND_MAP` : le vrai sol de la place, tiré des photos aériennes, et ses
    haies. Attendu au rapport : `laid` avec `colour`, `roughness` et `normal`, `surfaces` au moins 1, `basins` 2 (les margelles des
    bassins, dont la pierre vient de l'étape 5 : à refaire après elle), `errors` vide ; `GTP_SQUARE_GROUND=0` rend le sol d'avant.
@@ -126,12 +128,12 @@ Hors de l'éditeur aussi, après l'étape 5 : `python tools/city/square_night.py
 éclaire la place la nuit (lampadaires comptés pour leurs cinq lanternes, projecteurs autour de Louis XIV, lueur au centre) et
 le milieu des rues de la République et Édouard-Herriot, jusque-là noir entre deux rangées de vitrines : 25 lueurs sans mât, à
 9 m, tous les 20 m, là où pendent les vraies lanternes, et 12 autres dans les rues qui partent de la rue des Archers vers le nord
-et vers l'ouest, et 5 rue de la Barre, où rien n'était allumé : aux carrefours, le héros vu de dos était une ombre noire. Les projecteurs sont 1,5 m au-dessus du haut du socle (6,95 m) et tournés
+et vers l'ouest, 5 rue de la Barre, et 13 rue Grolée et dans les deux rues qui y mènent, où passe la première mission : rien n'y était allumé, et aux carrefours, le héros vu de dos était une ombre noire. Les projecteurs sont 1,5 m au-dessus du haut du socle (6,95 m) et tournés
 vers le cavalier : il garde sa lumière, la pierre blanche en reçoit douze fois moins (1,6 lux en moyenne au lieu de 20).
 Rue Gasparin, rue Émile-Zola et rue des Archers, elles aussi noires, il ajoute les 15 lanternes accrochées aux façades, chacune à la place et à
 la hauteur relevées sur les photos de rue (OpenStreetMap n'en a aucune), les 5 petites de l'hôtel Globe et Cecil, et 76 vitrines allumées devant les façades
 photographiées : 0,3 lumière par mètre de rue au plus, contre 0,35 rue des Archers entre la rue Édouard-Herriot et la rue de la République. Le jeu n'allume toujours que les plus proches.
-Attendu : 103 lampes, 77 lueurs, 4 projecteurs, 76 vitrines, environ 3,5 lux au milieu de la place, 5 au milieu de la rue de la
+Attendu : 103 lampes, 90 lueurs, 4 projecteurs, 76 vitrines, environ 3,5 lux au milieu de la place, 5 au milieu de la rue de la
 République, 4 rue Gasparin et 3 rue Émile-Zola. Aucune ombre portée de plus. À relancer si l'étape 5 est refaite ; `--undo` rend le fichier.
 
 ## Le contrôle des murs

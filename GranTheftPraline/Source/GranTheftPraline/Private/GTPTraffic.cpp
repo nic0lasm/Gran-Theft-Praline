@@ -3189,7 +3189,12 @@ void AGTPTrafficNetwork::KeepDrawnClasses()
 	LoadedVehicleClasses = MoveTemp(Drawn);
 }
 
-AGTPVehicle* AGTPTrafficNetwork::SpawnParkedVehicle(FName Tag, const FVector& Near, float RadiusCm, TSubclassOf<AGTPVehicle> Class, bool bQuietMiss)
+void AGTPTrafficNetwork::GetParkedBody(TSubclassOf<AGTPVehicle> Class, float& OutFront, float& OutBack, float& OutHalfWidth)
+{
+	ParkedBody(Class, OutFront, OutBack, OutHalfWidth);
+}
+
+AGTPVehicle* AGTPTrafficNetwork::SpawnParkedVehicle(FName Tag, const FVector& Near, float RadiusCm, TSubclassOf<AGTPVehicle> Class, bool bQuietMiss, bool bBesideFlight)
 {
 	if (!Class)
 	{
@@ -3336,7 +3341,7 @@ AGTPVehicle* AGTPTrafficNetwork::SpawnParkedVehicle(FName Tag, const FVector& Ne
 				// Nor beside the line of the filmed flight: two half widths, and what the flight strays from its line
 				// (gate 91: stopped 1.6 m to the right of it in the rue Bellecordiere, behind a row of parked cars 2.4 m from it;
 				// at 62 s, pushed into the first one, arrested at 70 s).
-				if (!GTPKerb::IsClearOfLanes(FlightLines, FlightNearby, Spot.Position, ParkFlightClearance))
+				if (!bBesideFlight && !GTPKerb::IsClearOfLanes(FlightLines, FlightNearby, Spot.Position, ParkFlightClearance))
 				{
 					OnFlightLine += Pass == 0 ? 1 : 0;
 					continue;
