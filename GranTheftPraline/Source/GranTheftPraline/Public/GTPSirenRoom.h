@@ -38,6 +38,13 @@ namespace GTPSiren
 		float ClearScale = 1.6f;
 		/** A police car this near behind it: it goes through a red light rather than keep it there (m). */
 		float PressedM = 30.f;
+		/**
+		 * The siren in its own street this near, a car at a red light leaves on red when the junction is free: it still
+		 * takes its turn there, and stops for people. The queue behind it, with the police car in it, gets away.
+		 * Drawing aside in a queue would not do: 4 m from bumper to bumper, a car turned full lock moves 0.4 m to the
+		 * side before it touches the next. 0: only within PressedM, as until 27 December.
+		 */
+		float LeavesRedM = 60.f;
 		/** It stops short of the line by this much (m), braking no harder than this (m/s2). */
 		float LineM = 3.f;
 		float BrakeMps2 = 3.5f;
@@ -134,6 +141,8 @@ namespace GTPSiren
 		float LateralOffset = 0.f;
 		float SpeedScale = 1.f;
 		bool bIgnoreSignals = false;
+		/** The light alone does not hold it: the junction and the people on the crossing still do. */
+		bool bLeavesRed = false;
 		/** Stands at the kerb. */
 		bool bStop = false;
 		/** Metres to the point it stops at before the junction, negative: none. */
@@ -193,6 +202,7 @@ namespace GTPSiren
 			case EAsk::Clear:
 				Out.SpeedScale = S.ClearScale;
 				Out.bIgnoreSignals = NearestM < S.PressedM;
+				Out.bLeavesRed = NearestM < S.LeavesRedM;
 				break;
 			default:
 				break;

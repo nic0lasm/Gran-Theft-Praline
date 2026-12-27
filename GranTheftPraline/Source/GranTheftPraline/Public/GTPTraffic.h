@@ -531,6 +531,7 @@ public:
 	/** The police cars whose siren is on, told every frame by the police director: the traffic makes way for them (-SirenRoom=0: it does not). */
 	void SetSirens(std::vector<GTPSiren::FSiren>&& InSirens) { Sirens = MoveTemp(InSirens); }
 	const std::vector<GTPSiren::FSiren>& GetSirens() const { return Sirens; }
+	const GTPSiren::FSettings& GetSirenRules() const { return SirenRules; }
 
 	/** Cars that made way so far: drew to the kerb, waited at a line, drove on to clear the way. */
 	int32 SirenRoomGiven[4] = {};
@@ -1093,6 +1094,8 @@ private:
 	friend class UGTPDemoRoute;
 	friend class UGTPMissionTest;
 	std::vector<GTPSiren::FSiren> Sirens;
+	/** How room is made for them; -SirenRed=0: a queue leaves on red only with the siren within 30 m, as until 27 December. */
+	GTPSiren::FSettings SirenRules;
 	bool SpawnCar();
 	/** A new car with its AI driver (registered, not started) at Transform; nullptr if it could not spawn. */
 	AGTPVehicle* CreateCar(const FTransform& Transform, ESpawnActorCollisionHandlingMethod Collision);

@@ -35,6 +35,8 @@ A police car that chases the player, siren on, within 60 m (`GTPSirenRoom.h`, ch
 | on a straight, no room | drives on at 1.6 times the lane speed |
 | before a junction a siren is coming to from another street, however near the line it is | waits at the line, 8 s at most, unless a siren comes up behind it in its own lane |
 
+A queue at a red light: with the siren behind it in its street within 60 m, the first car leaves on red when the junction is free; it still takes its turn there, stops for people, and the cars of the other streets wait at their line for the siren (3rd line above). On paper a queue of six moves off to its last car in 7.5 s, instead of 29.9 s at the end of the red light. It does not draw aside: at 4 m from bumper to bumper a car moves 0.4 m to the side before it touches the next, too little to let anybody by. `-SirenRed=0`: only within 30 m, as until 27 December. Not yet seen in the game.
+
 After 8 s it drives normally for 10 s, but still clears a corner. A ghost car speeds up or waits, and never leaves its path.
 
 ## Switches and settings

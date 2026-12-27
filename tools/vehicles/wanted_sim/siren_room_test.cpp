@@ -1,10 +1,12 @@
 // Checks how the traffic makes way for a siren (GTPSirenRoom.h).
 //   g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/wanted_sim/siren_room_test.cpp -o /tmp/siren_room_test && /tmp/siren_room_test
+#include "GTPDriveLogic.h"
 #include "GTPSirenRoom.h"
 
 #include <cmath>
 #include <cstdio>
 #include <initializer_list>
+#include <vector>
 
 static int Failures = 0;
 #define CHECK(Cond) do { if (!(Cond)) { std::printf("FAIL line %d: %s\n", __LINE__, #Cond); ++Failures; } } while (0)
@@ -29,6 +31,67 @@ static EAsk AskOne(const FSiren& Siren, const FCar& Car, EAsk Now = EAsk::None)
 {
 	float Metres = 0.f;
 	return Ask(Siren, Car, Now, FSettings(), Metres);
+}
+
+/**
+ * A single lane, cars at a red light that lasts 25 s more, 8.2 m apart, the first at its line; a police car comes up behind
+ * at 60 km/h and stands behind the last. How long, from when the first hears it, until the last car has gone 8 m, and the
+ * least room between two bumpers. The junction is in use for its first BusySeconds.
+ */
+static float SecondsToMove(int Cars, float LeavesRedM, float BusySeconds, float& OutLeast)
+{
+	FSettings S;
+	S.LeavesRedM = LeavesRedM;
+	const FGTPDriveSettings Drive;
+	const float End = 200.f, Dt = 0.05f;
+	const std::vector<FGTPDrivePoint> Path = {{0.f, 0.f}, {400.f, 0.f}};
+	std::vector<float> X, V(static_cast<std::size_t>(Cars), 0.f);
+	std::vector<FRoom> Rooms(static_cast<std::size_t>(Cars));
+	for (int K = 0; K < Cars; ++K)
+	{
+		X.push_back(End - 5.f - 8.2f * static_cast<float>(K));
+	}
+	const float LastWas = X.back();
+	float SirenX = LastWas - 60.f, SirenV = 16.7f;
+	OutLeast = 1.e9f;
+	for (float T = 0.f; T < 60.f; T += Dt)
+	{
+		for (std::size_t K = 0; K < X.size(); ++K)
+		{
+			FCar Car = CarAt(0.f, V[K], false);
+			Car.X = X[K];
+			Car.EndX = End;
+			Car.ToEnd = End - X[K];
+			Car.FromStart = X[K];
+			float Metres = 0.f;
+			const EAsk Asked = Ask({SirenX, 0.f, 1.f, 0.f}, Car, Rooms[K].Does, S, Metres);
+			const FOutput Out = Rooms[K].Step(Dt, Asked, Metres, Car, S);
+			float Free = K > 0 ? X[K - 1] - X[K] - 4.2f : -1.f;
+			OutLeast = K > 0 && Free < OutLeast ? Free : OutLeast;
+			const bool bRed = T < 25.f && !Out.bIgnoreSignals && !Out.bLeavesRed;
+			const bool bBusy = T < BusySeconds && !Out.bIgnoreSignals;
+			if ((bRed || bBusy) && Car.ToEnd > 2.f)
+			{
+				const float Line = Car.ToEnd - 3.f;
+				Free = Free < 0.f || Line < Free ? Line : Free;
+			}
+			int Closest = 0;
+			const float Want = GTPDrive::Decide(Path, X[K], 0.f, 0.f, V[K], 8.3f * Out.SpeedScale, Free, Drive, Closest).TargetSpeed;
+			V[K] = Want > V[K] ? std::fmin(Want, V[K] + 2.5f * Dt) : std::fmax(Want, V[K] - 6.f * Dt);
+		}
+		for (std::size_t K = 0; K < X.size(); ++K)
+		{
+			X[K] += V[K] * Dt;
+		}
+		const float Room = X.back() - SirenX - 4.2f - 2.f;
+		SirenV = std::fmin(16.7f, std::sqrt(2.f * 6.f * std::fmax(Room, 0.f)));
+		SirenX += SirenV * Dt;
+		if (X.back() - LastWas > 8.f)
+		{
+			return T;
+		}
+	}
+	return 60.f;
 }
 
 int main()
@@ -122,6 +185,16 @@ int main()
 			Room.Step(Dt, EAsk::None, 40.f, Car, S);
 		}
 		CHECK(Room.Does == EAsk::None && Room.Step(Dt, EAsk::None, 40.f, Car, S).StopM < 0.f);
+	}
+	{
+		// The criterion: a queue of six in a lane with no room aside lets the police car behind it move within 12 s, not
+		// at the end of the red light; nobody touches; a junction in use is still waited for.
+		float Least = 0.f, LeastBusy = 0.f, LeastBefore = 0.f;
+		const float Before = SecondsToMove(6, 0.f, 0.f, LeastBefore), After = SecondsToMove(6, S.LeavesRedM, 0.f, Least), Busy = SecondsToMove(6, S.LeavesRedM, 10.f, LeastBusy);
+		std::printf("a queue of six at a red light, a siren behind: the last car moves off after %.1f s before, %.1f s now, %.1f s with the junction in use for 10 s\n",
+			static_cast<double>(Before), static_cast<double>(After), static_cast<double>(Busy));
+		CHECK(Before > 25.f && After < 12.f && Busy > After);
+		CHECK(Least > 0.5f && LeastBusy > 0.5f);
 	}
 	for (const EAsk A : {EAsk::None, EAsk::PullOver, EAsk::HoldAtLine, EAsk::Clear})
 	{

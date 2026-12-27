@@ -35,6 +35,8 @@ Une voiture de police qui poursuit le joueur, sirène en marche, à moins de 60 
 | en ligne droite, sans place | continue à 1,6 fois la vitesse de la voie |
 | avant un carrefour où une sirène arrive par une autre rue, si près de la ligne soit-elle | attend à la ligne, 8 s au plus, sauf si une sirène arrive derrière elle dans sa propre voie |
 
+Une file au feu rouge : la sirène derrière elle dans sa rue à moins de 60 m, la première voiture part au rouge quand le carrefour est libre ; elle y prend toujours son tour, s'arrête pour les gens, et les voitures des autres rues attendent la sirène à leur ligne (ligne ci-dessus). Sur le papier, une file de six est repartie jusqu'à sa dernière voiture en 7,5 s, au lieu de 29,9 s à la fin du feu rouge. Elle ne s'écarte pas : à 4 m de pare-chocs à pare-chocs, une voiture se décale de 0,4 m avant de toucher la suivante, trop peu pour laisser passer. `-SirenRed=0` : à moins de 30 m seulement, comme jusqu'au 27 décembre. Pas encore vu dans le jeu.
+
 Au bout de 8 s, elle roule normalement pendant 10 s, mais dégage toujours un virage. Une voiture fantôme accélère ou attend, et ne quitte jamais son trajet.
 
 ## Interrupteurs et réglages

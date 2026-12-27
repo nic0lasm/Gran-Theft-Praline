@@ -1006,7 +1006,7 @@ GTPSiren::FOutput UGTPAIDriverComponent::UpdateSirenRoom(const AGTPVehicle* Vehi
 		SirenRoom.RestLeft = FMath::Max(0.f, SirenRoom.RestLeft - DeltaTime);
 		return GTPSiren::FOutput();
 	}
-	const GTPSiren::FSettings Rules;
+	const GTPSiren::FSettings& Rules = Network->GetSirenRules();
 	const FGTPTrafficLane& Lane = Network->GetLanes()[Route[0]];
 	const FVector Location = Vehicle->GetActorLocation();
 	const FVector Forward = Vehicle->GetActorForwardVector().GetSafeNormal2D();
@@ -1778,7 +1778,7 @@ void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	}
 	const bool bIgnoreSignals = Reaction.bIgnoreSignals || Room.bIgnoreSignals;
 	// Panic: red lights and junction turns are ignored.
-	const float LightStop = bIgnoreSignals ? -1.f
+	const float LightStop = bIgnoreSignals || Room.bLeavesRed ? -1.f
 		: Network->GetTrafficLights().StopDistance(Route[0], Network->GetLightTime(), ToLaneEnd, Speed, Settings.ComfortDecel);
 	if (LightStop >= 0.f && (Obstacle < 0.f || LightStop < Obstacle))
 	{
@@ -2975,6 +2975,13 @@ void AGTPTrafficNetwork::BeginPlay()
 		bUndoJams = UnjamSwitch != 0;
 		GTP_TRACE(LogGTPTraffic, TEXT("traffic: %s"), bUndoJams ? TEXT("the cars that wait for each other are found and one lets the others go")
 			: TEXT("nothing undoes a jam (-TrafficUnjam=0)"));
+	}
+	{
+		int32 RedSwitch = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("SirenRed="), RedSwitch);
+		SirenRules.LeavesRedM = RedSwitch != 0 ? SirenRules.LeavesRedM : 0.f;
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic: %s"), RedSwitch != 0 ? *FString::Printf(TEXT("a queue leaves on red for a siren behind it within %.0f m, when the junction is free"), SirenRules.LeavesRedM)
+			: TEXT("a queue leaves on red only for a siren close behind it (-SirenRed=0)"));
 	}
 	{
 		int32 PartSwitch = bGhostsPart ? 1 : 0;
