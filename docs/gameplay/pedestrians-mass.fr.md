@@ -573,6 +573,22 @@ moment-là, quoi que fasse le corps ; quelques centimètres sur quelqu'un qui ma
 se tient autrement. Un visage envoie maintenant toujours sa pose, comme les habits. Journal : `crowd: heads kept: ...`, avec
 le nombre de visages endormis dessinés dans une vieille pose : 0. `CrowdHeadsKept=0` : comme avant.
 
+**Personne ne s'arrête sur la chaussée** (`CrowdOffRoad`, 1). Un homme a lu son téléphone 20 s au milieu d'un carrefour, des
+voitures tout autour (film du 27/12). On ne s'arrêtait déjà pas sur un passage piéton, mais les liaisons entre deux trottoirs
+traversent aussi un carrefour, parfois sur 15 m, et certains trottoirs finissent dans l'axe de la rue suivante : un arrêt sur
+treize, sur la vraie carte, était sur une voie. La foule lit maintenant les voies de la circulation (`<Carte>.lanes.csv`,
+`GTPRoadway.h`), et personne ne s'arrête pour un téléphone, une vitrine ou une discussion sur l'une d'elles, ni à moins de 40 cm.
+`CrowdOffRoad=0` : comme avant.
+
+**Autour d'une voiture arrêtée sur le passage** (`CrowdRoundCars`, 1). Un passage fait 2 m de large et une voiture 4,4 m de long :
+devant celle qui le barrait il n'y avait pas de place, donc les gens attendaient 4 s, faisaient demi-tour, attendaient 4 s devant
+la voiture suivante, et ainsi de suite (une femme entre deux voitures et le joueur pendant 14 s, même film). Après 0,7 s ils
+cherchent maintenant un chemin sur la chaussée, de coin en coin des voitures et autour du joueur à pied, jamais à travers une
+voiture, et reprennent leur ligne derrière (`GTPRoundCar.h`) ; sans aucun chemin ils font demi-tour après 2 s, et plus tard à
+chaque nouvelle fois. Dans le modèle, une voiture en travers de 36 façons : 726 personnes sur 864 n'avaient pas traversé après
+25 s, maintenant toutes y sont. `CrowdRoundCars=0` : comme avant. Journal pour les deux : `crowd: the road: ...` au démarrage et
+`crowd: off the road: ...`. Essai : `tools/pedestrians/roadway_test.cpp`, qui accepte les trottoirs et les voies d'une carte.
+
 **Le pied posé reste où il s'est posé (`GTPFootHold.h`, vérifié par `tools/pedestrians/foot_hold_test.cpp`).** Un pied glissait de 4 à
 5 cm par pas en moyenne dans les films du 26/12, dont les trois quarts en travers de sa marche, et à peine moins avec les
 marches propres à chacun : la plupart des pas étaient nets et un sur huit glissait de plus de 10 cm. Ce sont ceux de

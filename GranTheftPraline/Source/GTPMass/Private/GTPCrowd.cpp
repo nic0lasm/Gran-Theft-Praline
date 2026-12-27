@@ -327,6 +327,18 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdCarBody="), CarBody);
 	bCarBody = bAvoidCars && CarBody != 0;
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: bodies and standing cars: %s"), bCarBody ? TEXT("kept out of them") : TEXT("off"));
+	int32 OffRoad = 1, RoundCars = 1;
+	GTPCrowdSwitch::Read(TEXT("CrowdOffRoad"), OffRoad);
+	GTPCrowdSwitch::Read(TEXT("CrowdRoundCars"), RoundCars);
+	bOffRoad = bLife && OffRoad != 0;
+	bRoundCars = bCarBody && bLife && RoundCars != 0;
+	if (bOffRoad || bRoundCars)
+	{
+		LoadRoadway(UGameplayStatics::GetCurrentLevelName(&InWorld, true));
+	}
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: the road: %d pieces of lane known; %s; %s"), static_cast<int32>(Roadway.Num()),
+		bOffRoad ? TEXT("nobody stops on it") : TEXT("people may stop on it (CrowdOffRoad=0)"),
+		bRoundCars ? TEXT("people go round a car that stands on their crossing") : TEXT("people wait before a car that stands on their crossing (CrowdRoundCars=0)"));
 	// A car that comes fast: people get out of its way, and who runs from something does not run under it at a
 	// crossing (-CrowdDodgeCars=0: neither, as at gate 93, where the filmed flight ran 47 people over).
 	int32 DodgeCars = 1;
@@ -557,6 +569,7 @@ GTPWalk::FPoint UGTPCrowdSubsystem::Settle(FGTPCrowdWalkerFragment& Person)
 	GTPWalk::Locate(Graph, Person.Walker, Where, Heading);
 	Person.Aside = GTPStreetThings::FAside();
 	Person.Errand = GTPErrand::FErrand();
+	Person.Round = GTPRoundCar::FRound();
 	Person.bNewHere = true;
 	Person.bBagGone = Person.bPhoneGone = false;
 	Person.Act = GTPNature::FAct();
@@ -1288,6 +1301,30 @@ bool UGTPCrowdSubsystem::FindWindow(const GTPWalk::FPoint& From, const GTPWalk::
 	return true;
 }
 
+void UGTPCrowdSubsystem::LoadRoadway(const FString& MapName)
+{
+	TArray<FGTPTrafficLane> Lanes;
+	if (!AGTPTrafficNetwork::ReadLanesCsv(AGTPTrafficNetwork::LanesFileFor(MapName), Lanes))
+	{
+		return;
+	}
+	const auto Flat = [](const FVector& Point) { return GTPWalk::FPoint{static_cast<float>(Point.X), static_cast<float>(Point.Y)}; };
+	for (const FGTPTrafficLane& Lane : Lanes)
+	{
+		for (int32 Point = 1; Point < Lane.Points.Num(); ++Point)
+		{
+			Roadway.Add(Flat(Lane.Points[Point - 1]), Flat(Lane.Points[Point]), 50.f * FMath::Max(Lane.WidthM, 2.5f));
+		}
+		for (const int32 Next : Lane.Next)
+		{
+			if (Lanes.IsValidIndex(Next) && !Lane.Points.IsEmpty() && !Lanes[Next].Points.IsEmpty())
+			{
+				GTPRoadway::AddLink(Roadway, Flat(Lane.Points.Last()), Flat(Lanes[Next].Points[0]));
+			}
+		}
+	}
+}
+
 void UGTPCrowdSubsystem::GiveErrands(float Seconds)
 {
 	const UWorld* World = GetWorld();
@@ -1355,7 +1392,7 @@ void UGTPCrowdSubsystem::GiveErrands(float Seconds)
 		}, ErrandTally, bBenches ? &StreetScan.GetBenches() : nullptr, [this, bAnywhere](const GTPWalk::FPoint& Where)
 		{
 			return bAnywhere || !GTPWalk::IsLookedAt(Sight, Where) || (++LinesForErrands <= MostLinesForErrands && !IsSeen(Where));
-		});
+		}, bOffRoad ? GTPErrand::FMayStand([this](const GTPWalk::FPoint& Where) { return !Roadway.IsOn(Where, 40.f); }) : GTPErrand::FMayStand());
 	StandingPeople.clear();
 	for (std::size_t Index = 0; Index < People.size(); ++Index)
 	{
@@ -2011,11 +2048,37 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 	const bool bEase = Crowd->HasEase();
 	std::vector<GTPStreetThings::FThing> Scratch;
 	int32 RoundThing = 0, NoWayPast = 0;
+	// The cars that stand, and the player on foot, for who goes round them on a crossing. He turns back by himself there.
+	const bool bRounds = Crowd->GoesRoundCars() && !CarBoxes.IsEmpty();
+	const GTPRoadway::FLanes& Roadway = Crowd->GetRoadway();
+	const GTPRoundCar::FSettings RoundRules;
+	const GTPRoundCar::FMayGo MayGo = [&Roadway](const GTPWalk::FPoint& Where) { return Roadway.Num() == 0 || Roadway.IsOn(Where, 100.f); };
+	GTPWalk::FSettings RoadSettings = Settings;
+	RoadSettings.CarWaitSeconds = 1.e6f;
+	GTPRoundCar::FTally Rounds;
+	int32 GoingRound = 0;
+	double RoundSeconds = 0.0;
+	std::vector<GTPStreetThings::FThing> InRoad;
+	if (bRounds)
+	{
+		for (const GTPWalk::FCarBox& Car : CarBoxes)
+		{
+			InRoad.push_back(GTPRoundCar::AsThing(Car));
+		}
+		if (const APawn* OnFoot = UGameplayStatics::GetPlayerPawn(Context.GetWorld(), 0); OnFoot && OnFoot->IsA<ACharacter>())
+		{
+			GTPStreetThings::FThing& Him = InRoad.emplace_back();
+			Him.X = static_cast<float>(OnFoot->GetActorLocation().X);
+			Him.Y = static_cast<float>(OnFoot->GetActorLocation().Y);
+			Him.HalfLength = Him.HalfWidth = 25.f;
+		}
+	}
 	Crowd->StartPutting();
 	Query.ForEachEntityChunk(Context, [this, Crowd, &Graph, &Settings, Player, Recycle, Now, &Waiting, &OnCrossing, &GaveUp, &LongestWait,
 		&CarBoxes, &RoundCar, &AtCar, &InCar, &BackAtCar, &GroundRefused, &HeldOut, bCarBody, &High, &UnderSomething, &Highest, PlayerGround,
 		&FastCars, bDodge, WaitRoom, DodgeWithin, &InWay, &Leapt, &Ran, &HeldAtKerb, &OnRoad, bTellDrivers,
-		Things, &NoThings, bLife, bEase, &PastThings, &Scratch, &RoundThing, &NoWayPast](FMassExecutionContext& Chunk)
+		Things, &NoThings, bLife, bEase, &PastThings, &Scratch, &RoundThing, &NoWayPast,
+		bRounds, &Roadway, &RoundRules, &MayGo, &RoadSettings, &Rounds, &GoingRound, &RoundSeconds, &InRoad](FMassExecutionContext& Chunk)
 	{
 		const float Dt = Chunk.GetDeltaTimeSeconds();
 		const TArrayView<FGTPCrowdWalkerFragment> Walkers = Chunk.GetMutableFragmentView<FGTPCrowdWalkerFragment>();
@@ -2115,7 +2178,28 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			// At a window, with his phone or with others: he goes to his spot and stands there, unless a car or a fright
 			// has just come before it.
 			GTPErrand::FMoved Moved;
-			const bool bAtErrand = bLife && GTPErrand::Walk(Graph, W.Walker, W.Errand, W.Aside, Settings.WalkSpeed * W.Walker.SpeedScale, Dt, Crowd->GetErrands(), Moved);
+			bool bAtErrand = bLife && GTPErrand::Walk(Graph, W.Walker, W.Errand, W.Aside, Settings.WalkSpeed * W.Walker.SpeedScale, Dt, Crowd->GetErrands(), Moved);
+			// Or a car stands on his crossing, which is too narrow to pass it: over the road round it (GTPRoundCar.h).
+			const bool bOnRoad = bRounds && Graph.IsValidEdge(W.Walker.Edge) && (Graph.Edges[W.Walker.Edge].Kind == GTPWalk::EKind::Crossing
+				|| Roadway.IsOn(GTPWalk::FPoint{static_cast<float>(W.Location.X), static_cast<float>(W.Location.Y)}, 0.f));
+			if (bAtErrand || W.Walker.WaitSlot >= 0 || !bRounds)
+			{
+				W.Round.End();
+			}
+			else if (bOnRoad && (W.Round.IsOn() || W.Walker.BlockedTime > 0.f || W.Walker.HeldTime > 0.f))
+			{
+				const double RoundBegan = FPlatformTime::Seconds();
+				GTPRoundCar::FMoved Round;
+				if (GTPRoundCar::Take(Graph, W.Walker, W.Round, W.Aside, InRoad, MayGo, Settings.WalkSpeed * W.Walker.SpeedScale, Dt, RoundRules, Round, Rounds))
+				{
+					bAtErrand = true;
+					Moved.Way = Round.Way;
+					Moved.Speed = Round.Speed;
+					++GoingRound;
+				}
+				RoundSeconds += FPlatformTime::Seconds() - RoundBegan;
+			}
+			const GTPWalk::FSettings& CarRules = bOnRoad ? RoadSettings : Settings;
 			// A car standing in the way: round it on the walkway, never through it; right in front of it he stands
 			// (GTPWalk::AvoidBox). Not for somebody who stands for another reason (hands up, a window, a crash).
 			GTPWalk::EAround Around = GTPWalk::EAround::Clear;
@@ -2130,7 +2214,7 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 						continue;
 					}
 					const bool bWasForward = W.Walker.bForward;
-					const GTPWalk::EAround This = GTPWalk::AvoidBox(Graph, W.Walker, Car, Settings, Dt);
+					const GTPWalk::EAround This = GTPWalk::AvoidBox(Graph, W.Walker, Car, CarRules, Dt);
 					BackAtCar += W.Walker.bForward != bWasForward ? 1 : 0;
 					if (This == GTPWalk::EAround::Wait)
 					{
@@ -2139,6 +2223,11 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 					}
 					Around = static_cast<int>(This) > static_cast<int>(Around) ? This : Around;
 				}
+			}
+			if (bOnRoad && Around != GTPWalk::EAround::Wait)
+			{
+				// The car has gone, or he is past it: he does not count what he waited for it before the next one.
+				W.Walker.BlockedTime = FMath::Max(0.f, W.Walker.BlockedTime - Dt);
 			}
 			RoundCar += Around == GTPWalk::EAround::Around ? 1 : 0;
 			AtCar += Around == GTPWalk::EAround::Wait ? 1 : 0;
@@ -2163,7 +2252,7 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 					++HeldOut;
 					R.Speed = 0.f;
 					R.bMoving = false;
-					if (W.Walker.HeldTime >= Settings.CarWaitSeconds && W.Walker.Pause <= 0.f)
+					if (W.Walker.HeldTime >= CarRules.CarWaitSeconds && W.Walker.Pause <= 0.f)
 					{
 						W.Walker.HeldTime = 0.f;
 						GTPWalk::TurnBack(Graph, W.Walker);
@@ -2293,6 +2382,7 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 	Crowd->ReportCrossings(Waiting, OnCrossing, LongestWait, GaveUp);
 	Crowd->ReportCars(RoundCar, AtCar, InCar, BackAtCar, GroundRefused);
 	Crowd->ReportHeldOut(HeldOut);
+	Crowd->ReportRounds(Rounds, GoingRound, RoundSeconds * 1000.0);
 	Crowd->ReportThings(RoundThing, NoWayPast);
 	Crowd->ReportGround(High, Highest, UnderSomething);
 	Crowd->ReportDodges(InWay, Leapt, Ran, HeldAtKerb);
@@ -3946,6 +4036,19 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: faces waking: %s; the first pose takes %.2f ms of the game thread on average (%.2f at most), it is there after %.2f (%.2f at most); %d of the %d frames that made one were under 58 a second; %d faces made one at the start, there after %.2f ms (%.2f at most)"),
 				AGTPPedestrian::FacesReady() ? TEXT("prepared, one at a time") : TEXT("all at once (CrowdFacesReady=0)"), WakesTimed > 0 ? WakeSum / WakesTimed : 0.0, SlowestWake,
 				WakesTimed > 0 ? WakeWhole / WakesTimed : 0.0, SlowestWhole, SlowWakes, WakesTimed, AheadTimed, AheadTimed > 0 ? AheadSum / AheadTimed : 0.0, SlowestAhead);
+			int32 StandOnRoad = 0, StandAll = 0;
+			for (int32 Index = 0; Index < Entities.Num(); ++Index)
+			{
+				const FGTPCrowdWalkerFragment* W = WalkerOf(Index);
+				if (W && W->Errand.IsOn() && W->Errand.Phase == GTPErrand::EPhase::There)
+				{
+					++StandAll;
+					StandOnRoad += Roadway.IsOn(W->Errand.Spot, 0.f) ? 1 : 0;
+				}
+			}
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: off the road: %s; %d stand at something now, %d of them on a lane; round a standing car: %s, %d on their way now, since the start %d went round one, %d turned back for want of a way, %d looks, %.2f ms at most in a frame"),
+				bOffRoad ? TEXT("on") : TEXT("off (CrowdOffRoad=0)"), StandAll, StandOnRoad, bRoundCars ? TEXT("on") : TEXT("off (CrowdRoundCars=0)"),
+				RoundNow, RoundTally.Round, RoundTally.Back, RoundTally.Looks, SlowestRounds);
 			int32 HeadsAsleep = 0, HeadsBehind = 0;
 			for (const AGTPPedestrian* Whose : NearActors)
 			{

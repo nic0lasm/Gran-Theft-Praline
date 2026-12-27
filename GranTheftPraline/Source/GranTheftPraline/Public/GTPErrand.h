@@ -460,6 +460,9 @@ using FFindWindow = std::function<bool(const GTPWalk::FPoint& From, const GTPWal
 /** May somebody be put on this place at once? Not before the eyes of the player. */
 using FIsUnseen = std::function<bool(const GTPWalk::FPoint& Where)>;
 
+/** Is this a place to stand at? Not the road (GTPRoadway.h). */
+using FMayStand = std::function<bool(const GTPWalk::FPoint& Where)>;
+
 /** Will he get up in time to go when his errand is over? Before that he sits, once he has turned his back to the bench. */
 inline bool Sits(const FErrand& E) { return E.Kind == EKind::Bench && E.Phase == EPhase::There && E.Left > GTPSeat::UpSeconds + 0.1f; }
 
@@ -468,7 +471,8 @@ inline bool Sits(const FErrand& E) { return E.Kind == EKind::Bench && E.Phase ==
  * the pavement around and who stands there already; those who begin are added.
  */
 inline void Decide(const GTPWalk::FGraph& G, std::vector<FSomebody>& People, std::vector<FGroup>& Groups, std::vector<GTPStreetThings::FThing>& Things, double Now, float Seconds,
-	GTPWalk::FRng& Rng, const FSettings& S, const FFindWindow& FindWindow, FTally& Tally, const std::vector<GTPSeat::FBench>* Benches = nullptr, const FIsUnseen& IsUnseen = nullptr)
+	GTPWalk::FRng& Rng, const FSettings& S, const FFindWindow& FindWindow, FTally& Tally, const std::vector<GTPSeat::FBench>* Benches = nullptr, const FIsUnseen& IsUnseen = nullptr,
+	const FMayStand& MayStand = nullptr)
 {
 	for (FGroup& Each : Groups)
 	{
@@ -520,7 +524,10 @@ inline void Decide(const GTPWalk::FGraph& G, std::vector<FSomebody>& People, std
 		Things.push_back(AsThing(Spot));
 		return true;
 	};
-	const auto MayAppear = [&IsUnseen](bool bAtOnce, const GTPWalk::FPoint& Spot) { return !bAtOnce || !IsUnseen || IsUnseen(Spot); };
+	const auto MayAppear = [&IsUnseen, &MayStand](bool bAtOnce, const GTPWalk::FPoint& Spot)
+	{
+		return (!MayStand || MayStand(Spot)) && (!bAtOnce || !IsUnseen || IsUnseen(Spot));
+	};
 	for (std::size_t Index = 0; Index < People.size(); ++Index)
 	{
 		FSomebody& P = People[Index];

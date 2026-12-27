@@ -9,6 +9,8 @@
 #include "GTPFarPeople.h"
 #include "GTPBodySpace.h"
 #include "GTPErrand.h"
+#include "GTPRoadway.h"
+#include "GTPRoundCar.h"
 #include "GTPFaceLife.h"
 #include "GTPGaze.h"
 #include "GTPNature.h"
@@ -56,6 +58,8 @@ struct GTPMASS_API FGTPCrowdWalkerFragment : public FMassFragment
 	GTPStreetThings::FAside Aside;
 	/** What he is at besides walking (GTPErrand.h): a window, his phone, a talk. */
 	GTPErrand::FErrand Errand;
+	/** On his way round a car that stands on the crossing he is on (GTPRoundCar.h). */
+	GTPRoundCar::FRound Round;
 	/** A number between 0 and 1 that is his: what he carries, how he holds his hands. */
 	float Own = 0.f;
 	/** Goes up each time he is put somewhere else: he is somebody new, and is dressed anew (UGTPCrowdSubsystem::DressApart). */
@@ -284,6 +288,20 @@ public:
 
 	/** Walkers are held out of the standing cars whatever moves them (GTPWalk::HoldOutOfCar). */
 	bool KeepsOutOfCars() const { return bCarBody; }
+
+	/** On the road they leave their line to go round a standing car (GTPRoundCar.h; CrowdRoundCars=0: they wait and turn back). */
+	bool GoesRoundCars() const { return bRoundCars; }
+	/** Where the driving lanes are; empty without a lanes file or with CrowdOffRoad=0 and CrowdRoundCars=0. */
+	const GTPRoadway::FLanes& GetRoadway() const { return Roadway; }
+	/** From the move processor, once a frame: ways round a car looked for, taken, and turned back for want of one; the time of it (ms). */
+	void ReportRounds(const GTPRoundCar::FTally& Tally, int32 Now, double Milliseconds)
+	{
+		RoundTally.Looks += Tally.Looks;
+		RoundTally.Round += Tally.Round;
+		RoundTally.Back += Tally.Back;
+		RoundNow = Now;
+		SlowestRounds = FMath::Max(SlowestRounds, Milliseconds);
+	}
 
 	/** From the move processor, once a frame: how many were held back from a car. */
 	void ReportHeldOut(int32 Held)
@@ -1167,6 +1185,14 @@ private:
 	int32 DrawnInCar = 0;
 	int32 MostDrawnInCar = 0;
 	int32 HeldOutOfCar = 0;
+	/** The driving lanes: nobody stops there (CrowdOffRoad), and round a car people stay on them (CrowdRoundCars). */
+	void LoadRoadway(const FString& MapName);
+	GTPRoadway::FLanes Roadway;
+	bool bOffRoad = true;
+	bool bRoundCars = true;
+	GTPRoundCar::FTally RoundTally;
+	int32 RoundNow = 0;
+	double SlowestRounds = 0.0;
 	int32 MostHeldOutOfCar = 0;
 	int32 GoingRoundCar = 0;
 	int32 StandingAtCar = 0;

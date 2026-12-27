@@ -526,6 +526,20 @@ whatever the body did; a few centimetres on somebody who walks, a head beside th
 face always sends its pose now, as the garments do. Log: `crowd: heads kept: ...`, with how many faces asleep are drawn in
 an old pose: 0. `CrowdHeadsKept=0`: as before.
 
+**Nobody stops on the road** (`CrowdOffRoad`, 1). A man read his phone for 20 s in the middle of a junction, cars all round him
+(film of 27/12). A crossing was no place to stop, but the joins between two walkways go over a junction too, some for 15 m, and
+some walkways end on the axis of the next street: one stop in thirteen of the real map was on a lane. The crowd now reads the
+lanes of the traffic (`<Map>.lanes.csv`, `GTPRoadway.h`), and nobody stops for a phone, a window or a talk on one, nor within
+40 cm of it. `CrowdOffRoad=0`: as before.
+
+**Round a car that stands on the crossing** (`CrowdRoundCars`, 1). A crossing is 2 m wide and a car 4.4 m long: before one that
+stood across it there was no way, so people waited 4 s, turned back, waited 4 s before the next car, and so on (a woman between
+two cars and the player for 14 s, same film). After 0.7 s they now look for a way over the road, from corner to corner of the cars
+and round the player on foot, never through a car, and come back to their line behind it (`GTPRoundCar.h`); with no way at all
+they turn back after 2 s, and later each time more. In the model, a car across the crossing in 36 ways: 726 of 864 people were
+not over after 25 s, now all are. `CrowdRoundCars=0`: as before. Log for both: `crowd: the road: ...` at the start and `crowd: off
+the road: ...`. Test: `tools/pedestrians/roadway_test.cpp`, which takes the walkways and the lanes of a map.
+
 **The foot that is down stays where it landed (`GTPFootHold.h`, tested by `tools/pedestrians/foot_hold_test.cpp`).** A foot slipped 4
 to 5 cm a step on average in the films of 26/12, three quarters of it across the way he goes, hardly less with the walks of
 their own: most steps were clean and one in eight slipped by over 10 cm. Those belong to whoever is moved while his loop
