@@ -5,6 +5,7 @@
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/SoftObjectPath.h"
+#include "GTPCrossingLight.h"
 #include "GTPDriveLogic.h"
 #include "GTPFlightCircuit.h"
 #include "GTPGoRound.h"
@@ -835,6 +836,9 @@ public:
 	 */
 	bool IsWalkAllowed(const FVector& Location, const FVector& WalkDirection, float JunctionRadiusCm = 2500.f) const;
 
+	/** The light of the cars whose lanes are gone over from one place to the other (GTPCrossingLight.h); not set without one. */
+	GTPCrossingLight::FSignal FindCrossedLight(const FVector& From, const FVector& To) const;
+
 	/** Seconds the cars crossed by that walk still have a red light; 0 when they do not, negative away from any signalled junction. */
 	float SecondsOfRedAcross(const FVector& Location, const FVector& WalkDirection, float JunctionRadiusCm = 2500.f) const;
 
@@ -1203,7 +1207,12 @@ private:
 	TSubclassOf<ACharacter> LoadedDriverClass;
 
 	void BuildLights();
-	/** The signalled junction nearest to Location within RadiusCm, and the light group of the cars crossed by walking that way there. */
+	/** The lanes near the junctions that have lights, for who crosses them. */
+	GTPCrossingLight::FRoads CrossedRoads;
+	/**
+	 * The light group, and its junction, of the cars crossed by walking that way: of the first lane met within RoadAhead. Without
+	 * one, the signalled junction nearest to Location within RadiusCm, by the heading.
+	 */
 	bool FindCrossedCars(const FVector& Location, const FVector& WalkDirection, float RadiusCm, int32& OutJunction, int32& OutGroup) const;
 	void UpdateSignalHeads();
 

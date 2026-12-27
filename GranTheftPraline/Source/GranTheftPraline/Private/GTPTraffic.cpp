@@ -4566,6 +4566,22 @@ void AGTPTrafficNetwork::BuildLights()
 	Built.Build(Timings);
 	Lights = MoveTemp(Built);
 
+	std::vector<GTPCrossingLight::FLane> Crossed(static_cast<size_t>(Lanes.Num()));
+	for (int32 Index = 0; Index < Lanes.Num(); ++Index)
+	{
+		GTPCrossingLight::FLane& Lane = Crossed[static_cast<size_t>(Index)];
+		for (const FVector& Point : Lanes[Index].Points)
+		{
+			Lane.Points.push_back({static_cast<float>(Point.X), static_cast<float>(Point.Y)});
+		}
+		Lane.Next.assign(Lanes[Index].Next.GetData(), Lanes[Index].Next.GetData() + Lanes[Index].Next.Num());
+		Lane.Half = 50.f * FMath::Max(Lanes[Index].WidthM, 2.5f);
+		Lane.To = Lanes[Index].ToJunction;
+		Lane.Group = Lights.GroupOf(Index);
+		Lane.bInside = Lanes[Index].bInside;
+	}
+	CrossedRoads.Build(Crossed);
+
 	TMap<int32, int32> Count;
 	for (int32 Index = 0; Index < Lanes.Num(); ++Index)
 	{
@@ -5014,6 +5030,16 @@ void AGTPTrafficNetwork::UpdateSignalHeads()
 
 bool AGTPTrafficNetwork::FindCrossedCars(const FVector& Location, const FVector& WalkDirection, float RadiusCm, int32& OutJunction, int32& OutGroup) const
 {
+	// The heading alone is wrong where a road bends, and for who crosses askew (GTPCrossingLight.h).
+	constexpr double RoadAhead = 1500.0;
+	const FVector Ahead = Location + WalkDirection.GetSafeNormal2D() * RoadAhead;
+	const GTPCrossingLight::FSignal Met = CrossedRoads.Find({static_cast<float>(Location.X), static_cast<float>(Location.Y)}, {static_cast<float>(Ahead.X), static_cast<float>(Ahead.Y)}, true);
+	if (Met.IsSet())
+	{
+		OutJunction = Met.Junction;
+		OutGroup = Met.Group;
+		return true;
+	}
 	const int32* Nearest = nullptr;
 	double Best = FMath::Square(static_cast<double>(RadiusCm));
 	for (const TPair<int32, FVector>& Centre : JunctionCentres)
@@ -5042,6 +5068,11 @@ bool AGTPTrafficNetwork::IsWalkAllowed(const FVector& Location, const FVector& W
 	int32 Junction = INDEX_NONE;
 	int32 Crossed = 0;
 	return !bTrafficLights || !FindCrossedCars(Location, WalkDirection, JunctionRadiusCm, Junction, Crossed) || Lights.WalkAllowed(Junction, Crossed, GetLightTime());
+}
+
+GTPCrossingLight::FSignal AGTPTrafficNetwork::FindCrossedLight(const FVector& From, const FVector& To) const
+{
+	return CrossedRoads.Find({static_cast<float>(From.X), static_cast<float>(From.Y)}, {static_cast<float>(To.X), static_cast<float>(To.Y)});
 }
 
 float AGTPTrafficNetwork::SecondsOfRedAcross(const FVector& Location, const FVector& WalkDirection, float JunctionRadiusCm) const

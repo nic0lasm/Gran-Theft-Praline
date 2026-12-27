@@ -47,6 +47,7 @@
 #include "GTPThreat.h"
 #include "GTPTraffic.h"
 #include "GTPVehicle.h"
+#include "GTPWalkSignalSubsystem.h"
 #include "GTPWanted.h"
 #include "GTPWeapon.h"
 #include "GTPWalkRing.h"
@@ -297,6 +298,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 FirmGround = 1;
 	GTPCrowdSwitch::Read(TEXT("CrowdFirmGround"), FirmGround);
 	bFirmGround = FirmGround != 0;
+	int32 WalkGround = 1;
+	GTPCrowdSwitch::Read(TEXT("CrowdWalkGround"), WalkGround);
+	bWalkGround = WalkGround != 0;
 	// Crossings: in groups when a car is about to go over one (GTPCrowd.h, CrossingCycleSeconds).
 	int32 CrossingWait = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdCrossingWait="), CrossingWait);
@@ -344,10 +348,22 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	GTPCrowdSwitch::Read(TEXT("CrowdRoundCars"), RoundCars);
 	bOffRoad = bLife && OffRoad != 0;
 	bRoundCars = bCarBody && bLife && RoundCars != 0;
-	if (bOffRoad || bRoundCars)
+	int32 AskedSides = 1, AskedGreen = 1;
+	GTPCrowdSwitch::Read(TEXT("CrowdRoadSides"), AskedSides);
+	GTPCrowdSwitch::Read(TEXT("CrowdGreenMan"), AskedGreen);
+	const bool bSides = bWaitRoom && bLife && AskedSides != 0;
+	bGreenMan = bWaitRoom && AskedGreen != 0;
+	if (bOffRoad || bRoundCars || bSides)
 	{
-		LoadRoadway(UGameplayStatics::GetCurrentLevelName(&InWorld, true));
+		LoadRoadway(UGameplayStatics::GetCurrentLevelName(&InWorld, true), bSides);
 	}
+	for (int32 Side = 0; Side < static_cast<int32>(RoadSides.Get().size()); ++Side)
+	{
+		CrossingEdges.Add(static_cast<int32>(Graph.Edges.size()) + Side);
+		CrossingCars.Add(0);
+	}
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: road sides: %s"), bSides ? *FString::Printf(TEXT("%d places where a walkway goes over a lane without a crossing, people stop there as at a kerb"), static_cast<int32>(RoadSides.Get().size()))
+		: TEXT("people walk on over the lanes away from the crossings (CrowdRoadSides=0)"));
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: the road: %d pieces of lane known; %s; %s"), static_cast<int32>(Roadway.Num()),
 		bOffRoad ? TEXT("nobody stops on it") : TEXT("people may stop on it (CrowdOffRoad=0)"),
 		bRoundCars ? TEXT("people go round a car that stands on their crossing") : TEXT("people wait before a car that stands on their crossing (CrowdRoundCars=0)"));
@@ -378,7 +394,7 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 Grooms = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdGrooms="), Grooms);
 	bGrooms = Grooms != 0;
-	UE_LOG(LogGTPCrowd, Log, TEXT("crowd: crossings: %d in the graph; %s"), CrossingEdges.Num(), bCrossingWait
+	UE_LOG(LogGTPCrowd, Log, TEXT("crowd: crossings: %d in the graph; %s"), CrossingEdges.Num() - static_cast<int32>(RoadSides.Get().size()), bCrossingWait
 		? *FString::Printf(TEXT("with a car about to go over one, people step off the kerb for %.0f s every %.0f s and wait for the rest, %.0f s at most"),
 			CrossingWalkSeconds, CrossingCycleSeconds, CrossingWaitMaxSeconds)
 		: TEXT("nobody waits for a car (-CrowdCrossingWait=0)"));
@@ -519,6 +535,195 @@ float UGTPCrowdSubsystem::GroundUnder(const FVector& Where, float Reference, flo
 	return Height;
 }
 
+float UGTPCrowdSubsystem::GroundOf(const FGTPCrowdWalkerFragment& Person, bool bPlaced, bool& bOutKnown, bool* bOutUnderSomething)
+{
+	bOutKnown = false;
+	const GTPWalk::FWalker& Walker = Person.Walker;
+	const int32 RaisedBefore = BroughtUp;
+	float Ground = Person.GroundZ;
+	if (bWalkGround && Graph.IsValidEdge(Walker.Edge))
+	{
+		AskWalkway(Walker.Edge);
+		const GTPWalkGround::FProfile& Profile = WalkHeights[static_cast<size_t>(Walker.Edge)].Profile;
+		if (Profile.IsKnown())
+		{
+			bOutKnown = true;
+			const float Along = Walker.bForward ? Walker.S : Graph.Edges[static_cast<size_t>(Walker.Edge)].Length - Walker.S;
+			const float Found = GroundUnder(Person.Location, Profile.At(Along), 150.f, bOutUnderSomething);
+			bool bHeld = false;
+			Ground = GTPWalkGround::Hold(Profile, Along, Found, bHeld);
+			if (bHeld)
+			{
+				++HeldAtHeight;
+				if (FMath::Abs(Found - Ground) > HeldMost)
+				{
+					HeldMost = FMath::Abs(Found - Ground);
+					HeldMostPlace = FVector(Person.Location.X, Person.Location.Y, Found);
+				}
+			}
+		}
+	}
+	if (!bOutKnown)
+	{
+		Ground = bPlaced ? GroundAt(Person.Location) : GroundUnder(Person.Location, Person.GroundZ, 150.f, bOutUnderSomething);
+		PlacedUnknown += bPlaced ? 1 : 0;
+	}
+	if (bPlaced)
+	{
+		// Not somebody who had sunk while he walked.
+		PlacedRaised += BroughtUp - RaisedBefore;
+		BroughtUp = RaisedBefore;
+	}
+	return Ground;
+}
+
+float UGTPCrowdSubsystem::DistanceToWalkway(int32 Edge) const
+{
+	float Least = 1.e9f;
+	for (const GTPWalk::FPoint& Point : Graph.Edges[static_cast<size_t>(Edge)].Points)
+	{
+		Least = FMath::Min(Least, GTPWalk::Distance(Point, GTPWalk::FPoint{static_cast<float>(PlayerLocation.X), static_cast<float>(PlayerLocation.Y)}));
+	}
+	return Least;
+}
+
+void UGTPCrowdSubsystem::AskWalkway(int32 Edge)
+{
+	if (WalkHeights.size() != Graph.Edges.size())
+	{
+		WalkHeights.assign(Graph.Edges.size(), FWalkHeight());
+	}
+	FWalkHeight& Height = WalkHeights[static_cast<size_t>(Edge)];
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	if (Height.bAsked || Now < Height.NextTry)
+	{
+		return;
+	}
+	// Known: once more only when it was seen from afar, where the town may not all be there, and the player is near now.
+	if (Height.bWhole && (Height.MadeFrom < 5000.f || DistanceToWalkway(Edge) > 4000.f))
+	{
+		return;
+	}
+	Height.bAsked = true;
+	AskedWalkways.push_back(Edge);
+}
+
+void UGTPCrowdSubsystem::LookAlongWalkways(double Seconds)
+{
+	if (!bWalkGround || (LookingAlong == INDEX_NONE && AskedWalkways.empty()))
+	{
+		return;
+	}
+	const double Started = FPlatformTime::Seconds();
+	const GTPWalkGround::FSettings Rules;
+	do
+	{
+		if (LookingAlong == INDEX_NONE)
+		{
+			size_t Nearest = 0;
+			float Least = 1.e9f;
+			for (size_t Index = 0; Index < AskedWalkways.size(); ++Index)
+			{
+				const float Away = DistanceToWalkway(AskedWalkways[Index]);
+				if (Away < Least)
+				{
+					Least = Away;
+					Nearest = Index;
+				}
+			}
+			LookingAlong = AskedWalkways[Nearest];
+			LookingFrom = Least;
+			AskedWalkways[Nearest] = AskedWalkways.back();
+			AskedWalkways.pop_back();
+			WalkLooks.clear();
+		}
+		const float Length = Graph.Edges[static_cast<size_t>(LookingAlong)].Length;
+		const int32 Looks = FMath::Clamp(FMath::CeilToInt(Length / Rules.Step), 1, Rules.Most - 1) + 1;
+		LookAtWalkway(LookingAlong, Length * static_cast<float>(WalkLooks.size()) / static_cast<float>(Looks - 1));
+		if (static_cast<int32>(WalkLooks.size()) >= Looks)
+		{
+			EndWalkway(LookingAlong);
+			LookingAlong = INDEX_NONE;
+		}
+	}
+	while ((LookingAlong != INDEX_NONE || !AskedWalkways.empty()) && FPlatformTime::Seconds() - Started < Seconds);
+	if (bRunning)
+	{
+		MostWalkGround = FMath::Max(MostWalkGround, FPlatformTime::Seconds() - Started);
+	}
+}
+
+void UGTPCrowdSubsystem::LookAtWalkway(int32 Edge, float Along)
+{
+	GTPWalkGround::FSample& Sample = WalkLooks.emplace_back();
+	Sample.Along = Along;
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	GTPWalk::FPoint Where, Way;
+	GTPWalk::SampleEdge(Graph.Edges[static_cast<size_t>(Edge)], Along, Where, Way);
+	// Every surface of the town over and under the walkway, as for the lanes of the cars (AGTPTrafficNetwork::RoadHeight).
+	const FCollisionObjectQueryParams Town(ECC_WorldStatic);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPCrowdWalkway), false);
+	for (int32 Met = 0; Met < 8; ++Met)
+	{
+		FHitResult Hit;
+		if (!World->LineTraceSingleByObjectType(Hit, FVector(Where.X, Where.Y, 500.0), FVector(Where.X, Where.Y, -2000.0), Town, Params))
+		{
+			break;
+		}
+		Sample.Surfaces.push_back({static_cast<float>(Hit.ImpactPoint.Z), false});
+		const UPrimitiveComponent* Component = Hit.GetComponent();
+		if (!Component)
+		{
+			break;
+		}
+		Params.AddIgnoredComponent(Component);
+	}
+	GTPWalkGround::Merge(Sample.Surfaces);
+	const FCollisionQueryParams Around(SCENE_QUERY_STAT(GTPCrowdWalkwayAround), false);
+	const auto Look = [World, &Around, &Town](float X, float Y, float Top, float Bottom, float& OutHeight)
+	{
+		FHitResult Met;
+		if (!World->LineTraceSingleByObjectType(Met, FVector(X, Y, Top), FVector(X, Y, Bottom), Town, Around))
+		{
+			return false;
+		}
+		OutHeight = static_cast<float>(Met.ImpactPoint.Z);
+		return true;
+	};
+	for (size_t Index = 0; Index < Sample.Surfaces.size(); ++Index)
+	{
+		Sample.Surfaces[Index].bThing = GTPWalkGround::IsAsked(Sample.Surfaces, Index) && !GTPFirmGround::GoesOn(Where.X, Where.Y, Sample.Surfaces[Index].Height, Look);
+	}
+}
+
+void UGTPCrowdSubsystem::EndWalkway(int32 Edge)
+{
+	FWalkHeight& Height = WalkHeights[static_cast<size_t>(Edge)];
+	GTPWalkGround::FProfile Profile = GTPWalkGround::Work(WalkLooks);
+	Height.bAsked = false;
+	const bool bWhole = Profile.IsKnown() && Profile.Met * 10 >= static_cast<int32>(WalkLooks.size()) * 9;
+	if (Profile.IsKnown() && (bWhole || Profile.Met >= Height.Profile.Met))
+	{
+		WalkwaysKnown += Height.Profile.IsKnown() ? 0 : 1;
+		Height.Profile = MoveTemp(Profile);
+		Height.MadeFrom = LookingFrom;
+		Height.bWhole = bWhole;
+	}
+	else if (Height.bWhole)
+	{
+		// Seen worse than before: what is known stays, and is not asked again at every step.
+		Height.MadeFrom = LookingFrom;
+	}
+	WalkwaysFailed += bWhole ? 0 : 1;
+	// Not all there: again later, each time after a longer while.
+	Height.NextTry = (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0) + (bWhole ? 0.0 : 5.0 * (1 << FMath::Min(Height.Tries, 4)));
+	Height.Tries = bWhole ? 0 : Height.Tries + 1;
+}
+
 void UGTPCrowdSubsystem::LookThroughCamera()
 {
 	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(GetWorld(), 0);
@@ -621,7 +826,8 @@ GTPWalk::FPoint UGTPCrowdSubsystem::Settle(FGTPCrowdWalkerFragment& Person)
 		Person.Walker.SpeedScale *= GTPErrand::PaceOf(GTPErrand::WaysOf(Person.Own));
 	}
 	Person.Location = FVector(Where.X, Where.Y, 0.f);
-	Person.GroundZ = GroundAt(Person.Location);
+	bool bKnown = false;
+	Person.GroundZ = GroundOf(Person, true, bKnown);
 	Person.Yaw = FMath::RadiansToDegrees(FMath::Atan2(Heading.Y, Heading.X));
 	return Where;
 }
@@ -640,6 +846,7 @@ bool UGTPCrowdSubsystem::PutBack(FGTPCrowdWalkerFragment& Person, GTPWalk::FRng&
 	if (bPut)
 	{
 		const GTPWalk::FPoint Where = Settle(Person);
+		Person.Stand = GTPRoadSide::FStand();
 		++Person.Visits;
 		++PeopleThere[Ring.PartOf(Graph, Person.Walker)];
 		++PutNow;
@@ -977,6 +1184,8 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 	}
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: builds: %s; people normal %d, strong %d, thin %d"), bBuilds ? TEXT("on (-CrowdBuilds=0: one body for all)") : TEXT("off"), PeopleOf[0], PeopleOf[1], PeopleOf[2]);
 	SetupNearActors(InWorld);
+	// Behind the loading screen: the ground of the walkways around the player, before anybody walks.
+	LookAlongWalkways(0.2);
 	bRunning = true;
 	UE_LOG(LogGTPCrowd, Log, TEXT("crowd: %d people (%d placed) on %d walkway edges"), CrowdCount, Placed, static_cast<int32>(Graph.Edges.size()));
 #if WITH_GTP_MASSTRAFFIC
@@ -999,6 +1208,7 @@ void UGTPCrowdSubsystem::Tick(float DeltaTime)
 		PlayerGroundZ = PlayerLocation.Z - 90.f;
 	}
 	LookThroughCamera();
+	LookAlongWalkways(0.0003);
 	if (bPassBy)
 	{
 		SendThrough(DeltaTime);
@@ -1117,7 +1327,7 @@ void UGTPCrowdSubsystem::SendThrough(float DeltaTime)
 			}
 			const float Away = GTPWalk::Distance(PlaceOf(*W), Player);
 			if (Away <= Furthest || !Watch.MayTake(Who, Now, Rules, bJustCome) || W->Errand.IsOn() || W->Walker.FleeTimeLeft > 0.f || W->Walker.Pause > 0.f
-				|| W->Walker.Down > 0.f || W->Walker.WaitSlot >= 0)
+				|| W->Walker.Down > 0.f || W->HasPlaceAtKerb())
 			{
 				continue;
 			}
@@ -1205,7 +1415,7 @@ void UGTPCrowdSubsystem::MakeRoom(double Now, const GTPPassBy::FSettings& Rules)
 	{
 		const FGTPCrowdWalkerFragment* W = WalkerOf(Index);
 		if (!W || W->Walker.Edge < 0 || !Watch.MayGoElsewhere(static_cast<std::size_t>(Index), Now, Rules) || W->Errand.IsOn() || W->Walker.FleeTimeLeft > 0.f
-			|| W->Walker.Pause > 0.f || W->Walker.Down > 0.f || W->Walker.WaitSlot >= 0)
+			|| W->Walker.Pause > 0.f || W->Walker.Down > 0.f || W->HasPlaceAtKerb())
 		{
 			continue;
 		}
@@ -1245,7 +1455,7 @@ void UGTPCrowdSubsystem::LetPass(float Seconds)
 		P.Way = GTPWalk::FPoint{FMath::Cos(Heading), FMath::Sin(Heading)};
 		P.Pace = Settings.WalkSpeed * W->Walker.SpeedScale;
 		P.bWalks = W->Speed > 20.f && W->Walker.FleeTimeLeft <= 0.f && W->Walker.DodgeTimeLeft <= 0.f && W->Walker.Pause <= 0.f
-			&& W->Walker.Down <= 0.f && W->Walker.WaitSlot < 0 && !W->Errand.IsOn();
+			&& W->Walker.Down <= 0.f && !W->HasPlaceAtKerb() && !W->Errand.IsOn();
 		P.Part = W->Walker.Yield;
 		P.Given = W->Walker.Given;
 	}
@@ -1344,7 +1554,7 @@ bool UGTPCrowdSubsystem::FindWindow(const GTPWalk::FPoint& From, const GTPWalk::
 	return true;
 }
 
-void UGTPCrowdSubsystem::LoadRoadway(const FString& MapName)
+void UGTPCrowdSubsystem::LoadRoadway(const FString& MapName, bool bFindSides)
 {
 	TArray<FGTPTrafficLane> Lanes;
 	if (!AGTPTrafficNetwork::ReadLanesCsv(AGTPTrafficNetwork::LanesFileFor(MapName), Lanes))
@@ -1366,6 +1576,137 @@ void UGTPCrowdSubsystem::LoadRoadway(const FString& MapName)
 			}
 		}
 	}
+	if (bFindSides)
+	{
+		// The lanes alone: the links over a junction go over its pavements where a road bends.
+		GTPRoadway::FLanes Driven;
+		for (const FGTPTrafficLane& Lane : Lanes)
+		{
+			for (int32 Point = 1; Point < Lane.Points.Num(); ++Point)
+			{
+				Driven.Add(Flat(Lane.Points[Point - 1]), Flat(Lane.Points[Point]), 50.f * FMath::Max(Lane.WidthM, 2.5f));
+			}
+		}
+		RoadSides.Find(Graph, Driven);
+	}
+}
+
+const GTPWalk::FEdge& UGTPCrowdSubsystem::RoadAt(int32 Road) const
+{
+	const size_t Edges = Graph.Edges.size();
+	const size_t Index = static_cast<size_t>(Road);
+	return Index < Edges ? Graph.Edges[Index] : RoadSides.Get()[Index - Edges].Over;
+}
+
+void UGTPCrowdSubsystem::FindLights(const UWorld& World)
+{
+	TActorIterator<AGTPTrafficNetwork> It(&World);
+	const AGTPTrafficNetwork* Network = It ? *It : nullptr;
+	if (!Network || Network->GetTrafficLights().NumSignalledJunctions() == 0)
+	{
+		return;
+	}
+	bLightsFound = true;
+	LightsOf = Network;
+	LightRules.Clear = GetDefault<UGTPWalkSignalSubsystem>()->GetSecondsToCross();
+	const double Began = FPlatformTime::Seconds();
+	const int32 Edges = static_cast<int32>(Graph.Edges.size());
+	RoadSignals.Init(GTPCrossingLight::FSignal(), CrossingCars.Num());
+	RoadLights.Init(GTPCrossingLight::FNow(), CrossingCars.Num());
+	GreenSince.Init(-1.0, CrossingCars.Num());
+	RoadLengths.Init(0.f, CrossingCars.Num());
+	int32 Lit[2] = {0, 0}, All[2] = {0, 0};
+	for (const int32 Road : CrossingEdges)
+	{
+		const GTPWalk::FEdge& Over = RoadAt(Road);
+		const FVector A(Over.Points.front().X, Over.Points.front().Y, 0.f), B(Over.Points.back().X, Over.Points.back().Y, 0.f);
+		RoadSignals[Road] = Network->FindCrossedLight(A, B);
+		RoadLengths[Road] = Road < Edges ? GTPCrossingLight::LengthOver(Graph, Road) : Over.Length;
+		++All[Road < Edges ? 0 : 1];
+		Lit[Road < Edges ? 0 : 1] += RoadSignals[Road].IsSet() ? 1 : 0;
+	}
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: the green man: %d of %d crossings and %d of %d places elsewhere have a light, %d junctions; people go by it, green until %.0f s before the cars go, one in %.0f crosses at the red man when the road is empty; found in %.1f ms"),
+		Lit[0], All[0], Lit[1], All[1], Network->GetTrafficLights().NumSignalledJunctions(), LightRules.Clear, 1.f / FMath::Max(LightRules.RunShare, 0.001f), (FPlatformTime::Seconds() - Began) * 1000.0);
+}
+
+void UGTPCrowdSubsystem::LookAtLight(int32 Road, const FVector& Mid, double Now)
+{
+	GTPCrossingLight::FNow& Light = RoadLights[Road];
+	const AGTPTrafficNetwork* Network = LightsOf.Get();
+	const GTPCrossingLight::FSignal& Signal = RoadSignals[Road];
+	Light.Red = Network && Signal.IsSet() ? Network->GetTrafficLights().SecondsOfRed(Signal.Junction, Signal.Group, Network->GetLightTime()) : -1.f;
+	Light.bEmpty = false;
+	if (Light.Red < 0.f)
+	{
+		return;
+	}
+	++LitAround;
+	if (GTPCrossingLight::IsGreen(Light, LightRules))
+	{
+		++GreenAround;
+		GreenSince[Road] = GreenSince[Road] < 0.0 ? Now : GreenSince[Road];
+		Light.Green = static_cast<float>(Now - GreenSince[Road]);
+		return;
+	}
+	GreenSince[Road] = -1.0;
+	Light.Green = 0.f;
+	// Who does not wait for the green man looks further, and at the cars held by their light too: they may be let go.
+	GTPWalk::FSettings Further = Settings;
+	Further.CrossingCarSeconds = LightRules.RunSeconds;
+	Further.CrossingCarNear = LightRules.RunNear;
+	const GTPWalk::FEdge& Over = RoadAt(Road);
+	const double Reach = FMath::Square(static_cast<double>(1400.f * LightRules.RunSeconds + Over.Length));
+	bool bAny = false;
+	for (const TArray<FGTPMassTrafficCar>* Cars : {&CarsSeen, &CarsHeld})
+	{
+		for (const FGTPMassTrafficCar& Car : *Cars)
+		{
+			const FVector Forward = Car.Forward.GetSafeNormal2D();
+			if (bAny || Forward.IsNearlyZero() || FVector::DistSquared2D(Car.Location, Mid) > Reach)
+			{
+				continue;
+			}
+			bool bDangerous = false;
+			GTPWalk::LookAtCar(Over, GTPWalk::FPoint{static_cast<float>(Car.Location.X), static_cast<float>(Car.Location.Y)},
+				GTPWalk::FPoint{static_cast<float>(Forward.X), static_cast<float>(Forward.Y)}, Car.SpeedCmS, Car.RadiusCm, Further, bAny, bDangerous);
+		}
+	}
+	Light.bEmpty = !bAny;
+}
+
+bool UGTPCrowdSubsystem::MustWait(int32 Road, const FGTPCrowdWalkerFragment& W, float Before, double Now) const
+{
+	const uint8 Cars = GetCrossingCars(Road);
+	const bool bDangerous = (Cars & CrossingHasCarDangerous) != 0;
+	if (RoadLights.IsValidIndex(Road) && RoadLights[Road].Red >= 0.f)
+	{
+		return bDangerous || GTPCrossingLight::Waits(RoadLights[Road], RoadLengths[Road] + Before, Settings.WalkSpeed * W.Walker.SpeedScale, W.Own, W.Walker.CrossingWait > 0.f, LightRules);
+	}
+	return Cars != 0 && GTPWalk::CrossingUnsafe(Road, Now, (Cars & CrossingHasCarNear) != 0, bDangerous, Settings);
+}
+
+UGTPCrowdSubsystem::ECrosses UGTPCrowdSubsystem::HowHeCrosses(int32 Road, const FGTPCrowdWalkerFragment& W) const
+{
+	if (!RoadLights.IsValidIndex(Road) || RoadLights[Road].Red < 0.f)
+	{
+		return ECrosses::NoLight;
+	}
+	// The light goes on while he makes the last steps from his place at the kerb.
+	if (RoadLights[Road].Red > 1.f)
+	{
+		return ECrosses::Green;
+	}
+	return RoadLights[Road].bEmpty && GTPCrossingLight::Runs(W.Own, LightRules) ? ECrosses::Empty : ECrosses::Late;
+}
+
+void UGTPCrowdSubsystem::ReportLights(int32 Green, int32 Empty, int32 Late, int32 AtSides, double Milliseconds)
+{
+	WentAtGreen += Green;
+	WentAtEmpty += Empty;
+	WentLate += Late;
+	AtSidesNow = AtSides;
+	MostAtSides = FMath::Max(MostAtSides, AtSides);
+	SlowestLights = FMath::Max(SlowestLights, Milliseconds);
 }
 
 void UGTPCrowdSubsystem::GiveErrands(float Seconds)
@@ -1443,7 +1784,8 @@ void UGTPCrowdSubsystem::GiveErrands(float Seconds)
 		if (People[Index].bPut)
 		{
 			W->Location = FVector(People[Index].At.X, People[Index].At.Y, 0.f);
-			W->GroundZ = GroundAt(W->Location);
+			bool bKnown = false;
+			W->GroundZ = GroundOf(*W, true, bKnown);
 			W->Yaw = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(W->Errand.Faces.Y - W->Errand.Spot.Y, W->Errand.Faces.X - W->Errand.Spot.X)));
 		}
 		if (W->Errand.IsOn() && W->Errand.Phase == GTPErrand::EPhase::There)
@@ -1533,8 +1875,9 @@ GTPArms::EGesture UGTPCrowdSubsystem::GestureWanted(const FGTPCrowdWalkerFragmen
 	{
 		const GTPArms::EGesture Walking = GTPErrand::WaysOf(W.Own).Walking;
 		// Once he stands at the crossing, and not at the same moment as the others.
-		const bool bWaits = bOwnStands && W.Walker.WaitSlot >= 0 && W.Speed < 5.f && W.Walker.CrossingWait > 0.4f + 1.2f * FMath::Frac(W.Own * 53.f);
-		return Walking == GTPArms::EGesture::None && bWaits ? GTPErrand::WaitsWith(W.Walker.WaitEnd, W.Walker.WaitSlot, HasBag(W)) : Walking;
+		const bool bWaits = bOwnStands && W.HasPlaceAtKerb() && W.Speed < 5.f && W.Walker.CrossingWait > 0.4f + 1.2f * FMath::Frac(W.Own * 53.f);
+		return Walking == GTPArms::EGesture::None && bWaits
+			? GTPErrand::WaitsWith(W.Walker.WaitSlot >= 0 ? W.Walker.WaitEnd : W.Stand.End, W.Walker.WaitSlot >= 0 ? W.Walker.WaitSlot : W.Stand.Slot, HasBag(W)) : Walking;
 	}
 	if (E.Kind == GTPErrand::EKind::Talk)
 	{
@@ -1708,6 +2051,7 @@ void UGTPCrowdSubsystem::LookAtCars()
 	// people look ahead. Asked here, between two frames of Mass, never from a processor (GTPMassTrafficCars.h).
 	const float FastCarReach = 1400.f * Settings.CrossingCarSeconds + 500.f;
 	CarsSeen.Reset();
+	CarsHeld.Reset();
 	bCarsToSee = GTPMassTrafficCars::Find(*World, PlayerLocation, RecycleDistance + FastCarReach, CarsSeen);
 	// And the car the player drives: nobody steps in front of it either.
 	if (const APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0); Pawn && !Pawn->IsA<ACharacter>())
@@ -1785,11 +2129,12 @@ void UGTPCrowdSubsystem::LookAtCars()
 			const UGTPAIDriverComponent* Driver = It->FindComponentByClass<UGTPAIDriverComponent>();
 			const float Speed = Driver && Driver->IsGhost() ? Driver->GetGhostSpeed() * 100.f : static_cast<float>(It->GetVelocity().Size2D());
 			const bool bSeenAlready = bDodgeCars && It->GetVelocity().Size2D() >= Settings.DodgeTrafficSpeed;
-			if (bSeenAlready || (Speed < 30.f && Driver && Driver->GetLimit() == GTPTrafficStop::ELimit::RedLight))
+			if (bSeenAlready)
 			{
 				continue;
 			}
-			FGTPMassTrafficCar& Seen = CarsSeen.AddDefaulted_GetRef();
+			const bool bHeld = Speed < 30.f && Driver && Driver->GetLimit() == GTPTrafficStop::ELimit::RedLight;
+			FGTPMassTrafficCar& Seen = (bHeld ? CarsHeld : CarsSeen).AddDefaulted_GetRef();
 			Seen.Location = It->GetActorLocation();
 			Seen.Forward = It->GetActorForwardVector().GetSafeNormal2D();
 			Seen.SpeedCmS = Speed;
@@ -1867,9 +2212,13 @@ void UGTPCrowdSubsystem::LookAtCars()
 	{
 		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: ground: %d people standing more than 1.5 m above the player's ground within 60 m of him now (highest %.1f m); since the start: most at once %d, highest %.1f m, a surface above the ground left aside %d times"),
 			HighNow, HighestNow / 100.f, MostHigh, HighestEver / 100.f, UnderSomething);
-		GTP_TRACE(LogGTPCrowd, TEXT("crowd: firm ground: %s; lower than the people around them within 60 m of the player: %d now, %d at most, the lowest since the start by %.0f cm at (%.0f, %.0f, %.0f); since the start: %d looks into a hole not followed, %d brought up onto the ground, the last at (%.0f, %.0f, %.0f)"),
+		GTP_TRACE(LogGTPCrowd, TEXT("crowd: firm ground: %s; lower than the people around them within 60 m of the player: %d now, %d at most, the lowest since the start by %.0f cm at (%.0f, %.0f, %.0f); since the start: %d looks into a hole not followed, %d brought up onto the ground, the last at (%.0f, %.0f, %.0f), and %d as they were placed"),
 			bFirmGround ? TEXT("on") : TEXT("off (CrowdFirmGround=0)"), LowerNow, MostLower, LowerMost, LowestPlace.X, LowestPlace.Y, LowestPlace.Z,
-			HolesPassed, BroughtUp, LastBroughtUp.X, LastBroughtUp.Y, LastBroughtUp.Z);
+			HolesPassed, BroughtUp, LastBroughtUp.X, LastBroughtUp.Y, LastBroughtUp.Z, PlacedRaised);
+		GTP_TRACE(LogGTPCrowd, TEXT("crowd: ground along the walkways: %s; known for %d of %d walkways, %d asked for now, %d looks along one that did not meet it all; %d people placed before it was known; %d times somebody was kept at the height of his walkway, the furthest from a ground %.0f cm away at (%.0f, %.0f, %.0f); at most %.2f ms in a frame"),
+			bWalkGround ? TEXT("on") : TEXT("off (CrowdWalkGround=0)"), WalkwaysKnown, static_cast<int32>(Graph.Edges.size()), static_cast<int32>(AskedWalkways.size()), WalkwaysFailed, PlacedUnknown,
+			HeldAtHeight, HeldMost, HeldMostPlace.X, HeldMostPlace.Y, HeldMostPlace.Z, MostWalkGround * 1000.0);
+		MostWalkGround = 0.0;
 		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: bodies: %d full characters; people within %.0f m of the player without one %d now (most %d), of whom not drawn because nearer than %.0f m %d now (most %d); hair in strands to %.0f m and full poses to %.0f m now (shortest %.0f and %.0f)"),
 			NearActors.Num(), NearRadius / 100.f, WithoutBodyNow, MostWithoutBody, GetStandInMinDistance() / 100.f, NotDrawnNow, MostNotDrawn,
 			CrowdGroomDistance * Care / 100.f, 15.f * Care, CrowdGroomDistance * LeastCare / 100.f, 15.f * LeastCare);
@@ -1915,16 +2264,30 @@ void UGTPCrowdSubsystem::LookAtCars()
 		return;
 	}
 	CrossingsLookedAt = CrossingsWithCarNear = CrossingsWithCarDangerous = 0;
+	LitAround = GreenAround = 0;
+	if (bGreenMan && !bLightsFound)
+	{
+		FindLights(*World);
+	}
 	for (const int32 Edge : CrossingEdges)
 	{
 		CrossingCars[Edge] = 0;
-		const GTPWalk::FEdge& Crossing = Graph.Edges[Edge];
+		const GTPWalk::FEdge& Crossing = RoadAt(Edge);
 		const GTPWalk::FPoint& A = Crossing.Points.front();
 		const GTPWalk::FPoint& B = Crossing.Points.back();
 		const FVector Mid((A.X + B.X) * 0.5f, (A.Y + B.Y) * 0.5f, 0.f);
 		if (FVector::DistSquared2D(Mid, PlayerLocation) > FMath::Square(RecycleDistance))
 		{
+			if (bLightsFound)
+			{
+				RoadLights[Edge].Red = -1.f;
+				GreenSince[Edge] = -1.0;
+			}
 			continue;
+		}
+		if (bLightsFound)
+		{
+			LookAtLight(Edge, Mid, LogNow);
 		}
 		++CrossingsLookedAt;
 		bool bNear = false, bDangerous = false;
@@ -1957,6 +2320,12 @@ void UGTPCrowdSubsystem::LookAtCars()
 	if (Now - LastCrossingLog >= 10.0)
 	{
 		LastCrossingLog = Now;
+		if (bGreenMan || !RoadSides.Get().empty())
+		{
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: the lights: %s; around the player %d roads to cross have one, the man is green at %d; since the start: %d people went over at the green man, %d at the red one on an empty road, %d as it changed; waiting where there is no crossing %d now (most %d); %.3f ms a frame at most"),
+				!bGreenMan ? TEXT("nobody looks at them (CrowdGreenMan=0)") : bLightsFound ? TEXT("people go by them") : TEXT("NO LIGHT FOUND, people go by the cars"),
+				LitAround, GreenAround, WentAtGreen, WentAtEmpty, WentLate, AtSidesNow, MostAtSides, SlowestLights);
+		}
 		GTP_TRACE(LogGTPCrowd, TEXT("crowd: waiting at crossings: %d now, %d at once at most, %d sent another way for want of a place"), WaitingAtKerb, MostWaitingAtKerb, WaitRoom.SentAway);
 		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: crossings: %d waiting at the kerb (longest wait now %.0f s), %d on a crossing; since the start: most waiting at once %d, longest wait %.0f s, %d stepped off after the longest wait allowed (%.0f s); cars: %d seen%s, %d of the %d crossings around have one near (%d dangerous)"),
 			WaitingAtKerb, LongestWaitNow, OnCrossing, MostWaitingAtKerb, LongestWaitEver, GaveUpWaiting, Settings.CrossingWaitMax,
@@ -2142,12 +2511,21 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			Him.HalfLength = Him.HalfWidth = 25.f;
 		}
 	}
+	const GTPRoadSide::FPlaces* const RoadSides = WaitRoom ? Crowd->GetRoadSides() : nullptr;
+	GTPRoadSide::FRoom& SideRoom = Crowd->GetRoadSideRoom();
+	if (RoadSides)
+	{
+		SideRoom.NewStep(RoadSides->Get().size());
+	}
+	int32 AtSides = 0, Crossed[4] = {0, 0, 0, 0};
+	double SideSeconds = 0.0;
 	Crowd->StartPutting();
 	Query.ForEachEntityChunk(Context, [this, Crowd, &Graph, &Settings, Player, Recycle, Now, &Waiting, &OnCrossing, &GaveUp, &LongestWait,
 		&CarBoxes, &RoundCar, &AtCar, &InCar, &BackAtCar, &SteppedOut, &GroundRefused, &HeldOut, bCarBody, &High, &UnderSomething, &Highest, PlayerGround, &Standers, bStanders,
 		&FastCars, bDodge, WaitRoom, DodgeWithin, &InWay, &Leapt, &Ran, &HeldAtKerb, &OnRoad, bTellDrivers, bTellAll,
 		Things, &NoThings, bLife, bEase, &PastThings, &Scratch, &RoundThing, &NoWayPast,
-		bRounds, &Roadway, &RoundRules, &MayGo, &RoadSettings, &Rounds, &GoingRound, &RoundSeconds, &InRoad](FMassExecutionContext& Chunk)
+		bRounds, &Roadway, &RoundRules, &MayGo, &RoadSettings, &Rounds, &GoingRound, &RoundSeconds, &InRoad,
+		RoadSides, &SideRoom, &AtSides, &Crossed, &SideSeconds](FMassExecutionContext& Chunk)
 	{
 		const float Dt = Chunk.GetDeltaTimeSeconds();
 		const TArrayView<FGTPCrowdWalkerFragment> Walkers = Chunk.GetMutableFragmentView<FGTPCrowdWalkerFragment>();
@@ -2208,10 +2586,8 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			}
 			if (StepsOnto != INDEX_NONE)
 			{
-				const uint8 Cars = Crowd->GetCrossingCars(StepsOnto);
-				bCrossingUnsafe = Cars != 0 && GTPWalk::CrossingUnsafe(StepsOnto, Now,
-					(Cars & UGTPCrowdSubsystem::CrossingHasCarNear) != 0, (Cars & UGTPCrowdSubsystem::CrossingHasCarDangerous) != 0, Settings);
-				bCrossingDangerous = bDodge && (Cars & UGTPCrowdSubsystem::CrossingHasCarDangerous) != 0;
+				bCrossingUnsafe = Crowd->MustWait(StepsOnto, W, StepsOnto != W.Walker.Edge ? Graph.KerbBefore(W.Walker.Edge, W.Walker.bForward) : 0.f, Now);
+				bCrossingDangerous = bDodge && (Crowd->GetCrossingCars(StepsOnto) & UGTPCrowdSubsystem::CrossingHasCarDangerous) != 0;
 			}
 			// A car that comes fast at him, or that his walk would take him in front of: out of its way, the one
 			// that will be on him first (GTPWalk::ComesAt and Dodge). The player's car knocks down whoever stays.
@@ -2280,7 +2656,36 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			W.Aside.X = Beside.X;
 			W.Aside.Y = Beside.Y;
 			SteppedOut += bStepsOut && !bWasOut ? 1 : 0;
-			if (!bAtErrand && !bStepsOut && W.Walker.Pause <= 0.f && W.Walker.DodgeTimeLeft <= 0.f && W.Walker.WaitSlot < 0)
+			// Where his walkway goes over a road without a crossing, he waits as at one (GTPRoadSide.h).
+			int32 RoadSide = INDEX_NONE;
+			float SideFar = 0.f;
+			bool bAtSide = false;
+			if (RoadSides)
+			{
+				const double SideBegan = FPlatformTime::Seconds();
+				if (!bAtErrand && !W.Errand.IsOn() && !bStepsOut && !bOnRoad && W.Walker.Pause <= 0.f && W.Walker.DodgeTimeLeft <= 0.f && W.Walker.DodgeReact < 0.f
+					&& W.Walker.FleeTimeLeft <= 0.f && W.Walker.Down <= 0.f && W.Walker.WaitSlot < 0)
+				{
+					RoadSide = RoadSides->Ahead(Graph, W.Walker, 450.f, SideFar);
+				}
+				const int32 SideRoad = static_cast<int32>(Graph.Edges.size()) + RoadSide;
+				const bool bGivesUp = W.Walker.CrossingWait >= Settings.CrossingWaitMax;
+				if (RoadSide != INDEX_NONE && !bGivesUp && Crowd->MustWait(SideRoad, W, SideFar, Now))
+				{
+					bAtSide = GTPRoadSide::Holds(Graph, W.Walker, W.Stand, SideRoom, RoadSide, SideFar, W.Own, Dt, Settings);
+				}
+				else
+				{
+					GTPRoadSide::Leave(Graph, W.Walker, W.Stand);
+				}
+				AtSides += bAtSide ? 1 : 0;
+				if (!bAtSide && W.Walker.WaitSlot < 0 && (RoadSide != INDEX_NONE ? !bGivesUp : StepsOnto == INDEX_NONE))
+				{
+					W.Walker.CrossingWait = 0.f;
+				}
+				SideSeconds += FPlatformTime::Seconds() - SideBegan;
+			}
+			if (!bAtErrand && !bStepsOut && !bAtSide && W.Walker.Pause <= 0.f && W.Walker.DodgeTimeLeft <= 0.f && W.Walker.WaitSlot < 0)
 			{
 				for (const GTPWalk::FCarBox& Car : CarBoxes)
 				{
@@ -2310,7 +2715,19 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			InCar += Around == GTPWalk::EAround::Inside ? 1 : 0;
 			const float WaitedBefore = W.Walker.CrossingWait;
 			const GTPWalk::FWalker BeforeStep = W.Walker;
-			GTPWalk::FStepResult R = bAtErrand || bStepsOut || Around == GTPWalk::EAround::Wait ? GTPWalk::FStepResult() : GTPWalk::Step(Graph, W.Walker, Dt, Rng, Settings, bCrossingUnsafe, bCrossingDangerous, WaitRoom);
+			GTPWalk::FStepResult R = bAtErrand || bStepsOut || bAtSide || Around == GTPWalk::EAround::Wait ? GTPWalk::FStepResult() : GTPWalk::Step(Graph, W.Walker, Dt, Rng, Settings, bCrossingUnsafe, bCrossingDangerous, WaitRoom);
+			R.bWaitingToCross |= bAtSide;
+			if (W.Walker.FleeTimeLeft <= 0.f)
+			{
+				if (StepsOnto != INDEX_NONE && W.Walker.Edge == StepsOnto && BeforeStep.Edge != StepsOnto)
+				{
+					++Crossed[static_cast<int32>(Crowd->HowHeCrosses(StepsOnto, W))];
+				}
+				else if (RoadSide != INDEX_NONE && R.bMoving && R.Speed * Dt >= SideFar)
+				{
+					++Crossed[static_cast<int32>(Crowd->HowHeCrosses(static_cast<int32>(Graph.Edges.size()) + RoadSide, W))];
+				}
+			}
 			R.bStandsAside |= bStepsOut;
 			if (bCarBody && !bAtErrand && !bStepsOut)
 			{
@@ -2430,10 +2847,11 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 				// car that is part of the town): he does not step up onto it. Stairs and ramps rise less than that.
 				// The ground is looked for from head height above his own: what hangs higher is never met, and what
 				// stands on the ground under him (a bench, a bin) is left for the ground beneath it (GroundUnder).
-				bool bUnder = false;
-				const float Ground = Crowd->GroundUnder(W.Location, W.GroundZ, 150.f, &bUnder);
+				// Once the height of his walkway is known it is looked for from there: nothing led him to a wrong one.
+				bool bUnder = false, bKnown = false;
+				const float Ground = Crowd->GroundOf(W, false, bKnown, &bUnder);
 				UnderSomething += bUnder ? 1 : 0;
-				if (Ground > W.GroundZ + 40.f && Ground > Crowd->GroundUnder(W.Location - FVector(D.X, D.Y, 0.f) * 60.f, W.GroundZ, 150.f) + 40.f)
+				if (!bKnown && Ground > W.GroundZ + 40.f && Ground > Crowd->GroundUnder(W.Location - FVector(D.X, D.Y, 0.f) * 60.f, W.GroundZ, 150.f) + 40.f)
 				{
 					++GroundRefused;
 				}
@@ -2473,6 +2891,7 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 	Crowd->ReportCrossings(Waiting, OnCrossing, LongestWait, GaveUp);
 	Crowd->ReportCars(RoundCar, AtCar, InCar, BackAtCar, SteppedOut, GroundRefused);
 	Crowd->ReportHeldOut(HeldOut);
+	Crowd->ReportLights(Crossed[1], Crossed[2], Crossed[3], AtSides, SideSeconds * 1000.0);
 	Crowd->ReportRounds(Rounds, GoingRound, RoundSeconds * 1000.0);
 	Crowd->ReportThings(RoundThing, NoWayPast);
 	Crowd->ReportGround(High, Highest, UnderSomething);
@@ -4764,7 +5183,7 @@ void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPC
 	const bool bOther = OtherWalk && (Slot / 2) % 2 == 1;
 	UAnimSequenceBase* HisWalk = Own != INDEX_NONE ? OwnWalks[Own].Get() : (bOther ? OtherWalk.Get() : Walk.Get());
 	Legs.bStood |= !Legs.bWalks;
-	const bool bComes = W.Walker.WaitSlot >= 0 && !Legs.bComes;
+	const bool bComes = W.HasPlaceAtKerb() && !Legs.bComes;
 	if ((Legs.bStood || bComes) && Legs.Speed > 90.f)
 	{
 		// At his pace nothing of it is seen yet: the way he will stand next, again when he comes to those who wait.
@@ -4772,7 +5191,7 @@ void UGTPCrowdSubsystem::MoveLegs(int32 Slot, AGTPPedestrian* Actor, const FGTPC
 		Legs.bStood = false;
 		Legs.Stand = PickStand(Slot, W);
 	}
-	Legs.bComes = W.Walker.WaitSlot >= 0;
+	Legs.bComes = W.HasPlaceAtKerb();
 	UAnimSequenceBase* Under = OwnStands.IsValidIndex(Legs.Stand) && OwnStands[Legs.Stand] ? OwnStands[Legs.Stand].Get() : Idle.Get();
 	// Worked out by the arms alone, the legs are free to step back; else the baked loop, which stands.
 	const bool bHandsUp = !WorksHandsUp() && W.Walker.PauseKind == GTPWalk::EPause::HandsUp && W.Walker.Pause > 0.f && HandsUp;

@@ -214,6 +214,17 @@ blancs, dont un à 3 m de la caméra.
   24, pour une limite de 17,38), et si les gens vus noirs dans cette vidéo ne sont qu'à contre-jour (ceux à moins de
   20 m, soleil derrière la caméra, sont éclairés comme d'habitude).
 
+- **La hauteur de chaque trottoir** (`CrowdWalkGround`, 1 ; film du quai Jean Moulin du 27/12 : un homme avance enfoncé jusqu'au torse,
+  un autre jusqu'au cou). Les trottoirs n'ont pas de hauteur à eux : chacun cherchait le sol à partir de la hauteur qu'il avait, et une
+  erreur menait à la suivante. Qui était placé à partir du sol du joueur là où la rue est plus haute d'un pas prenait la surface du
+  dessous : la pente qui continue sous la rue, ou le sol plat du paysage lointain, posé 7 m plus bas sous toute la carte. Maintenant (`GTPWalkGround.h`) la hauteur est calculée une fois
+  tout le long du trottoir, comme pour les voies des voitures : un regard tous les 1,5 m, toutes les surfaces rencontrées, et le chemin qui
+  monte et descend le moins sans passer sous le sol ni sur un objet. Personne n'est mis plus de 1,2 m sous cette hauteur ni plus de 1,5 m au-dessus. Le
+  calcul prend au plus environ 0,3 ms par image, trottoir le plus proche d'abord ; tant qu'il manque, comme avant ; il est refait quand la
+  ville n'était pas toute là. Essai : `tools/pedestrians/walk_ground_test.cpp`. `CrowdWalkGround=0` : comme avant. Journal toutes les
+  10 s : `crowd: ground along the walkways: ...`. Dans `crowd: firm ground`, les gens remontés au moment où ils sont placés sont
+  comptés à part.
+
 ## Un corps à terre sort du chemin des voitures (candidat 66)
 
 Porte du candidat 62, passe `-GTARun` : les lignes du trafic montrent cinq voitures passer `cruise -> waiting (ahead
@@ -597,6 +608,28 @@ voiture, et reprennent leur ligne derrière (`GTPRoundCar.h`) ; sans aucun chemi
 chaque nouvelle fois. Dans le modèle, une voiture en travers de 36 façons : 726 personnes sur 864 n'avaient pas traversé après
 25 s, maintenant toutes y sont. `CrowdRoundCars=0` : comme avant. Journal pour les deux : `crowd: the road: ...` au démarrage et
 `crowd: off the road: ...`. Essai : `tools/pedestrians/roadway_test.cpp`, qui accepte les trottoirs et les voies d'une carte.
+
+**Les gens suivent les feux (`CrowdGreenMan`, 1 ; `CrowdRoadSides`, 1).** La foule connaissait les voitures, pas leurs feux : on
+traversait au bonhomme rouge dès qu'aucune voiture n'était à moins de 12 m, et on attendait au vert devant des voitures arrêtées à
+leur feu.
+
+- *Quel feu.* Celui des voies vraiment traversées d'un bord à l'autre (`GTPCrossingLight.h`, construit par
+  `AGTPTrafficNetwork::BuildLights`), et non celui que désigne la direction de marche : elle donnait le feu de l'autre rue à 45 des 162
+  passages qui en ont un. Les feux piétons sur leurs poteaux demandent de la même façon : le passant et le bonhomme allumé devant
+  lui sont d'accord.
+- *Au bord.* On part au bonhomme vert (`UGTPWalkSignalSubsystem::SecondsToCross`, 6 s avant que les voitures partent), chacun après 0,2
+  à 1,6 s, et pas du tout quand le temps qui reste ne suffit pas au trajet (jusqu'à 14 s). Une personne sur cinq n'attend pas quand la
+  rue est vide : aucune voiture dessus avant 7 s, aucune à moins de 15 m, celles que leur feu retient comprises. Jamais devant une
+  voiture qui arrive. Un passage sans feu suit les voitures seules, comme avant.
+- *Hors des passages.* Les trottoirs de la carte continuent par-dessus les rues de côté et à travers certains carrefours, où aucun
+  bord n'était connu : la moitié des gens vus sur une voie étaient là. Les 503 endroits sont trouvés au démarrage d'après les voies
+  (`GTPRoadSide.h`) et on s'y arrête comme à un bord de trottoir, en rangs, avec la même règle.
+- *Mesuré dans le modèle* (`tools/pedestrians/crossing_light_test.cpp`, qui accepte les trottoirs et les voies d'une carte). Une rue
+  avec voitures et passants : 32 à 61 % traversaient au rouge, 4 à 16 % maintenant, sur une rue vide ; pas de file de voitures plus
+  longue, attente la plus longue 26 s. La vraie carte, 4000 personnes, 10 minutes : sur une voie hors des passages avec les
+  voitures lancées, 2634 sur 5698 avant, 1 sur 5426 maintenant.
+- L'un ou l'autre à 0 : comme avant. Journal : `crowd: the green man: ...` et `crowd: road sides: ...` au démarrage, `crowd: the lights:
+  ...` toutes les 10 s ; « as it changed » doit rester près de 0.
 
 **Le pied posé reste où il s'est posé (`GTPFootHold.h`, vérifié par `tools/pedestrians/foot_hold_test.cpp`).** Un pied glissait de 4 à
 5 cm par pas en moyenne dans les films du 26/12, dont les trois quarts en travers de sa marche, et à peine moins avec les

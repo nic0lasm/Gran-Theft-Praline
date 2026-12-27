@@ -9,7 +9,10 @@
 #include "GTPFarPeople.h"
 #include "GTPBodySpace.h"
 #include "GTPErrand.h"
+#include "GTPCrossingLight.h"
+#include "GTPRoadSide.h"
 #include "GTPFirmGround.h"
+#include "GTPWalkGround.h"
 #include "GTPRoadway.h"
 #include "GTPRoundCar.h"
 #include "GTPFaceLife.h"
@@ -36,6 +39,7 @@ class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 class UStaticMesh;
 class AGTPPedestrian;
+class AGTPTrafficNetwork;
 struct FGTPCharacterLook;
 class UGTPCombatSubsystem;
 class UGTPWantedComponent;
@@ -62,6 +66,8 @@ struct GTPMASS_API FGTPCrowdWalkerFragment : public FMassFragment
 	GTPErrand::FErrand Errand;
 	/** On his way round a car that stands on the crossing he is on (GTPRoundCar.h). */
 	GTPRoundCar::FRound Round;
+	/** His place among those who wait where a walkway goes over a road without a crossing (GTPRoadSide.h). */
+	GTPRoadSide::FStand Stand;
 	/** A number between 0 and 1 that is his: what he carries, how he holds his hands. */
 	float Own = 0.f;
 	/** Goes up each time he is put somewhere else: he is somebody new, and is dressed anew (UGTPCrowdSubsystem::DressApart). */
@@ -79,6 +85,9 @@ struct GTPMASS_API FGTPCrowdWalkerFragment : public FMassFragment
 	float GroundZ = 0.f;
 	float Yaw = 0.f;
 	float Speed = 0.f;
+
+	/** He waits at a kerb, or comes to his place there. */
+	bool HasPlaceAtKerb() const { return Walker.WaitSlot >= 0 || Stand.Slot >= 0; }
 };
 
 /** How a person is drawn: the instance index in the crowd mesh and the body scale. */
@@ -244,6 +253,13 @@ public:
 	 */
 	float GroundUnder(const FVector& Where, float Reference, float Up, bool* bOutUnderSomething = nullptr) const;
 
+	/**
+	 * The ground of a person where he is on his walkway: what is under him, looked for from the height of that walkway and
+	 * never far from it (GTPWalkGround.h). bOutKnown false: that height is not worked out yet, or CrowdWalkGround=0; then as
+	 * GroundUnder from Reference, or as GroundAt when bPlaced.
+	 */
+	float GroundOf(const FGTPCrowdWalkerFragment& Person, bool bPlaced, bool& bOutKnown, bool* bOutUnderSomething = nullptr);
+
 	float GetPlayerGroundZ() const { return PlayerGroundZ; }
 	float GetGroundStepUp() const { return GroundStepUp; }
 	/** Nearer than this a person without a full body is not drawn; 0 when the far mesh is a dressed person who walks. */
@@ -264,6 +280,25 @@ public:
 	static constexpr uint8 CrossingHasCarNear = 1;
 	static constexpr uint8 CrossingHasCarDangerous = 2;
 	uint8 GetCrossingCars(int32 Edge) const { return CrossingCars.IsValidIndex(Edge) ? CrossingCars[Edge] : 0; }
+
+	/** The places where a walkway goes over a road without a crossing; null when nobody is to stop there (CrowdRoadSides=0). Asked about below as so many roads after the edges. */
+	const GTPRoadSide::FPlaces* GetRoadSides() const { return RoadSides.Get().empty() ? nullptr : &RoadSides; }
+	GTPRoadSide::FRoom& GetRoadSideRoom() { return RoadSideRoom; }
+	/**
+	 * Must he stay at the kerb of this road (an edge of the graph, or an edge more for each road side)? Where the cars have a
+	 * light he goes by it (GTPCrossingLight.h), elsewhere by the cars. Before: from where the kerb is to the road (cm).
+	 */
+	bool MustWait(int32 Road, const FGTPCrowdWalkerFragment& W, float Before, double Now) const;
+	/** He goes over it now: at the green man, at the red one on an empty road, or neither. */
+	enum class ECrosses : uint8
+	{
+		NoLight,
+		Green,
+		Empty,
+		Late
+	};
+	ECrosses HowHeCrosses(int32 Road, const FGTPCrowdWalkerFragment& W) const;
+	void ReportLights(int32 Green, int32 Empty, int32 Late, int32 AtSides, double Milliseconds);
 
 	/** The places to wait at for a crossing; null with -CrowdWaitRoom=0. */
 	GTPWalk::FWaitRoom* GetWaitRoom() { return bWaitRoom ? &WaitRoom : nullptr; }
@@ -1162,6 +1197,31 @@ private:
 	TArray<int32> CrossingEdges;
 	TArray<uint8> CrossingCars;
 	TArray<FGTPMassTrafficCar> CarsSeen;
+	/** Those that stand at a red light, which let people go. */
+	TArray<FGTPMassTrafficCar> CarsHeld;
+	/** The road sides, after the edges in CrossingEdges and CrossingCars. */
+	GTPRoadSide::FPlaces RoadSides;
+	GTPRoadSide::FRoom RoadSideRoom;
+	const GTPWalk::FEdge& RoadAt(int32 Road) const;
+	/** The light of each road crossed, found once the traffic is there, and what it says now (CrowdGreenMan=0: nobody looks at it). */
+	void FindLights(const UWorld& World);
+	void LookAtLight(int32 Road, const FVector& Mid, double Now);
+	bool bGreenMan = true;
+	bool bLightsFound = false;
+	TWeakObjectPtr<const AGTPTrafficNetwork> LightsOf;
+	GTPCrossingLight::FRules LightRules;
+	TArray<GTPCrossingLight::FSignal> RoadSignals;
+	TArray<GTPCrossingLight::FNow> RoadLights;
+	TArray<double> GreenSince;
+	TArray<float> RoadLengths;
+	int32 LitAround = 0;
+	int32 GreenAround = 0;
+	int32 WentAtGreen = 0;
+	int32 WentAtEmpty = 0;
+	int32 WentLate = 0;
+	int32 AtSidesNow = 0;
+	int32 MostAtSides = 0;
+	double SlowestLights = 0.0;
 	bool bCrossingWait = true;
 	/** Where those who wait for a crossing stand (GTPWalk::FWaitRoom). */
 	GTPWalk::FWaitRoom WaitRoom;
@@ -1202,7 +1262,7 @@ private:
 	int32 MostDrawnInCar = 0;
 	int32 HeldOutOfCar = 0;
 	/** The driving lanes: nobody stops there (CrowdOffRoad), and round a car people stay on them (CrowdRoundCars). */
-	void LoadRoadway(const FString& MapName);
+	void LoadRoadway(const FString& MapName, bool bFindSides);
 	GTPRoadway::FLanes Roadway;
 	bool bOffRoad = true;
 	bool bRoundCars = true;
@@ -1222,7 +1282,37 @@ private:
 	float HighestNow = 0.f;
 	float HighestEver = 0.f;
 	int32 UnderSomething = 0;
+	/** The height of the ground along the walkways people are on (GTPWalkGround.h), by edge; worked out a little every frame. */
+	struct FWalkHeight
+	{
+		GTPWalkGround::FProfile Profile;
+		/** How far the player was: the town may not have been there. */
+		float MadeFrom = 0.f;
+		double NextTry = 0.0;
+		int32 Tries = 0;
+		bool bAsked = false;
+		bool bWhole = false;
+	};
+	float DistanceToWalkway(int32 Edge) const;
+	void AskWalkway(int32 Edge);
+	void LookAlongWalkways(double Seconds);
+	void LookAtWalkway(int32 Edge, float Along);
+	void EndWalkway(int32 Edge);
+	bool bWalkGround = true;
+	std::vector<FWalkHeight> WalkHeights;
+	std::vector<int32> AskedWalkways;
+	std::vector<GTPWalkGround::FSample> WalkLooks;
+	int32 LookingAlong = INDEX_NONE;
+	float LookingFrom = 0.f;
+	int32 WalkwaysKnown = 0;
+	int32 WalkwaysFailed = 0;
+	int32 HeldAtHeight = 0;
+	int32 PlacedUnknown = 0;
+	float HeldMost = 0.f;
+	FVector HeldMostPlace = FVector::ZeroVector;
+	double MostWalkGround = 0.0;
 	bool bFirmGround = true;
+	int32 PlacedRaised = 0;
 	mutable int32 HolesPassed = 0;
 	mutable int32 BroughtUp = 0;
 	mutable FVector LastBroughtUp = FVector::ZeroVector;

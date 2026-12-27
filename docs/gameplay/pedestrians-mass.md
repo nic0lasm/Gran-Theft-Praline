@@ -198,6 +198,16 @@ from the camera.
   against a limit of 17.38), and whether the people seen black in that video are only against the light (those nearer
   than 20 m, sun behind the camera, are lit as usual).
 
+- **The height of each walkway** (`CrowdWalkGround`, 1; film of quai Jean Moulin of 27/12: a man walks in the ground to his chest,
+  another to his neck). The walkways have no height of their own: each person looked for the ground from the height he had, and one
+  mistake led to the next. Who was placed from the player's ground where the street is more than a step higher took the surface below:
+  the slope that goes on under the street, or the flat ground of the far landscape, laid 7 m down under the whole map. Now (`GTPWalkGround.h`) the height is worked out once
+  along the whole walkway, as for the lanes of the cars: a look every 1.5 m, every surface met, and the way that rises and falls
+  least without going under the ground nor onto a thing. Nobody is put more than 1.2 m below that height nor more than 1.5 m above.
+  It takes about 0.3 ms a frame at most, the nearest walkway first; until it is known, as before; it is done again when the town was
+  not all there. Test: `tools/pedestrians/walk_ground_test.cpp`. `CrowdWalkGround=0`: as before. Log every 10 s:
+  `crowd: ground along the walkways: ...`. In `crowd: firm ground`, those brought up as they are placed are counted apart.
+
 ## A body on the ground leaves the cars' way (candidate 66)
 
 Gate of candidate 62, `-GTARun` pass: the traffic's lines show five cars going `cruise -> waiting (ahead
@@ -547,6 +557,26 @@ and round the player on foot, never through a car, and come back to their line b
 they turn back after 2 s, and later each time more. In the model, a car across the crossing in 36 ways: 726 of 864 people were
 not over after 25 s, now all are. `CrowdRoundCars=0`: as before. Log for both: `crowd: the road: ...` at the start and `crowd: off
 the road: ...`. Test: `tools/pedestrians/roadway_test.cpp`, which takes the walkways and the lanes of a map.
+
+**People go by the lights (`CrowdGreenMan`, 1; `CrowdRoadSides`, 1).** The crowd knew the cars, not their lights: people crossed at
+the red man as soon as no car was within 12 m, and waited at the green one before cars that stood at their light.
+
+- *Which light.* That of the lanes really gone over from kerb to kerb (`GTPCrossingLight.h`, built by `AGTPTrafficNetwork::BuildLights`),
+  not the one the heading points at: the heading gave the light of the other road to 45 of the 162 crossings that have one. The
+  pedestrian lights on their poles ask the same way, so a person and the man lit before them agree.
+- *At the kerb.* They set off at the green man (`UGTPWalkSignalSubsystem::SecondsToCross`, 6 s before the cars go), each after 0.2 to
+  1.6 s, and not at all when what is left does not cover their way (up to 14 s). One in five does not wait when the road is empty: no
+  car on it within 7 s, none within 15 m, those held by their light counted too. Never before a car that comes. A crossing
+  without a light goes by the cars alone, as before.
+- *Away from the crossings.* The walkways of the map run on over the side streets and through some junctions, where no kerb was known:
+  half of the people on a lane were there. The 503 places are found from the lanes at the start (`GTPRoadSide.h`) and people stop
+  there as at a kerb, in rows, with the same rule.
+- *Measured in the model* (`tools/pedestrians/crossing_light_test.cpp`, which takes the walkways and the lanes of a map). A street with
+  cars and people: from 32 to 61 % of the people crossed at the red man, 4 to 16 % now, on an empty road; no longer queue of cars,
+  longest wait 26 s. The real map, 4000 people, 10 minutes: over a lane away from the crossings with the cars let go, 2634 of 5698
+  before, 1 of 5426 now.
+- Either switch at 0: as before. Logs: `crowd: the green man: ...` and `crowd: road sides: ...` at the start, `crowd: the lights: ...`
+  every 10 s; "as it changed" is to stay near 0.
 
 **The foot that is down stays where it landed (`GTPFootHold.h`, tested by `tools/pedestrians/foot_hold_test.cpp`).** A foot slipped 4
 to 5 cm a step on average in the films of 26/12, three quarters of it across the way he goes, hardly less with the walks of
