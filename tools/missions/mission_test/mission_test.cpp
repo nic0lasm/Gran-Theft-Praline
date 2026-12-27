@@ -1,6 +1,7 @@
 // Checks the mission tables and the mission state machine without Unreal (ADR-0014).
 // Build: g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions/mission_test/mission_test.cpp -o mission_test
 // Run:   ./mission_test <Content/Data/Missions> <tools/missions/mission_test/fixtures>
+#include "GTPDialogue.h"
 #include "GTPMissionRunner.h"
 #include "GTPStringTable.h"
 
@@ -72,7 +73,7 @@ static void TestShippedTables(const std::string& Dir)
 {
 	const FTables T = LoadFolder(Dir);
 	CHECK(T.Errors.empty());
-	CHECK(T.Missions.size() == 5);
+	CHECK(T.Missions.size() == 6);
 	CHECK(T.Find("act_holdup_shop") && T.Find("act_order_car") && T.Find("act_lose_cops"));
 
 	std::set<std::string> Known;
@@ -409,7 +410,7 @@ static void TestPlaces(const std::string& Dir)
 		std::string From = M.StartZone;
 		for (const FObjective& O : M.Objectives)
 		{
-			const std::string To = O.Type == EObjectiveType::GoTo || O.Type == EObjectiveType::DeliverVehicle ? O.Target : O.ParamStr("search_zone");
+			const std::string To = O.WayZone();
 			if (!To.empty())
 			{
 				CHECK(Apart(From, To) < 600.f);
@@ -437,6 +438,236 @@ static void TestTextsInTheGame(const std::string& Dir)
 			++Failures;
 		}
 	}
+}
+
+/** The Pralus van from Lulu to Lulu, as the shipped tables have it. */
+static void TestVan(const std::string& Dir)
+{
+	const FTables T = LoadFolder(Dir);
+	FRunner R(&T);
+	CHECK(R.Start("story_pralus_van"));
+	FContext Ctx = At(T, "z_lulu");
+	Ctx.Stars = 1; // with the police after him nobody talks to him
+	R.Tick(0.1f, Ctx);
+	std::vector<FCommand> Out = R.TakeCommands();
+	CHECK(!Has(Out, ECommand::StartDialogue) && !R.IsTalking());
+	bool bTold = false;
+	for (const FCommand& C : Out) bTold = bTold || C.Key == "objective.van.shake_first";
+	CHECK(bTold);
+	Ctx.Stars = 0;
+	R.Tick(0.1f, Ctx);
+	Out = R.TakeCommands();
+	CHECK(Get(Out, ECommand::ShowObjective)->Key == "objective.van.talk");
+	CHECK(Get(Out, ECommand::StartDialogue)->Key == "dlg_van_job" && Get(Out, ECommand::StartDialogue)->Amount == 1);
+	CHECK(R.IsTalking());
+	R.Tick(20.f, Ctx);
+	CHECK(!Has(R.TakeCommands(), ECommand::StartDialogue)); // said once
+	R.OnEvent({"dialogue.done", "another", 0.f});
+	CHECK(R.GetObjectiveIndex() == 0);
+	R.OnEvent({"dialogue.done", "dlg_van_job", 0.f});
+	CHECK(R.GetObjectiveIndex() == 1 && !R.IsTalking());
+	Out = R.TakeCommands();
+	CHECK(Has(Out, ECommand::Checkpoint));
+	CHECK(Get(Out, ECommand::SpawnVehicle)->Key == "pralus_van" && Get(Out, ECommand::SpawnVehicle)->Extra == "z_van");
+	CHECK(Get(Out, ECommand::SetWaypoint)->Key == "z_van");
+
+	const auto Steal = [&T, &R]()
+	{
+		FContext Near = At(T, "z_van");
+		R.Tick(0.1f, Near);
+		CHECK(R.GetObjectiveIndex() == 2);
+		const FCommand Phone = *Get(R.TakeCommands(), ECommand::StartDialogue);
+		CHECK(Phone.Key == "dlg_van_phone" && Phone.Amount == 0);
+		Near.bInVehicle = true;
+		Near.VehicleTag = "pralus_van";
+		R.Tick(0.1f, Near);
+		CHECK(R.GetObjectiveIndex() == 3 && R.GetBoundVehicle() == "pralus_van");
+		const std::vector<FCommand> Chase = R.TakeCommands();
+		CHECK(Get(Chase, ECommand::EnsureStars)->Amount == 2);
+		CHECK(Get(Chase, ECommand::SetWaypoint)->Key == "z_hideout");
+		CHECK(Get(Chase, ECommand::StartDialogue)->Key == "dlg_van_theft");
+		Near.Stars = 2;
+		Near.SpeedKmh = 50.f;
+		return Near;
+	};
+	// Arrested, then dead in the chase: taken up again at the theft each time, with a van asked for again.
+	for (const char* End : {"player.arrested", "player.died"})
+	{
+		Ctx = Steal();
+		R.Tick(5.f, Ctx);
+		R.OnEvent({End, "", 0.f});
+		CHECK(R.GetStatus() == EStatus::Failed && R.GetFailReason() == End);
+		CHECK(R.Retry() && R.GetObjectiveIndex() == 1);
+		Out = R.TakeCommands();
+		CHECK(Get(Out, ECommand::SpawnVehicle)->Key == "pralus_van" && !Has(Out, ECommand::GiveReward));
+	}
+	// Through the hideout without a stop: nothing. Stopped there, seen or not: the police lose him.
+	Ctx = Steal();
+	const FZone* Hideout = T.FindZone("z_hideout");
+	Ctx.X = Hideout->X;
+	Ctx.Y = Hideout->Y;
+	R.Tick(3.f, Ctx);
+	CHECK(R.GetObjectiveIndex() == 3);
+	Ctx.SpeedKmh = 4.f;
+	R.Tick(1.5f, Ctx);
+	CHECK(R.GetObjectiveIndex() == 3);
+	Ctx.SpeedKmh = 40.f; // off again too soon: from the start
+	R.Tick(0.1f, Ctx);
+	Ctx.SpeedKmh = 0.f;
+	Ctx.VehicleTag = "taxi_yellow"; // another car hides nothing
+	R.Tick(3.f, Ctx);
+	CHECK(R.GetObjectiveIndex() == 3);
+	Ctx.VehicleTag = "pralus_van";
+	R.Tick(1.f, Ctx);
+	R.Tick(1.1f, Ctx);
+	Out = R.TakeCommands();
+	CHECK(R.GetObjectiveIndex() == 4 && Has(Out, ECommand::LosePolice));
+	CHECK(Get(Out, ECommand::StartDialogue)->Key == "dlg_van_plates");
+	CHECK(Get(Out, ECommand::SetWaypoint)->Key == "z_van_end");
+	// A new star on the way: nobody takes the van, the way goes back to the hideout, which works again.
+	const FZone* End = T.FindZone("z_van_end");
+	Ctx.X = End->X;
+	Ctx.Y = End->Y;
+	Ctx.Stars = 1;
+	R.Tick(1.f, Ctx);
+	Out = R.TakeCommands();
+	CHECK(R.GetObjectiveIndex() == 4 && Get(Out, ECommand::SetWaypoint)->Key == "z_hideout" && Get(Out, ECommand::ShowObjective)->Key == "objective.van.shake");
+	Ctx.X = Hideout->X;
+	Ctx.Y = Hideout->Y;
+	R.Tick(2.1f, Ctx);
+	CHECK(Has(R.TakeCommands(), ECommand::LosePolice) && R.GetObjectiveIndex() == 4);
+	Ctx.Stars = 0;
+	R.Tick(0.1f, Ctx);
+	Out = R.TakeCommands();
+	CHECK(Get(Out, ECommand::SetWaypoint)->Key == "z_van_end" && Get(Out, ECommand::ShowObjective)->Key == "objective.van.deliver");
+	Ctx.X = End->X;
+	Ctx.Y = End->Y;
+	R.Tick(0.1f, Ctx);
+	CHECK(R.GetObjectiveIndex() == 5);
+	R.TakeCommands();
+	// At the wheel beside Lulu: he gets out first.
+	Ctx.X = T.FindZone("z_lulu_end")->X;
+	Ctx.Y = T.FindZone("z_lulu_end")->Y;
+	R.Tick(1.f, Ctx);
+	CHECK(!R.IsTalking());
+	Ctx.bInVehicle = false;
+	R.Tick(1.f, Ctx);
+	CHECK(R.IsTalking());
+	R.OnEvent({"dialogue.done", "dlg_van_pay", 0.f});
+	CHECK(R.GetStatus() == EStatus::Succeeded);
+	CHECK(Get(R.TakeCommands(), ECommand::GiveReward)->Amount == 1200);
+	R.OnEvent({"dialogue.done", "dlg_van_pay", 0.f});
+	CHECK(!Has(R.TakeCommands(), ECommand::GiveReward));
+
+	// Away from the police by himself, without the hideout; the van left behind; and nobody to end the lines.
+	R.Acknowledge();
+	R.Tick(61.f, FContext());
+	R.Start("story_pralus_van");
+	R.Tick(0.1f, At(T, "z_lulu"));
+	CHECK(R.IsTalking());
+	R.Tick(121.f, At(T, "z_lulu"));
+	CHECK(R.GetObjectiveIndex() == 1);
+	R.TakeCommands();
+	Ctx = Steal();
+	Ctx.Stars = 0;
+	R.Tick(1.f, Ctx);
+	R.Tick(1.1f, Ctx);
+	CHECK(R.GetObjectiveIndex() == 4 && Get(R.TakeCommands(), ECommand::StartDialogue)->Key == "dlg_van_alone");
+	R.Abort();
+	R.Start("story_pralus_van");
+	R.Tick(0.1f, At(T, "z_lulu"));
+	R.OnEvent({"dialogue.done", "dlg_van_job", 0.f});
+	R.TakeCommands();
+	Ctx = Steal();
+	Ctx.bInVehicle = false;
+	Ctx.BoundVehicleDistM = 200.f;
+	R.Tick(26.f, Ctx);
+	CHECK(R.GetStatus() == EStatus::Failed && R.GetFailReason() == "vehicle_abandoned");
+}
+
+static GTPDialogue::FBook LoadBook(const std::string& Dir)
+{
+	GTPDialogue::FBook Book;
+	GTPDialogue::LoadDialogues(ReadFile(Dir + "/dialogues.csv"), Book);
+	GTPDialogue::LoadPeople(ReadFile(Dir + "/people.csv"), Book);
+	return Book;
+}
+
+/** Nothing said or shown is missing, every line can be read, and whoever is spoken to stands where the talk is. */
+static void TestDialogues(const std::string& Dir)
+{
+	const FTables T = LoadFolder(Dir);
+	const GTPDialogue::FBook Book = LoadBook(Dir);
+	for (const std::string& Error : Book.Errors) std::printf("table error: %s\n", Error.c_str());
+	CHECK(Book.Errors.empty() && !Book.Dialogues.empty());
+	for (const std::string& Problem : GTPDialogue::Unknown(T, Book))
+	{
+		std::printf("FAIL %s\n", Problem.c_str());
+		++Failures;
+	}
+	for (const std::string& Key : GTPDialogue::StringKeys(Book))
+	{
+		// Find gives the key itself for a text it does not have.
+		const std::string French = GTPUI::Find(Key.c_str(), GTPUI::ELanguage::French);
+		const std::string English = GTPUI::Find(Key.c_str(), GTPUI::ELanguage::English);
+		CHECK(French != Key && English != Key);
+		// Two rows of the panel at most, and never cut short by the longest time a line stays.
+		CHECK(French.size() <= 125 && English.size() <= 125);
+		CHECK(1.f + static_cast<float>(French.size()) / GTPDialogue::LettersPerSecond < GTPDialogue::LongestLine + 1.5f);
+	}
+	for (const FMission& M : T.Missions)
+	{
+		for (const FObjective& O : M.Objectives)
+		{
+			if (O.Type != EObjectiveType::Talk) continue;
+			const FZone* Zone = T.FindZone(O.Target);
+			const std::vector<GTPDialogue::FLine>* Lines = Book.Find(O.ParamStr("dialogue"));
+			bool bThere = false;
+			for (const GTPDialogue::FPerson& P : Book.People)
+			{
+				bThere = bThere || (P.Mission == M.Id && P.From <= O.Index && P.To >= O.Index && !P.bAtCar && std::hypot(P.X - Zone->X, P.Y - Zone->Y) < 0.5f * Zone->RadiusM
+					&& Lines && (*Lines)[0].Speaker == P.Speaker);
+			}
+			CHECK(bThere);
+		}
+	}
+	// What the hands do holds until the next objective that says otherwise.
+	for (const GTPDialogue::FPerson& P : Book.People)
+	{
+		if (P.Id == "van_driver")
+		{
+			CHECK(P.bAtCar && P.HandsAt(0).empty() && P.HandsAt(1) == "call" && P.HandsAt(2) == "call" && P.HandsAt(3) == "protest");
+		}
+	}
+}
+
+static void TestLinePlayer()
+{
+	using namespace GTPDialogue;
+	CHECK(SecondsToRead(0) == ShortestLine && SecondsToRead(60) == 5.f && SecondsToRead(1000) == LongestLine);
+	FPlayer P;
+	bool bEnded = true;
+	CHECK(!P.IsOn() && !P.Tick(1.f) && !P.Skip(bEnded) && !bEnded);
+	P.Start("d", {2.f, 3.f}, true);
+	CHECK(P.IsWaitedFor() && P.GetIndex() == 0);
+	CHECK(!P.Skip(bEnded)); // it has only just come: the key that ended the last one does not take it too
+	CHECK(!P.Tick(1.9f) && P.GetIndex() == 0);
+	CHECK(!P.Tick(0.2f) && P.GetIndex() == 1);
+	CHECK(!P.Tick(0.5f));
+	CHECK(P.Skip(bEnded) && bEnded && !P.IsOn() && P.GetId() == "d");
+	CHECK(!P.Tick(10.f)); // the end is told once
+	P.Start("d", {2.f}, false);
+	CHECK(!P.IsWaitedFor() && P.IsOn());
+	CHECK(P.Tick(2.f) && !P.IsOn());
+	P.Start("d", {2.f}, true);
+	P.Stop();
+	CHECK(!P.IsOn() && !P.Tick(5.f));
+
+	FBook Bad;
+	LoadDialogues("dialogue_id,index,speaker,text_key,gesture,seconds\na,0,x,k,talk,0\na,2,x,k,,0\nb,0,,k,,0\nc,0,x,k,dance,0\n", Bad);
+	LoadPeople("id,speaker,mission_id,from,to,place,yaw_deg,look,woman,hands\np,x,m,0,1,nowhere,0,1,0,\nq,x,m,2,1,car,0,1,0,\nr,x,m,0,1,1.5 -2,0,1,0,1:dance\nok,x,m,-1,1,1.5 -2,90,3,1,0:talk\n", Bad);
+	CHECK(Bad.Errors.size() == 6 && Bad.People.size() == 1 && Bad.People[0].Y == -2.f && Bad.People[0].bWoman);
+	CHECK(!Unknown(FTables(), Bad).empty());
 }
 
 static void TestCheckpointsAndGates(const std::string& Dir)
@@ -551,13 +782,15 @@ static void TestTableErrors()
 			   "a,m,t,b,z,p,0,0,10,0,restart,,\n"
 			   "c,m,t,b,z,p,0,0,10,0,sometimes,,\n"
 			   "d,m,t,b,z,p,0,0,10,0,restart,,ghost\n"
-			   "e,m,t,b,z,p,0,0,10,0,restart,,\n",
+			   "e,m,t,b,z,p,0,0,10,0,restart,,\n"
+			   "f,m,t,b,z,p,0,0,10,0,restart,,\n",
 			   "mission_id,index,type,target,params,hint_key,checkpoint,time_limit_s,fail_on\n"
 			   "a,0,GoTo,nozone,,h,0,0,\n"
 			   "d,0,Dance,x,,h,0,0,\n"
 			   "d,0,WaitEvent,x,,h,0,0,\n"
 			   "d,2,WaitEvent,x,,h,0,0,\n"
 			   "zzz,0,WaitEvent,x,,h,0,0,\n"
+			   "e,0,Talk,z,hideout=nowhere;spawn_vehicle=van,h,0,0,\n"
 			   "short,row\n",
 			   "id,x_m,y_m,radius_m\nz,4.8,45.7,10\nz,4.8,45.7,10\nbad,x,45.7,10\n",
 			   T);
@@ -571,10 +804,13 @@ static void TestTableErrors()
 	CHECK(All.find("d: index 2 out of order") != std::string::npos);
 	CHECK(All.find("unknown mission zzz") != std::string::npos);
 	CHECK(All.find("columns, expected") != std::string::npos);
-	CHECK(All.find("e has no objective") != std::string::npos);
+	CHECK(All.find("f has no objective") != std::string::npos);
 	CHECK(All.find("unknown start zone 'nozone'") != std::string::npos);
 	CHECK(All.find("bad requires 'ghost'") != std::string::npos);
 	CHECK(All.find("unknown zone 'nozone'") != std::string::npos);
+	CHECK(All.find("e#0: a talk without a dialogue") != std::string::npos);
+	CHECK(All.find("e#0: unknown hideout 'nowhere'") != std::string::npos);
+	CHECK(All.find("e#0: bad spawn_vehicle 'van'") != std::string::npos);
 }
 
 int main(int Argc, char** Argv)
@@ -593,6 +829,9 @@ int main(int Argc, char** Argv)
 	TestTrialAndCourier(Data);
 	TestHeld(Data);
 	TestPlaces(Data);
+	TestVan(Data);
+	TestDialogues(Data);
+	TestLinePlayer();
 	TestTextsInTheGame(Data);
 	TestCheckpointsAndGates(Fixtures);
 	TestSave(Fixtures);

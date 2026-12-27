@@ -2,8 +2,9 @@
 
 *French version: [missions.fr.md](missions.fr.md)*
 
-Decision and alternatives: [ADR-0014](../adr/adr-0014-missions-framework.md). No story, no
-named character: an activity is a short job with a goal, a failure and a payment.
+Decision and alternatives: [ADR-0014](../adr/adr-0014-missions-framework.md). An activity is a short
+job with a goal, a failure and a payment, without a story or a named character. A story mission has people and lines on top:
+the first one is "The Pralus round", below.
 
 ## How a mission runs
 
@@ -22,9 +23,10 @@ named character: an activity is a short job with a goal, a failure and a payment
 ## Data
 
 `GranTheftPraline/Content/Data/Missions/`: `missions.csv`, `objectives.csv`, `zones.csv`,
-`strings.tsv`. Objective types: `GoTo` (zone, `max_stars`), `EnterInterior` (interior id),
+`strings.tsv`, and for the story `dialogues.csv` (the lines) and `people.csv` (who stands where). Objective types: `GoTo` (zone, `max_stars`), `EnterInterior` (interior id),
 `WaitEvent` (event name, `min`), `EnterVehicle` (vehicle tag, `search_zone`), `DeliverVehicle`
-(zone, `min_health`, `abandon_m`, `abandon_s`), `LoseWanted` (`hold_s`). Rules checked by CI
+(zone, `min_health`, `abandon_m`, `abandon_s`), `LoseWanted` (`hold_s`), `Talk` (zone, `dialogue`,
+`max_stars`: on foot, the mission waits for the end of the lines). Rules checked by CI
 (`tools/missions/mission_test`): see [ADR-0014](../adr/adr-0014-missions-framework.md).
 
 ```
@@ -48,6 +50,27 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
 | Police | `EnsureStars` (flee activity), through `ReportCrime`, no change to the police code |
 | Interface | objective hint key, waypoint zone, result, Retry or Give up card |
 | Traffic / parked cars | `SpawnVehicle` (tag near a zone) if no matching car exists |
+
+## Story, mission 1: the Pralus round (`story_pralus_van`)
+
+- **Story**: Lulu, at the foot of Louis XIV, offers a job: the delivery van of Pralus, full of pralines, in rue
+  Édouard-Herriot. The delivery man is on the telephone on the pavement. Nono swaps the plates in rue Grolée. Lulu pays in
+  rue de la Barre and speaks of the Baron, who sells fake Pralus pralines. The shop in rue de Brest is not in the finished
+  streets yet, so it is the van that is stolen.
+- **Objectives**: 1. talk to Lulu. 2. go to rue Édouard-Herriot (checkpoint). 3. steal the van. 4. lose the police, two
+  stars. 5. deliver in rue de la Barre, with no star. 6. get out and talk to Lulu. 1,200 €, paid once a run.
+- **Losing the police**: stop the van at Nono's, within 10 m of the point and under 12 km/h for 2 s: the police lose him,
+  seen or not. Or hide out of their sight, as everywhere. The rule is written on the screen. A star earned during the delivery
+  leads back to Nono.
+- **Failure**: arrested, dead, van destroyed, under 20 % health or left over 150 m away for 25 s. Retry takes up the theft
+  again, with a van in its place. No clock. A game left in the middle offers it again from Lulu.
+- **On the screen**: a pink diamond seen from 400 m and on the edge of the map; lines at the bottom centre, Enter (or A on
+  the pad, during a talk) passes to the next. With nobody to speak the mission goes on by itself.
+- **People** (`GTPStory.h`): dressed by the crowd, always the same for the same number, there within 120 m only; bullets,
+  blows and cars do not touch them. No logo: the name Pralus is in the texts only.
+- **Switch**: `-Story=0` takes the mission and its people away. Log: `story: ...`.
+- **Criterion**: played from start to end in under ten minutes, three times out of three, never stuck; taken up again after a
+  death and after an arrest; won at least once by a slow driver (`-MissionTestKmh=25`). Not compiled nor played when written.
 
 ## Activity 1: rob the shop (`act_holdup_shop`)
 
@@ -97,8 +120,14 @@ The hold-up needs the restaurant open and its till: it is offered with `-Interio
 `-SkipTitle -MissionTest [-MissionTestRuns=3] [-MissionTestOnly=<id>] [-MissionTestQuit]` (`GTPMissionTest.h`) plays every
 activity offered to its end, three times: on foot along the pavements to the start, the E key, then what the screen asks,
 on foot or at the wheel. It then gives one up with the keys, and dies in the middle of another. One line a play, then
-`mission test: <id> 3/3 done` and `mission test: over, 9/9 plays done, give up ok, death ok`.
+`mission test: <id> 3/3 done` and `mission test: over, 12/12 plays done, give up ok, death ok`.
 Criterion: three out of three, or the activity goes into `HeldBack`.
+
+The story mission is played with the others (12 plays then), another way each round: 1. straight through; 2. he dies in the
+chase, tries again with Enter, and passes the lines with the key; 3. he stops, is arrested, and tries again.
+`-MissionTestTrips=0`: straight through each time. `-MissionTestKmh=<n>`: how fast he drives (45), 25 for somebody slow. By
+itself: `-MissionTestOnly=story_pralus_van`. Log: `mission test: lost in the chase (...)`, `taken up again at objective 1`,
+`heard out in N s, N person(s) there`.
 
 **The car of a mission is not left in a dead end** (25/12). The third time trial was lost against walls: its car had been
 parked in the street that ends at the edge of the map west of place Bellecour, nose to the end, and the test's driver

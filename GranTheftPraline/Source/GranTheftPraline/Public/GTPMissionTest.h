@@ -19,7 +19,12 @@ class UGTPMissionSubsystem;
  * the wheel along the traffic lanes. Then one is started and given up with the keys, and one is cut short by a death.
  *
  * One line a play in the log, "mission test: <id> 2/3 done in 64 s, paid 120 euros" or "... FAILED: why", one line an
- * activity, "mission test: <id> 3/3 done", and "mission test: over, 9/9 plays done, give up ok, death ok" at the end.
+ * activity, "mission test: <id> 3/3 done", and "mission test: over, 12/12 plays done, give up ok, death ok" at the end.
+ *
+ * A mission that is taken up again at a checkpoint (the story) is played three ways, a round each: straight through; with a
+ * death in the chase, then Enter on the card; with an arrest, the car stopped until the police have him, then Enter again.
+ * In the second round he also passes every line said to him with the key. -MissionTestTrips=0: straight through each time.
+ * -MissionTestKmh=<n> (45): how fast he drives, 25 for somebody slow.
  *
  * Command line (with -SkipTitle): -MissionTest, -MissionTestRuns=<n> (3), -MissionTestOnly=<id>, -MissionTestQuit to close
  * the game at the end. The first round walks from start to start, so that every start is seen to be reached on foot; the
@@ -65,6 +70,12 @@ private:
 	void Finish(bool bOk, const FString& Why);
 	void Over();
 	void StepPlay(UGTPMissionSubsystem& Missions, APawn& Pawn);
+	/** Death or arrest in the chase of this round. True: this frame is taken by it. */
+	bool StepTrip(UGTPMissionSubsystem& Missions, APawn& Pawn);
+	/** Lost as intended: the card, answered with the key that tries again once he is on his feet. */
+	void StepRetry(APawn& Pawn);
+	/** Slows down for a stop at Goal. True once he is to stand still. */
+	bool StopsAt(AGTPVehicle& Car, const FVector& Goal, float RadiusCm);
 	/** One frame of a walk to Goal: along the walkways, round what stands in the way. */
 	EWalk WalkTo(ACharacter& Character, const FVector& Goal, float RadiusCm);
 	/** The first free way of 80 cm from Towards round; what stands straight ahead is kept in WalkBlocker. */
@@ -131,6 +142,17 @@ private:
 	double NextSaid = 0.0;
 	/** Seconds he stays behind a car that does not move before it is taken off the road; with a clock that presses, 4. */
 	float LongestInQueue = 45.f;
+	/** How fast he drives, and how fast at most right now (before a stop). */
+	float DriveKmh = 45.f;
+	float CapKmh = 1000.f;
+	/** What goes wrong in this round of a mission with checkpoints. */
+	enum class ETrip : uint8 { None, Asked, Lost, Over };
+	ETrip Trip = ETrip::None;
+	bool bTrips = true;
+	double TripSince = 0.0;
+	double LostAt = 0.0;
+	double HeardSince = 0.0;
+	double NextSkip = 0.0;
 	/** Seconds the clock of the activity leaves him; negative: no clock runs. */
 	float ClockLeft = -1.f;
 	/** Cars taken off the road so that he gets on, by what stopped the first car of their queue, and with the clock running. */

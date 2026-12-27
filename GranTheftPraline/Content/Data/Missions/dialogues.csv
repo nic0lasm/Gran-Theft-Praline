@@ -1,0 +1,24 @@
+# What is said in the missions, one row per line, in order (index from 0). speaker: "speaker.<speaker>" is the name shown; when
+# somebody of people.csv has this name and stands there, he speaks. gesture: talk | call | protest | easy | pockets, or empty.
+# seconds: on the screen, 0 for the time it takes to read. The texts are in strings.tsv and in GTPStringTable.h.
+dialogue_id,index,speaker,text_key,gesture,seconds
+dlg_van_job,0,lulu,dlg.van.job.0,talk,0
+dlg_van_job,1,hero,dlg.van.job.1,,0
+dlg_van_job,2,lulu,dlg.van.job.2,talk,0
+dlg_van_job,3,lulu,dlg.van.job.3,talk,0
+dlg_van_job,4,hero,dlg.van.job.4,,0
+dlg_van_job,5,lulu,dlg.van.job.5,easy,0
+dlg_van_job,6,lulu,dlg.van.job.6,talk,0
+dlg_van_phone,0,driver,dlg.van.phone.0,call,0
+dlg_van_phone,1,driver,dlg.van.phone.1,call,0
+dlg_van_theft,0,driver,dlg.van.theft.0,protest,0
+dlg_van_theft,1,lulu_phone,dlg.van.theft.1,,0
+dlg_van_plates,0,nono,dlg.van.plates.0,talk,0
+dlg_van_plates,1,nono,dlg.van.plates.1,talk,0
+dlg_van_alone,0,lulu_phone,dlg.van.alone.0,,0
+dlg_van_pay,0,lulu,dlg.van.pay.0,talk,0
+dlg_van_pay,1,hero,dlg.van.pay.1,,0
+dlg_van_pay,2,lulu,dlg.van.pay.2,talk,0
+dlg_van_pay,3,hero,dlg.van.pay.3,,0
+dlg_van_pay,4,lulu,dlg.van.pay.4,talk,0
+dlg_van_pay,5,lulu,dlg.van.pay.5,easy,0

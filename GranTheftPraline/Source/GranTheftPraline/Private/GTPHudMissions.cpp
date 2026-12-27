@@ -16,6 +16,7 @@
 #if __has_include("GTPMissionSubsystem.h")
 #define GTP_HAS_MISSIONS 1
 #include "GTPMissionSubsystem.h"
+#include "GTPStory.h"
 #else
 #define GTP_HAS_MISSIONS 0
 #endif
@@ -46,6 +47,14 @@ namespace
 
 	/** A start is shown in the street from this far (cm). */
 	constexpr double StartSeenCm = 9000.0;
+	/** A mission of the story, from this far: from where the game starts to who gives it. */
+	constexpr double StorySeenCm = 40000.0;
+
+	/** Yellow for the activities, the colour of a praline for the story. */
+	FLinearColor StartColor(const UGTPMissionSubsystem::FStartMarker& Marker)
+	{
+		return Marker.bStory ? FLinearColor(1.f, 0.32f, 0.42f) : FLinearColor(1.f, 0.85f, 0.1f);
+	}
 
 	FString Loc(const FName& Key)
 	{
@@ -204,6 +213,26 @@ namespace
 		PutText(Canvas, Controller, Text, FVector2D(Middle.X, Middle.Y + 12.f * Scale + Px * 0.1f), Px, FLinearColor::White, true);
 	}
 
+	/** What is being said, at the bottom of the picture: who, his words, and the key that passes on. */
+	void DrawSaid(UCanvas* Canvas, const APlayerController* Controller, float Scale)
+	{
+		const UGTPStorySubsystem* Story = UGTPStorySubsystem::Get(Controller);
+		UGTPStorySubsystem::FSaid Said;
+		if (!Story || !Story->GetSaid(Said))
+		{
+			return;
+		}
+		const float TextScale = FMath::Max(Scale, LeastTextScale);
+		// Between the map on the left and the driving panel on the right.
+		const float MostWidth = FMath::Max(300.f * TextScale, FMath::Min(900.f * TextScale, Canvas->ClipX - 820.f * Scale)) - 2.f * PanelPad * TextScale;
+		TArray<FHudLine> Lines;
+		AddWrapped(Lines, Controller, Loc(Said.NameKey), KeysPx * TextScale, FLinearColor(1.f, 0.55f, 0.6f), MostWidth);
+		AddWrapped(Lines, Controller, Loc(Said.TextKey), TitlePx * TextScale, FLinearColor::White, MostWidth);
+		AddWrapped(Lines, Controller, GTPLocString(Said.bWaitedFor ? "mission.keys.skip" : "mission.keys.skip_driving"), 0.8f * KeysPx * TextScale, FLinearColor(0.75f, 0.75f, 0.72f), MostWidth);
+		const FVector2D Size = PanelSize(Controller, Lines, 0.f, TextScale);
+		// Over the messages of the game (AGTPHUD::DrawMessage), which keep their place.
+		DrawLines(Canvas, Controller, Lines, FVector2D((Canvas->ClipX - Size.X) * 0.5, Canvas->ClipY - 165.f * Scale - Size.Y), Size, 0.f, TextScale);
+	}
 }
 
 void GTPHudMissions::Update(const UWorld* World, const APlayerController* Controller)
@@ -231,8 +260,9 @@ void GTPHudMissions::Update(const UWorld* World, const APlayerController* Contro
 		{
 			UGTPMinimapSubsystem::FMapMarker Marker;
 			Marker.WorldCm = FVector2D(M.LocationCm.X, M.LocationCm.Y);
-			Marker.Color = M.bAvailable ? FLinearColor(1.f, 0.85f, 0.1f) : FLinearColor(0.5f, 0.5f, 0.5f);
-			Marker.bClampToEdge = false;
+			Marker.Color = M.bAvailable ? StartColor(M) : FLinearColor(0.5f, 0.5f, 0.5f);
+			// The story is on the edge of the map when it is further away, so that it is found; not while something is played.
+			Marker.bClampToEdge = M.bStory && M.bAvailable && bFree;
 			Markers.Add(Marker);
 			if (bFree && M.bAvailable && FVector::Dist2D(Player, M.LocationCm) <= M.RadiusCm)
 			{
@@ -280,6 +310,7 @@ void GTPHudMissions::Draw(UCanvas* Canvas, const APlayerController* Controller, 
 	{
 		return;
 	}
+	DrawSaid(Canvas, Controller, Scale);
 	const float CentreX = Canvas->ClipX * 0.5f;
 	const float TextScale = FMath::Max(Scale, LeastTextScale);
 	const float MostWidth = MostPanelWidth(Canvas, Scale, TextScale) - 2.f * PanelPad * TextScale;
@@ -352,9 +383,9 @@ void GTPHudMissions::Draw(UCanvas* Canvas, const APlayerController* Controller, 
 	{
 		for (const UGTPMissionSubsystem::FStartMarker& M : CachedMarkers)
 		{
-			if (M.bAvailable && FVector::Dist2D(Pawn->GetActorLocation(), M.LocationCm) < StartSeenCm)
+			if (M.bAvailable && FVector::Dist2D(Pawn->GetActorLocation(), M.LocationCm) < (M.bStory ? StorySeenCm : StartSeenCm))
 			{
-				DrawPlace(Canvas, Controller, Pawn->GetActorLocation(), M.LocationCm, Loc(M.TitleKey), FLinearColor(1.f, 0.85f, 0.1f, 0.9f), Scale);
+				DrawPlace(Canvas, Controller, Pawn->GetActorLocation(), M.LocationCm, Loc(M.TitleKey), StartColor(M).CopyWithNewOpacity(0.9f), Scale);
 			}
 		}
 	}
@@ -417,6 +448,17 @@ bool GTPHudMissions::HandleKey(APlayerController* Controller, const FKey& Key)
 			return true;
 		}
 		return false;
+	}
+	// The line on the screen has been read. Enter at any time; the button of the pad has its own use at the wheel, so only when
+	// somebody speaks to him and he stands there for it.
+	if (UGTPStorySubsystem* Story = UGTPStorySubsystem::Get(Controller); Story && bConfirm)
+	{
+		UGTPStorySubsystem::FSaid Said;
+		if (Story->GetSaid(Said) && (Key == EKeys::Enter || Said.bWaitedFor))
+		{
+			Story->Skip();
+			return true;
+		}
 	}
 	if (Missions->HasActiveMission() && (Key == EKeys::BackSpace || Key == EKeys::Gamepad_DPad_Left))
 	{

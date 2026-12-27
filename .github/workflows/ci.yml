@@ -466,6 +466,8 @@ jobs:
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions/mission_test/mission_test.cpp -o /tmp/mission_test
           /tmp/mission_test GranTheftPraline/Content/Data/Missions tools/missions/mission_test/fixtures
+          printf '#include "GTPDialogue.h"\nint main() { return 0; }\n' > /tmp/hdr_dialogue.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_dialogue.cpp
       - name: Way on foot of the automatic player
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions/walk_route_test/walk_route_test.cpp -o /tmp/walk_route_test
