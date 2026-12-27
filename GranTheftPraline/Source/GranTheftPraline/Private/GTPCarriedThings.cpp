@@ -109,8 +109,17 @@ namespace
 		}
 		UMaterialInterface* Plain = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 		UStaticMesh* Mesh = NewObject<UStaticMesh>(GetTransientPackage(), NAME_None, RF_Transient);
-		Mesh->GetStaticMaterials().Add(FStaticMaterial(Plain, Slots[0], Slots[0]));
-		Mesh->GetStaticMaterials().Add(FStaticMaterial(Plain, Slots[1], Slots[1]));
+		for (const FName& Slot : Slots)
+		{
+			// The groups find their material by its name, or by their order, which is the same.
+			FStaticMaterial& Material = Mesh->GetStaticMaterials().Emplace_GetRef(Plain, Slot);
+#if WITH_EDITORONLY_DATA
+			// The editor looks for the name it was imported under, which the game does not keep.
+			Material.ImportedMaterialSlotName = Slot;
+#else
+			static_cast<void>(Material);
+#endif
+		}
 		Mesh->NeverStream = true;
 		UStaticMesh::FBuildMeshDescriptionsParams How;
 		How.bBuildSimpleCollision = false;
