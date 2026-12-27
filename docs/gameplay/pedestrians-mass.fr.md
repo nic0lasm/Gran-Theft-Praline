@@ -217,7 +217,7 @@ blancs, dont un à 3 m de la caméra.
 - **La hauteur de chaque trottoir** (`CrowdWalkGround`, 1 ; film du quai Jean Moulin du 27/12 : un homme avance enfoncé jusqu'au torse,
   un autre jusqu'au cou). Les trottoirs n'ont pas de hauteur à eux : chacun cherchait le sol à partir de la hauteur qu'il avait, et une
   erreur menait à la suivante. Qui était placé à partir du sol du joueur là où la rue est plus haute d'un pas prenait la surface du
-  dessous : la pente qui continue sous la rue, ou le lit du fleuve, 7 m plus bas. Maintenant (`GTPWalkGround.h`) la hauteur est calculée une fois
+  dessous : la pente qui continue sous la rue, ou le sol plat du paysage lointain, posé 7 m plus bas sous toute la carte. Maintenant (`GTPWalkGround.h`) la hauteur est calculée une fois
   tout le long du trottoir, comme pour les voies des voitures : un regard tous les 1,5 m, toutes les surfaces rencontrées, et le chemin qui
   monte et descend le moins sans passer sous le sol ni sur un objet. Personne n'est mis plus de 1,2 m sous cette hauteur ni plus de 1,5 m au-dessus. Le
   calcul prend au plus environ 0,3 ms par image, trottoir le plus proche d'abord ; tant qu'il manque, comme avant ; il est refait quand la
