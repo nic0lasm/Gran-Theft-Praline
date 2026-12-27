@@ -2,8 +2,9 @@
 
 *Version anglaise : [missions.md](missions.md)*
 
-Décision et alternatives : [ADR-0014](../adr/adr-0014-missions-framework.fr.md). Aucun scénario, aucun
-personnage nommé : une activité est un petit travail avec un but, un échec et un paiement.
+Décision et alternatives : [ADR-0014](../adr/adr-0014-missions-framework.fr.md). Une activité est un petit
+travail avec un but, un échec et un paiement, sans scénario ni personnage nommé. Une mission d'histoire a en plus des
+gens et des répliques : la première est « La tournée Pralus », ci-dessous.
 
 ## Déroulement
 
@@ -22,9 +23,10 @@ personnage nommé : une activité est un petit travail avec un but, un échec et
 ## Données
 
 `GranTheftPraline/Content/Data/Missions/` : `missions.csv`, `objectives.csv`, `zones.csv`,
-`strings.tsv`. Types d'objectif : `GoTo` (zone, `max_stars`), `EnterInterior` (id d'intérieur),
+`strings.tsv`, et pour l'histoire `dialogues.csv` (les répliques) et `people.csv` (qui se tient où). Types d'objectif : `GoTo` (zone, `max_stars`), `EnterInterior` (id d'intérieur),
 `WaitEvent` (événement, `min`), `EnterVehicle` (étiquette de véhicule, `search_zone`),
-`DeliverVehicle` (zone, `min_health`, `abandon_m`, `abandon_s`), `LoseWanted` (`hold_s`). Règles
+`DeliverVehicle` (zone, `min_health`, `abandon_m`, `abandon_s`), `LoseWanted` (`hold_s`), `Talk` (zone, `dialogue`,
+`max_stars` : à pied, la mission attend la fin des répliques). Règles
 vérifiées en CI (`tools/missions/mission_test`) : voir l'[ADR-0014](../adr/adr-0014-missions-framework.fr.md).
 
 ```
@@ -48,6 +50,34 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
 | Police | `EnsureStars` (activité de fuite), via `ReportCrime`, sans toucher au code police |
 | Interface | clé d'indice, zone du point de passage, résultat, carte Réessayer ou Abandonner |
 | Trafic / voitures garées | `SpawnVehicle` (étiquette près d'une zone) si aucune voiture ne convient |
+
+## Histoire, mission 1 : la tournée Pralus (`story_pralus_van`)
+
+- **Histoire** : Lulu, au pied de Louis XIV, propose un coup : la camionnette de livraison de Pralus, pleine de pralines,
+  rue Édouard-Herriot. Le livreur est au téléphone sur le trottoir. Nono change les plaques rue Grolée. Lulu paie rue de
+  la Barre et parle du Baron, qui vend de fausses pralines Pralus. La boutique de la rue de Brest n'est pas encore dans les
+  rues finies : le vol se fait donc sur la camionnette.
+- **Objectifs** : 1. parler à Lulu. 2. aller rue Édouard-Herriot (point de reprise). 3. voler la camionnette. 4. semer la
+  police, deux étoiles. 5. livrer rue de la Barre, sans étoile. 6. descendre et parler à Lulu. 1 200 €, payés une fois par passage.
+- **Semer la police** : arrêter la camionnette chez Nono, à moins de 10 m du point et sous 12 km/h pendant 2 s. L'image
+  devient noire 5 s (« Nono baisse son rideau de fer et change les plaques. Un quart d'heure plus tard... », `hide_text`) ; dans
+  le noir, les étoiles tombent et la police s'en va, qu'elle l'ait vu ou non. Ou bien se cacher seul hors de leur vue, comme partout. La règle est écrite à l'écran.
+  Une étoile gagnée pendant la livraison ramène chez Nono.
+- **La camionnette** : garée au milieu de la rue Édouard-Herriot, entre la rue des Archers et la place, puis poussée contre le
+  trottoir (`GTPKerbSide.h`, d'après les chemins des passants) si rien ne gêne ; le livreur se tient sur ce trottoir. Journal :
+  `mission: the car goes against the kerb` et `story: beside the car, on the pavement`.
+- **La nuit chez Nono** : une lampe au mur derrière lui et un peu de lumière devant lui (`lamp` de `people.csv`, en lumens),
+  allumées avec les lampes de la rue. Journal : `story: a lamp of ...`.
+- **Échec** : arrêté, mort, camionnette détruite, sous 20 % de santé ou laissée à plus de 150 m pendant 25 s. Réessayer
+  reprend au vol, avec une camionnette à sa place. Pas de chronomètre. Une partie quittée en cours est reproposée depuis Lulu.
+- **À l'écran** : losange rose vu de 400 m et sur le bord de la carte ; les noms
+  de deux départs proches se rangent l'un sous l'autre, l'histoire puis le plus proche en premier (`GTPHudLabels.h`) ; répliques en bas au centre, Entrée (ou A sur la
+  manette, pendant une conversation) passe à la suivante. Sans personne pour parler, la mission continue toute seule.
+- **Les gens** (`GTPStory.h`) : habillés par la foule, toujours les mêmes pour un même numéro, présents à moins de 120 m
+  seulement ; ni balles, ni coups, ni voitures ne les touchent. Aucun logo : le nom Pralus n'existe que dans les textes.
+- **Interrupteur** : `-Story=0` retire la mission et ses gens. Journal : `story: ...`.
+- **Critère** : jouée du début à la fin en moins de dix minutes, trois fois sur trois, sans blocage ; reprise après une mort
+  et après une arrestation ; gagnée au moins une fois par un pilote lent (`-MissionTestKmh=25`). Ni compilée ni jouée à l'écriture.
 
 ## Activité 1 : braquer la boutique (`act_holdup_shop`)
 
@@ -97,8 +127,14 @@ Le braquage demande le restaurant ouvert et sa caisse : il n'est proposé qu'ave
 `-SkipTitle -MissionTest [-MissionTestRuns=3] [-MissionTestOnly=<id>] [-MissionTestQuit]` (`GTPMissionTest.h`) joue
 chaque activité proposée jusqu'au bout, trois fois : à pied par les trottoirs jusqu'au départ, la touche E, puis ce que
 l'écran demande, à pied ou au volant. Il en abandonne ensuite une avec les touches, et meurt au milieu d'une autre. Une
-ligne par partie, puis `mission test: <id> 3/3 done` et `mission test: over, 9/9 plays done, give up ok, death ok`.
+ligne par partie, puis `mission test: <id> 3/3 done` et `mission test: over, 12/12 plays done, give up ok, death ok`.
 Critère : trois sur trois, sinon l'activité va dans `HeldBack`.
+
+La mission d'histoire est jouée comme les autres (donc 12 parties), d'une façon différente à chaque tour : 1. tout droit ;
+2. il meurt dans la fuite puis réessaie avec Entrée, et passe les répliques avec la touche ; 3. il s'arrête, se fait arrêter,
+puis réessaie. `-MissionTestTrips=0` : tout droit à chaque fois. `-MissionTestKmh=<n>` : sa vitesse (45), 25 pour quelqu'un
+de lent. Seule : `-MissionTestOnly=story_pralus_van`. Journal : `mission test: lost in the chase (...)`, `taken up again at
+objective 1`, `heard out in N s, N person(s) there`.
 
 **La voiture d'une mission n'est plus laissée dans une impasse** (25/12). Le troisième contre-la-montre a été perdu contre
 des murs : sa voiture était garée dans la rue qui finit au bord de la carte à l'ouest de la place Bellecour, le nez vers le bout,

@@ -36,6 +36,7 @@
 #include "GTPPersonColours.h"
 #include "GTPWalkFlow.h"
 #include "GTPDriverLook.h"
+#include "GTPStory.h"
 #include "GTPLog.h"
 #include "GTPImpactLogic.h"
 #include "GTPPedestrians.h"
@@ -374,6 +375,7 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	if (bAssembled)
 	{
 		UGTPDriverLookComponent::Dresser().BindUObject(this, &UGTPCrowdSubsystem::DressFromCitySample);
+		UGTPStorySubsystem::Dresser().BindUObject(this, &UGTPCrowdSubsystem::DressCharacter);
 	}
 	// Hear the shots even when no near character could be dressed (no mesh yet): the far crowd still runs.
 	if (UGTPAudioWorld* Audio = InWorld.GetSubsystem<UGTPAudioWorld>())
@@ -389,6 +391,10 @@ void UGTPCrowdSubsystem::Deinitialize()
 	if (UGTPDriverLookComponent::Dresser().IsBoundToObject(this))
 	{
 		UGTPDriverLookComponent::Dresser().Unbind();
+	}
+	if (UGTPStorySubsystem::Dresser().IsBoundToObject(this))
+	{
+		UGTPStorySubsystem::Dresser().Unbind();
 	}
 	if (UGTPAudioWorld* Audio = GetWorld() ? GetWorld()->GetSubsystem<UGTPAudioWorld>() : nullptr)
 	{
@@ -5220,6 +5226,34 @@ void UGTPCrowdSubsystem::GiveColours(AGTPPedestrian* Actor, float Look, bool bWo
 			}
 		}
 	}
+}
+
+bool UGTPCrowdSubsystem::DressCharacter(AGTPPedestrian* Actor, FGTPCharacterLook& Look)
+{
+	if (!Actor || !Idle)
+	{
+		return false;
+	}
+	// What the dice give goes by his number, and the crowd throws them afterwards as if he had never been.
+	const TGuardValue<GTPWalk::FRng> Dice(ReactionRng, GTPWalk::FRng(Look.Number * 2654435761u));
+	const TGuardValue<int32> Sex(NextSex, Look.bWoman ? 1 : 0);
+	const TGuardValue<GTPBodyKinds::EBuild> Build(NextBuild, GTPBodyKinds::EBuild::Normal);
+	const TGuardValue<int32> Hair(NextHair, static_cast<int32>(GTPCrowdHair::None));
+	const TGuardValue<bool> Last(bLastWoman, bLastWoman);
+	const TGuardValue<int32> Head(HeadsDealt[Look.bWoman ? 1 : 0], static_cast<int32>(Look.Number % 1000u));
+	if (!DressFromCitySample(Actor))
+	{
+		return false;
+	}
+	// As the people of the crowd: the bodies of the pack face +Y.
+	float BodyYaw = MeshYawOffset;
+	FParse::Value(FCommandLine::Get(), TEXT("CrowdBodyYaw="), BodyYaw);
+	Actor->GetBody()->SetRelativeRotation(FRotator(0.f, BodyYaw, 0.f));
+	Actor->ApplyLook(1.f, FLinearColor::White, {FName(TEXT("Tint"))});
+	Actor->SetDetail(true, true, -1);
+	Look.Idle = Idle;
+	Look.Where.Z = GroundAt(Look.Where);
+	return true;
 }
 
 bool UGTPCrowdSubsystem::DressFromCitySample(AGTPPedestrian* Actor)

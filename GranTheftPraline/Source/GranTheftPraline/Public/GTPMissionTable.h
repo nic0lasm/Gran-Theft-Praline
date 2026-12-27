@@ -28,10 +28,15 @@ enum class EObjectiveType
 	WaitEvent,
 	/** Be driving the vehicle tagged with the target, bound to the mission from then on. Target "any": any vehicle, none bound. */
 	EnterVehicle,
-	/** Bring the bound vehicle into a zone, whole enough (min_health), not abandoned. */
+	/** Bring the bound vehicle into a zone, whole enough (min_health), not abandoned; with max_stars, not with the police after him. */
 	DeliverVehicle,
-	/** Wanted stars at 0 for hold_s seconds. */
+	/**
+	 * Wanted stars at 0 for hold_s seconds. With hideout=<zone>: or the bound vehicle stopped there for hide_s seconds, and
+	 * the police lose him.
+	 */
 	LoseWanted,
+	/** Come to somebody in a zone, on foot, and hear the lines of dialogue=<id> to their end (GTPDialogue.h). */
+	Talk,
 	Invalid
 };
 
@@ -77,7 +82,21 @@ struct FObjective
 	}
 	/** Param clock=off: the mission's time does not run yet on this objective (a race starts at the wheel, not on foot). */
 	bool ClockRuns() const { return ParamStr("clock") != "off"; }
+	/** The target is a place to go to. */
+	bool GoesToZone() const { return Type == EObjectiveType::GoTo || Type == EObjectiveType::DeliverVehicle || Type == EObjectiveType::Talk; }
+	/** Where the map leads him on this objective, empty when nowhere. */
+	std::string WayZone() const
+	{
+		if (GoesToZone())
+		{
+			return Target;
+		}
+		return Type == EObjectiveType::LoseWanted ? ParamStr("hideout") : ParamStr("search_zone");
+	}
 };
+
+/** The params that name a dialogue: heard as the objective begins, on a talk, once hidden, once away from the police without it. */
+constexpr const char* DialogueParams[] = {"say", "dialogue", "done_hideout", "done_alone"};
 
 struct FMission
 {
@@ -194,6 +213,7 @@ inline EObjectiveType ParseObjectiveType(const std::string& Text)
 	if (Text == "EnterVehicle") return EObjectiveType::EnterVehicle;
 	if (Text == "DeliverVehicle") return EObjectiveType::DeliverVehicle;
 	if (Text == "LoseWanted") return EObjectiveType::LoseWanted;
+	if (Text == "Talk") return EObjectiveType::Talk;
 	return EObjectiveType::Invalid;
 }
 
@@ -376,15 +396,27 @@ inline void LoadTables(const std::string& MissionsCsv, const std::string& Object
 		}
 		for (const FObjective& Objective : Mission.Objectives)
 		{
-			const bool bZoneTarget = Objective.Type == EObjectiveType::GoTo || Objective.Type == EObjectiveType::DeliverVehicle;
-			if (bZoneTarget && !Out.FindZone(Objective.Target))
+			if (Objective.GoesToZone() && !Out.FindZone(Objective.Target))
 			{
 				Out.Errors.push_back("objectives: " + Mission.Id + "#" + std::to_string(Objective.Index) + ": unknown zone '" + Objective.Target + "'");
 			}
-			const std::string Search = Objective.ParamStr("search_zone");
-			if (!Search.empty() && !Out.FindZone(Search))
+			for (const char* Key : {"search_zone", "hideout"})
 			{
-				Out.Errors.push_back("objectives: " + Mission.Id + "#" + std::to_string(Objective.Index) + ": unknown search_zone '" + Search + "'");
+				const std::string Zone = Objective.ParamStr(Key);
+				if (!Zone.empty() && !Out.FindZone(Zone))
+				{
+					Out.Errors.push_back("objectives: " + Mission.Id + "#" + std::to_string(Objective.Index) + ": unknown " + Key + " '" + Zone + "'");
+				}
+			}
+			const std::string Spawn = Objective.ParamStr("spawn_vehicle");
+			const size_t At = Spawn.find('@');
+			if (!Spawn.empty() && (At == std::string::npos || !Out.FindZone(Spawn.substr(At + 1))))
+			{
+				Out.Errors.push_back("objectives: " + Mission.Id + "#" + std::to_string(Objective.Index) + ": bad spawn_vehicle '" + Spawn + "'");
+			}
+			if (Objective.Type == EObjectiveType::Talk && Objective.ParamStr("dialogue").empty())
+			{
+				Out.Errors.push_back("objectives: " + Mission.Id + "#" + std::to_string(Objective.Index) + ": a talk without a dialogue");
 			}
 			if (Objective.Type != EObjectiveType::LoseWanted && Objective.Target.empty())
 			{
@@ -412,6 +444,8 @@ inline std::vector<std::string> MissingStringKeys(const FTables& Tables, const s
 		for (const FObjective& Objective : Mission.Objectives)
 		{
 			Need(Objective.HintKey);
+			Need(Objective.ParamStr("wanted_hint"));
+			Need(Objective.ParamStr("hide_text"));
 		}
 	}
 	return std::vector<std::string>(Missing.begin(), Missing.end());

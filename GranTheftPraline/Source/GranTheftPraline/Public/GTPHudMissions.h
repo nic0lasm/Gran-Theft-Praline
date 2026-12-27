@@ -15,6 +15,7 @@ struct FKey;
  *    the place to go, with the metres left; Backspace or D-pad left, twice, gives up;
  *  - a yellow diamond over the starts within 90 m, and on one: "Commencer : <title>", what it is about and the key,
  *    at the bottom centre; E / D-pad right starts;
+ *  - what is said in a mission of the story (GTPStory.h), at the bottom centre; Enter, or A in a talk, passes to the next line;
  *  - the result card: success with the reward, or failure with the reason and
  *    Retry / Give up (Enter or A / Backspace or B). It goes by itself when no key answers it.
  * Compiles to nothing when GTPMissionSubsystem.h is absent, and does nothing with -Missions=0.
@@ -25,6 +26,9 @@ namespace GTPHudMissions
 	void Update(const UWorld* World, const APlayerController* Controller);
 
 	void Draw(UCanvas* Canvas, const APlayerController* Controller, float Scale);
+
+	/** The picture is dark while the police lose him (hide_text): nothing else is to be drawn over it. */
+	bool HidesAll(const UWorld* World);
 
 	/** An activity was lost by the player's death: its result card says so itself. */
 	bool TellsDeath(const UWorld* World);
