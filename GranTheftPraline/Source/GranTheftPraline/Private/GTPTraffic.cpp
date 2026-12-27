@@ -618,6 +618,7 @@ void UGTPAIDriverComponent::Start(AGTPTrafficNetwork* InNetwork, int32 Lane, int
 	bGivesLaneUp = false;
 	GhostSpeed = 0.f;
 	GhostAlong = 0.f;
+	InsideTime = 0.f;
 	bAtDeadEnd = false;
 	// A car put back on a lane starts calm: pooled in panic, a Kangoo of gate 67 came back three times still
 	// panicking (1.6 times its speed, red lights ignored) and ended nose to nose with a parked car.
@@ -2976,6 +2977,13 @@ void AGTPTrafficNetwork::BeginPlay()
 			: TEXT("nothing undoes a jam (-TrafficUnjam=0)"));
 	}
 	{
+		int32 PartSwitch = bGhostsPart ? 1 : 0;
+		FParse::Value(FCommandLine::Get(), TEXT("GhostsPart="), PartSwitch);
+		bGhostsPart = PartSwitch != 0;
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic: %s"), bGhostsPart ? *FString::Printf(TEXT("two far cars at one place of a lane part, or one is taken away unseen after %.0f s"), GTPGhost::InsideSeconds)
+			: TEXT("two far cars at one place of a lane stay there (-GhostsPart=0)"));
+	}
+	{
 		int32 TurnsSwitch = PersonRules.bAllWaits ? 1 : 0;
 		FParse::Value(FCommandLine::Get(), TEXT("TrafficTurns="), TurnsSwitch);
 		if (TurnsSwitch == 0)
@@ -4048,9 +4056,18 @@ void AGTPTrafficNetwork::Tick(float DeltaSeconds)
 			// A ghost slides through other cars: woken inside one, the solver threw both apart at
 			// up to 128 m/s and one ended wrecked against a wall. It wakes once the place is clear.
 			const AActor* Inside = AIDriver->IsGhost() && !bWantsGhost && bPoolSpawnCheck ? FindCarAt(Car, Car->GetActorTransform()) : nullptr;
+			const float InsideFor = AIDriver->NoteInside(Inside != nullptr, DeltaSeconds);
 			if (Inside)
 			{
 				GTP_TRACE(LogGTPTraffic, TEXT("traffic: %s stays a ghost, inside %s"), *Car->GetName(), *Inside->GetName());
+				if (bGhostsPart && InsideFor > GTPGhost::InsideSeconds && !IsSeenByPlayer(Car->GetActorLocation()))
+				{
+					GTP_TRACE(LogGTPTraffic, TEXT("traffic: %s inside %s for %.0f s, lane %d at %s: taken away out of sight"), *Car->GetName(), *Inside->GetName(), InsideFor,
+						AIDriver->GetLane(), *Car->GetActorLocation().ToCompactString());
+					++RecycledStuck;
+					Recycle(Car);
+					continue;
+				}
 			}
 			else
 			{
@@ -5092,6 +5109,27 @@ float AGTPTrafficNetwork::SecondsOfRedAcross(const FVector& Location, const FVec
 	return bTrafficLights && FindCrossedCars(Location, WalkDirection, JunctionRadiusCm, Junction, Crossed) ? Lights.SecondsOfRed(Junction, Crossed, GetLightTime()) : -1.f;
 }
 
+double AGTPTrafficNetwork::MetresAlongLane(const UGTPAIDriverComponent& Driver) const
+{
+	const AActor* Car = Driver.GetOwner();
+	if (!Car || !Lanes.IsValidIndex(Driver.GetLane()))
+	{
+		return 0.0;
+	}
+	const TArray<FVector>& P = Lanes[Driver.GetLane()].Points;
+	const int32 At = FMath::Clamp(Driver.GetLanePoint(), 0, FMath::Max(P.Num() - 2, 0));
+	double Sum = 0.0;
+	for (int32 K = 0; K < At; ++K)
+	{
+		Sum += FVector::Dist2D(P[K], P[K + 1]);
+	}
+	if (P.Num() >= 2)
+	{
+		Sum += FVector2D::DotProduct(FVector2D(Car->GetActorLocation() - P[At]), FVector2D(P[At + 1] - P[At]).GetSafeNormal());
+	}
+	return Sum * CmToM;
+}
+
 float AGTPTrafficNetwork::GapAlongLanes(const UGTPAIDriverComponent* Driver, float MaxMetres, const AActor** OutWho) const
 {
 	const int32 Lane = Driver ? Driver->GetLane() : INDEX_NONE;
@@ -5111,6 +5149,9 @@ float AGTPTrafficNetwork::GapAlongLanes(const UGTPAIDriverComponent* Driver, flo
 	};
 	const int32 Next = Driver->GetNextLane();
 	const int32 Mine = Driver->GetLanePoint();
+	// A ghost has no probe: it counts in metres, and of two at one place one goes first.
+	const bool bMetres = bGhostsPart && Driver->IsGhost();
+	const double MyMetres = bMetres ? MetresAlongLane(*Driver) : 0.0;
 	float Best = -1.f;
 	for (const TWeakObjectPtr<UGTPAIDriverComponent>& Weak : AIDrivers)
 	{
@@ -5120,7 +5161,12 @@ float AGTPTrafficNetwork::GapAlongLanes(const UGTPAIDriverComponent* Driver, flo
 			continue;
 		}
 		float Along = -1.f;
-		if (Other->GetLane() == Lane && Other->GetLanePoint() > Mine)
+		if (bMetres && Other->GetLane() == Lane)
+		{
+			const double Its = MetresAlongLane(*Other);
+			Along = GTPGhost::GoesFirst(Its, Other->GetUniqueID(), MyMetres, Driver->GetUniqueID()) ? static_cast<float>(Its - MyMetres) : -1.f;
+		}
+		else if (Other->GetLane() == Lane && Other->GetLanePoint() > Mine)
 		{
 			Along = Length(Lane, Mine, Other->GetLanePoint());
 		}

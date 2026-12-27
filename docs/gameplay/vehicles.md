@@ -271,6 +271,12 @@ No water plugin and no physics volume: plain overlap events, nearly free on the 
   (`UGTPAIDriverComponent::GetLimit`): the probe's hit (a car, a pawn, anything else), the queue along the lanes, the
   red light, the stop line of a junction another car crosses, a hold (reaction, stop asked by the player), wedged
   (pushing a second without moving, or backing off).
+- Far cars one in the other: a far car slides without physics and saw the others of its lane by lane points, 3.7 m apart;
+  two at the same point did not see each other. On 27 December three stood so in lane 222, the queue behind them waiting.
+  Now a sliding car counts in metres, and of two at one place one goes first (`GTPGhost::GoesFirst`): three at one place are
+  apart after 6.6 s in `tools/vehicles/ghost_test`. One that still stands inside another near the player for 6 s is taken
+  away when he does not see it: "traffic: X inside Y for 6 s, lane N at P: taken away out of sight". `-GhostsPart=0`: as
+  before. Not yet seen in the game.
 - The road's height under a lane (`GTPStreetHeight.h`, tested by `tools/vehicles/wanted_sim/street_height_test.cpp`): a car
   slid far from the player, a far car, a police car or a roadblock takes its height from a trace started 3 to 5 m above it.
   Started inside a solid volume, such a trace answers with its own start: a car slid through one climbed 3.4 m every

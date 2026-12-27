@@ -83,4 +83,16 @@ namespace GTPGhost
 		return bGhostNow ? DistanceToPlayer > WakeDistance : DistanceToPlayer > GhostDistance;
 	}
 
+	/**
+	 * Which of two cars of one lane goes first: the one further along it (metres from its start), and of two at the very
+	 * same place the one with the lower number. One of them is always first. Counted in lane points, 3.7 m apart, two
+	 * ghosts at the same point did not see each other and stood one in the other for good (27 December, lane 222).
+	 */
+	inline bool GoesFirst(double Metres, unsigned Number, double OtherMetres, unsigned OtherNumber)
+	{
+		return Metres > OtherMetres || (!(OtherMetres > Metres) && Number < OtherNumber);
+	}
+
+	/** Seconds a ghost near the player waits inside another car for the place to clear; then it is taken away, unseen. */
+	constexpr float InsideSeconds = 6.f;
 }

@@ -62,5 +62,55 @@ int main()
 	Check(X < StoppedCarAt - 2.f && X > StoppedCarAt - Settings.SafeGap - 3.f && Speed < 0.1f, "stops behind a stopped car, gap kept");
 	std::printf("final gap %.2f m, speed %.2f m/s\n", StoppedCarAt - X, Speed);
 
+	// Three ghosts at one place of a lane, two more behind: they part, and never stand one in the other again.
+	Check(GTPGhost::GoesFirst(5.0, 7u, 4.9, 1u) && !GTPGhost::GoesFirst(4.9, 1u, 5.0, 7u), "the car further along goes first");
+	Check(GTPGhost::GoesFirst(5.0, 1u, 5.0, 7u) != GTPGhost::GoesFirst(5.0, 7u, 5.0, 1u), "of two at the same place, one goes first");
+	for (int Case = 0; Case < 2; ++Case)
+	{
+		// Case 0: the way ahead is free. Case 1: a red light 40 m on, green after 20 s.
+		constexpr int Many = 5;
+		double At[Many] = {20.0, 20.0, 20.0, 12.0, 8.0};
+		float Goes[Many] = {};
+		double PartedAfter = -1.0;
+		for (int Step = 0; Step < 1200; ++Step)
+		{
+			const double Now = Step * 0.05;
+			double Least = 1.e9;
+			double Next[Many] = {};
+			for (int Car = 0; Car < Many; ++Car)
+			{
+				float Free = Case == 1 && Now < 20.0 && At[Car] < 60.0 ? static_cast<float>(60.0 - At[Car]) : -1.f;
+				for (int Other = 0; Other < Many; ++Other)
+				{
+					if (Other == Car)
+					{
+						continue;
+					}
+					Least = std::fmin(Least, std::fabs(At[Other] - At[Car]));
+					if (GTPGhost::GoesFirst(At[Other], static_cast<unsigned>(Other), At[Car], static_cast<unsigned>(Car)))
+					{
+						const float Gap = std::fmax(0.f, static_cast<float>(At[Other] - At[Car]) - 4.2f);
+						Free = Gap < 40.f && (Free < 0.f || Gap < Free) ? Gap : Free;
+					}
+				}
+				int Closest = 0;
+				const FGTPDriveCommand Command = GTPDrive::Decide(Straight, static_cast<float>(At[Car]), 0.f, 0.f, Goes[Car], 8.3f, Free, Settings, Closest);
+				Goes[Car] = GTPGhost::NextSpeed(Goes[Car], Command.TargetSpeed, 2.f, 6.f, 0.05f);
+				Next[Car] = At[Car] + static_cast<double>(Goes[Car]) * 0.05;
+			}
+			PartedAfter = Least < 4.2 ? -1.0 : (PartedAfter < 0.0 ? Now : PartedAfter);
+			for (int Car = 0; Car < Many; ++Car)
+			{
+				At[Car] = Next[Car];
+			}
+			if (Now > 18.0)
+			{
+				break;
+			}
+		}
+		std::printf("five ghosts, three at one place, %s: apart after %.1f s\n", Case == 0 ? "the way free" : "a red light ahead", PartedAfter);
+		Check(PartedAfter >= 0.0 && PartedAfter < 15.0, "none stands in another after 15 s");
+	}
+
 	return Failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

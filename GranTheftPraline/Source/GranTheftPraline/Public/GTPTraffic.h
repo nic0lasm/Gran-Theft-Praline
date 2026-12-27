@@ -355,6 +355,8 @@ public:
 	 */
 	void SetGhost(bool bInGhost);
 	bool IsGhost() const { return bGhost; }
+	/** Kept a ghost for Seconds more because it stands inside another car (bInside), or not: the seconds in a row. */
+	float NoteInside(bool bInside, float Seconds) { return InsideTime = bInside ? InsideTime + Seconds : 0.f; }
 
 	/** Ghost speed (m/s). */
 	float GetGhostSpeed() const { return GhostSpeed; }
@@ -420,6 +422,8 @@ private:
 	FGTPJunctionClaims Junctions;
 
 	bool bGhost = false;
+	/** Seconds it has been kept a ghost near the player, inside another car. */
+	float InsideTime = 0.f;
 	/** World time its physics went off (the ghost switch on), for the pool's cooldown (AGTPTrafficNetwork::PutAway). */
 	double GhostSince = 0.0;
 	float GhostSpeed = 0.f;      // m/s
@@ -765,6 +769,8 @@ public:
 
 	/** Jams undone (GTPTrafficJam.h); -TrafficUnjam=0: as until 24 December. */
 	bool bUndoJams = true;
+	/** Two ghosts at one place of a lane part (GTPGhost::GoesFirst); -GhostsPart=0: they stay there, as until 27 December. */
+	bool bGhostsPart = true;
 	GTPTrafficJam::FSettings JamRules;
 	/** A driver does not wait for ever for people who cross one after another (GTPPersonAhead::Wait); -TrafficPatience=0: he does, as until 26 December; -TrafficTurns=0: his turn at a junction does not count, as until the 27th. */
 	GTPPersonAhead::FWaitRules PersonRules;
@@ -845,6 +851,9 @@ public:
 	 * bends that a straight probe misses.
 	 */
 	float GapAlongLanes(const UGTPAIDriverComponent* Driver, float MaxMetres, const AActor** OutWho = nullptr) const;
+
+	/** How far Driver's car is along its lane (m), from where it stands and not from its nearest point only. */
+	double MetresAlongLane(const UGTPAIDriverComponent& Driver) const;
 
 	/**
 	 * Car is a car of the traffic its driver left in the street (he ran from a threat or from a crash), empty now.

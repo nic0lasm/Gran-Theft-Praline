@@ -281,6 +281,12 @@ Pas de plugin Water ni de volume physique : de simples événements de chevauche
   (`UGTPAIDriverComponent::GetLimit`) : ce que touche la sonde (une voiture, un pion, autre chose), la file le long des
   voies, le feu rouge, la ligne d'arrêt d'un carrefour qu'une autre voiture traverse, une retenue (réaction, arrêt
   demandé par le joueur), coincée (pousse une seconde sans avancer, ou recule pour se dégager).
+- Voitures lointaines l'une dans l'autre : une voiture lointaine glisse sans physique et voyait les autres de sa voie par
+  points de voie, espacés de 3,7 m ; deux au même point ne se voyaient pas. Le 27 décembre, trois se tenaient ainsi voie 222,
+  la file attendant derrière. Maintenant une voiture qui glisse compte en mètres, et de deux au même endroit l'une passe
+  devant (`GTPGhost::GoesFirst`) : trois au même endroit sont séparées après 6,6 s dans `tools/vehicles/ghost_test`. Celle qui
+  reste 6 s dans une autre près du joueur est retirée quand il ne la voit pas : « traffic: X inside Y for 6 s, lane N at P:
+  taken away out of sight ». `-GhostsPart=0` : comme avant. Pas encore vu dans le jeu.
 - La hauteur de la chaussée sous une voie (`GTPStreetHeight.h`, testé par
   `tools/vehicles/wanted_sim/street_height_test.cpp`) : une voiture qui glisse loin du joueur, une voiture lointaine, une
   voiture de police ou un barrage prennent leur hauteur d'un tracé parti 3 à 5 m au-dessus. Parti de l'intérieur d'un
