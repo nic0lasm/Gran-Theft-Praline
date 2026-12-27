@@ -22,6 +22,7 @@ Steps (idempotent; the only actors touched are those of the outliner folder City
 GTP_PHOTO_FRONTS=0 takes the panels out of the map: nothing else has changed, so the map is then
 as it was. GTP_PHOTO_FRONTS_BLOCKS=ilot-133,ilot-120 limits the run to some blocks,
 GTP_PHOTO_FRONTS_MAX=2048 halves the textures (a quarter of the memory).
+GTP_PHOTO_FRONTS_GLASS=0.6 gives the shop windows back the strong reflections they had (0.2 now).
 GTP_PHOTO_FRONTS_NO_RAYS=rue-archers,coin-archers (or all) leaves those blocks out of the ray
 tracing scene: reflections and bounced light then see the wall of the map behind them. The shop names
 (enseignes-*) are always left out: their one mesh is a flat box over the whole quarter, that every
@@ -69,6 +70,9 @@ ALBEDO = 0.8
 SHOP_DAY_GLOW = 1500.0      # nits for a white pixel, under the locked daylight exposure (EV100 14)
 SHOP_NIGHT_SCREEN = 0.35    # value on screen at night, as in apply_city_materials.lit_by_hour
 WINDOW_NIGHT_SCREEN = 0.30
+# The photograph of a shop window already holds the street it mirrored. At 0.6 the engine laid its own over it: a pale
+# veil by day, and a blurred stain where the hero stands.
+GLASS_SPECULAR = float(os.environ.get("GTP_PHOTO_FRONTS_GLASS", "0.2"))
 LIT_SHARE = 0.33
 
 eal = unreal.EditorAssetLibrary
@@ -152,7 +156,7 @@ def master(name, glass, texture):
     tex = node(unreal.MaterialExpressionTextureSampleParameter2D, parameter_name="Atlas", texture=texture)
     pin(mul(tex, scalar("Albedo", ALBEDO), "RGB"), unreal.MaterialProperty.MP_BASE_COLOR)
     pin(scalar("Roughness", 0.08 if glass else 0.86), unreal.MaterialProperty.MP_ROUGHNESS)
-    pin(scalar("Specular", 0.6 if glass else 0.35), unreal.MaterialProperty.MP_SPECULAR)
+    pin(scalar("Specular", GLASS_SPECULAR if glass else 0.35), unreal.MaterialProperty.MP_SPECULAR)
     weather = weather_module()
     if glass:
         tint = node(unreal.MaterialExpressionVectorParameter, parameter_name="LampTint",
