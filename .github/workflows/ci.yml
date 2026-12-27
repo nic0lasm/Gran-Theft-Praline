@@ -302,6 +302,10 @@ jobs:
           /tmp/sidestep_test
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/roadway_test.cpp -o /tmp/roadway_test
           /tmp/roadway_test
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/crossing_light_test.cpp -o /tmp/crossing_light_test
+          /tmp/crossing_light_test
+          printf '#include "GTPCrossingLight.h"\n#include "GTPRoadSide.h"\nint main() { return 0; }\n' > /tmp/hdr_crossing_light.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_crossing_light.cpp
           printf '#include "GTPSidestep.h"\nint main() { return 0; }\n' > /tmp/hdr_sidestep.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_sidestep.cpp
       - name: The road under a lane, not the cornices and signs above it

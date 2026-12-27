@@ -540,6 +540,26 @@ they turn back after 2 s, and later each time more. In the model, a car across t
 not over after 25 s, now all are. `CrowdRoundCars=0`: as before. Log for both: `crowd: the road: ...` at the start and `crowd: off
 the road: ...`. Test: `tools/pedestrians/roadway_test.cpp`, which takes the walkways and the lanes of a map.
 
+**People go by the lights (`CrowdGreenMan`, 1; `CrowdRoadSides`, 1).** The crowd knew the cars, not their lights: people crossed at
+the red man as soon as no car was within 12 m, and waited at the green one before cars that stood at their light.
+
+- *Which light.* That of the lanes really gone over from kerb to kerb (`GTPCrossingLight.h`, built by `AGTPTrafficNetwork::BuildLights`),
+  not the one the heading points at: the heading gave the light of the other road to 45 of the 162 crossings that have one. The
+  pedestrian lights on their poles ask the same way, so a person and the man lit before them agree.
+- *At the kerb.* They set off at the green man (`UGTPWalkSignalSubsystem::SecondsToCross`, 6 s before the cars go), each after 0.2 to
+  1.6 s, and not at all when what is left does not cover their way (up to 14 s). One in five does not wait when the road is empty: no
+  car on it within 7 s, none within 15 m, those held by their light counted too. Never before a car that comes. A crossing
+  without a light goes by the cars alone, as before.
+- *Away from the crossings.* The walkways of the map run on over the side streets and through some junctions, where no kerb was known:
+  half of the people on a lane were there. The 503 places are found from the lanes at the start (`GTPRoadSide.h`) and people stop
+  there as at a kerb, in rows, with the same rule.
+- *Measured in the model* (`tools/pedestrians/crossing_light_test.cpp`, which takes the walkways and the lanes of a map). A street with
+  cars and people: from 32 to 61 % of the people crossed at the red man, 4 to 16 % now, on an empty road; no longer queue of cars,
+  longest wait 26 s. The real map, 4000 people, 10 minutes: over a lane away from the crossings with the cars let go, 2634 of 5698
+  before, 1 of 5426 now.
+- Either switch at 0: as before. Logs: `crowd: the green man: ...` and `crowd: road sides: ...` at the start, `crowd: the lights: ...`
+  every 10 s; "as it changed" is to stay near 0.
+
 **The foot that is down stays where it landed (`GTPFootHold.h`, tested by `tools/pedestrians/foot_hold_test.cpp`).** A foot slipped 4
 to 5 cm a step on average in the films of 26/12, three quarters of it across the way he goes, hardly less with the walks of
 their own: most steps were clean and one in eight slipped by over 10 cm. Those belong to whoever is moved while his loop

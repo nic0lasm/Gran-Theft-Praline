@@ -30,6 +30,9 @@ public:
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
 
+	/** What the people who cross go by too (UGTPCrowdSubsystem). */
+	float GetSecondsToCross() const { return SecondsToCross; }
+
 protected:
 	/** Folder of the model: its instances are the lights (tools/city/details.py puts one on each kerb of a signalled crossing). */
 	UPROPERTY(Config)

@@ -331,7 +331,7 @@ inline bool MayStopAt(const GTPWalk::FGraph& G, const GTPWalk::FWalker& W, float
 inline bool IsFree(const GTPWalk::FWalker& W, const FErrand& E)
 {
 	return !E.IsOn() && W.Pause <= 0.f && W.PauseAhead == GTPWalk::EPause::None && W.FleeTimeLeft <= 0.f && W.DodgeTimeLeft <= 0.f && W.DodgeReact < 0.f
-		&& W.Down <= 0.f && W.WaitSlot < 0 && W.Ahead < 0 && W.HeldTime <= 0.f;
+		&& W.Down <= 0.f && W.WaitSlot < 0 && W.Ahead < 0 && W.HeldTime <= 0.f && W.CrossingWait <= 0.f;
 }
 
 /** Something happens to him that comes before any errand. */
