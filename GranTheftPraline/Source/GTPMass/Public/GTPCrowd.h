@@ -11,6 +11,7 @@
 #include "GTPErrand.h"
 #include "GTPCrossingLight.h"
 #include "GTPRoadSide.h"
+#include "GTPFirmGround.h"
 #include "GTPRoadway.h"
 #include "GTPRoundCar.h"
 #include "GTPFaceLife.h"
@@ -245,6 +246,8 @@ public:
 	 * Ground height under a person who stood at Reference (cm): the town's surfaces are looked for from Up above it
 	 * downwards, one component after the other, and GTPWalk::PickGround tells the ground from what stands on it or
 	 * hangs over it (a tree, a parasol, a signal pole, a bench). bOutUnderSomething: a surface above was left aside.
+	 * A drop is a hole when the ground goes on around it, and a surface above is the ground when it goes on around him
+	 * (GTPFirmGround.h; CrowdFirmGround=0: neither is looked at).
 	 */
 	float GroundUnder(const FVector& Where, float Reference, float Up, bool* bOutUnderSomething = nullptr) const;
 
@@ -255,6 +258,10 @@ public:
 
 	/** From the move processor, once a frame: people standing well above the player's ground near him, and surfaces left aside. */
 	void ReportGround(int32 High, float Highest, int32 Under);
+
+	/** Every two seconds, for the log: who stands lower than the people around him, within 60 m of the player. */
+	bool WantsStanders(double Now) const { return Now >= NextStanders; }
+	void ReportStanders(const std::vector<GTPFirmGround::FStander>& People, double Now);
 
 	/**
 	 * What the cars are to a crossing (an edge of the graph) right now: CrossingHasCarNear when one is about to go over
@@ -1264,6 +1271,15 @@ private:
 	float HighestNow = 0.f;
 	float HighestEver = 0.f;
 	int32 UnderSomething = 0;
+	bool bFirmGround = true;
+	mutable int32 HolesPassed = 0;
+	mutable int32 BroughtUp = 0;
+	mutable FVector LastBroughtUp = FVector::ZeroVector;
+	double NextStanders = 0.0;
+	int32 LowerNow = 0;
+	int32 MostLower = 0;
+	float LowerMost = 0.f;
+	FVector LowestPlace = FVector::ZeroVector;
 	int32 WithoutBodyNow = 0;
 	int32 MostWithoutBody = 0;
 	int32 NotDrawnNow = 0;

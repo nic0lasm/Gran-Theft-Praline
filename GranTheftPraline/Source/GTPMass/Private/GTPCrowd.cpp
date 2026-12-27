@@ -294,6 +294,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 Flow = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdFlow="), Flow);
 	bFlow = Flow != 0;
+	int32 FirmGround = 1;
+	GTPCrowdSwitch::Read(TEXT("CrowdFirmGround"), FirmGround);
+	bFirmGround = FirmGround != 0;
 	// Crossings: in groups when a car is about to go over one (GTPCrowd.h, CrossingCycleSeconds).
 	int32 CrossingWait = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdCrossingWait="), CrossingWait);
@@ -490,11 +493,37 @@ float UGTPCrowdSubsystem::GroundUnder(const FVector& Where, float Reference, flo
 	{
 		return Reference;
 	}
+	float Height = Heights[Pick];
+	GTPFirmGround::EFound Found = GTPFirmGround::EFound::Picked;
+	if (bFirmGround)
+	{
+		const FCollisionQueryParams Around(SCENE_QUERY_STAT(GTPCrowdGroundAround), false);
+		const auto Look = [World, &Around, &Town](float X, float Y, float Top, float Bottom, float& OutHeight)
+		{
+			FHitResult Met;
+			if (!World->LineTraceSingleByObjectType(Met, FVector(X, Y, Top), FVector(X, Y, Bottom), Town, Around))
+			{
+				return false;
+			}
+			OutHeight = static_cast<float>(Met.ImpactPoint.Z);
+			return true;
+		};
+		Found = GTPFirmGround::Settle(static_cast<float>(Where.X), static_cast<float>(Where.Y), Heights, Pick, Reference, GroundStepUp, Look, Height);
+		if (Found == GTPFirmGround::EFound::Hole)
+		{
+			++HolesPassed;
+		}
+		else if (Found == GTPFirmGround::EFound::Above)
+		{
+			++BroughtUp;
+			LastBroughtUp = FVector(Where.X, Where.Y, Height);
+		}
+	}
 	if (bOutUnderSomething)
 	{
-		*bOutUnderSomething = Pick > 0;
+		*bOutUnderSomething = Pick > 0 && Found != GTPFirmGround::EFound::Above;
 	}
-	return Heights[Pick];
+	return Height;
 }
 
 void UGTPCrowdSubsystem::LookThroughCamera()
@@ -1980,6 +2009,9 @@ void UGTPCrowdSubsystem::LookAtCars()
 	{
 		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: ground: %d people standing more than 1.5 m above the player's ground within 60 m of him now (highest %.1f m); since the start: most at once %d, highest %.1f m, a surface above the ground left aside %d times"),
 			HighNow, HighestNow / 100.f, MostHigh, HighestEver / 100.f, UnderSomething);
+		GTP_TRACE(LogGTPCrowd, TEXT("crowd: firm ground: %s; lower than the people around them within 60 m of the player: %d now, %d at most, the lowest since the start by %.0f cm at (%.0f, %.0f, %.0f); since the start: %d looks into a hole not followed, %d brought up onto the ground, the last at (%.0f, %.0f, %.0f)"),
+			bFirmGround ? TEXT("on") : TEXT("off (CrowdFirmGround=0)"), LowerNow, MostLower, LowerMost, LowestPlace.X, LowestPlace.Y, LowestPlace.Z,
+			HolesPassed, BroughtUp, LastBroughtUp.X, LastBroughtUp.Y, LastBroughtUp.Z);
 		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: bodies: %d full characters; people within %.0f m of the player without one %d now (most %d), of whom not drawn because nearer than %.0f m %d now (most %d); hair in strands to %.0f m and full poses to %.0f m now (shortest %.0f and %.0f)"),
 			NearActors.Num(), NearRadius / 100.f, WithoutBodyNow, MostWithoutBody, GetStandInMinDistance() / 100.f, NotDrawnNow, MostNotDrawn,
 			CrowdGroomDistance * Care / 100.f, 15.f * Care, CrowdGroomDistance * LeastCare / 100.f, 15.f * LeastCare);
@@ -2152,6 +2184,21 @@ void UGTPCrowdSubsystem::ReportGround(int32 High, float Highest, int32 Under)
 	UnderSomething += Under;
 }
 
+void UGTPCrowdSubsystem::ReportStanders(const std::vector<GTPFirmGround::FStander>& People, double Now)
+{
+	NextStanders = Now + 2.0;
+	int32 Lowest = INDEX_NONE;
+	float By = 0.f;
+	LowerNow = GTPFirmGround::CountLower(People, 250.f, 22.f, Lowest, By);
+	MostLower = FMath::Max(MostLower, LowerNow);
+	if (Lowest != INDEX_NONE && By > LowerMost)
+	{
+		const GTPFirmGround::FStander& One = People[static_cast<size_t>(Lowest)];
+		LowerMost = By;
+		LowestPlace = FVector(One.X, One.Y, One.Z);
+	}
+}
+
 void UGTPCrowdSubsystem::ReportCrossings(int32 Waiting, int32 Crossing, float LongestWait, int32 GaveUp)
 {
 	WaitingAtKerb = Waiting;
@@ -2200,6 +2247,8 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 	int32 RoundCar = 0, AtCar = 0, InCar = 0, BackAtCar = 0, SteppedOut = 0, GroundRefused = 0, HeldOut = 0;
 	const bool bCarBody = Crowd->KeepsOutOfCars();
 	int32 High = 0, UnderSomething = 0;
+	std::vector<GTPFirmGround::FStander> Standers;
+	const bool bStanders = Crowd->WantsStanders(Now);
 	float Highest = 0.f;
 	const float PlayerGround = Crowd->GetPlayerGroundZ();
 	// The cars that come fast, put where they are now: they were looked at up to a quarter of a second ago, and a
@@ -2265,7 +2314,7 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 	double SideSeconds = 0.0;
 	Crowd->StartPutting();
 	Query.ForEachEntityChunk(Context, [this, Crowd, &Graph, &Settings, Player, Recycle, Now, &Waiting, &OnCrossing, &GaveUp, &LongestWait,
-		&CarBoxes, &RoundCar, &AtCar, &InCar, &BackAtCar, &SteppedOut, &GroundRefused, &HeldOut, bCarBody, &High, &UnderSomething, &Highest, PlayerGround,
+		&CarBoxes, &RoundCar, &AtCar, &InCar, &BackAtCar, &SteppedOut, &GroundRefused, &HeldOut, bCarBody, &High, &UnderSomething, &Highest, PlayerGround, &Standers, bStanders,
 		&FastCars, bDodge, WaitRoom, DodgeWithin, &InWay, &Leapt, &Ran, &HeldAtKerb, &OnRoad, bTellDrivers, bTellAll,
 		Things, &NoThings, bLife, bEase, &PastThings, &Scratch, &RoundThing, &NoWayPast,
 		bRounds, &Roadway, &RoundRules, &MayGo, &RoadSettings, &Rounds, &GoingRound, &RoundSeconds, &InRoad,
@@ -2620,6 +2669,10 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 				++High;
 				Highest = FMath::Max(Highest, W.GroundZ - PlayerGround);
 			}
+			if (bStanders && FVector::DistSquared2D(W.Location, Player) < FMath::Square(6000.0))
+			{
+				Standers.push_back({static_cast<float>(W.Location.X), static_cast<float>(W.Location.Y), W.GroundZ});
+			}
 #if WITH_GTP_MASSTRAFFIC
 			Publish(Index, W, FVector(D.X, D.Y, 0.f).GetSafeNormal2D() * W.Speed, R.bWaitingToCross);
 #endif
@@ -2634,6 +2687,10 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 	Crowd->ReportRounds(Rounds, GoingRound, RoundSeconds * 1000.0);
 	Crowd->ReportThings(RoundThing, NoWayPast);
 	Crowd->ReportGround(High, Highest, UnderSomething);
+	if (bStanders)
+	{
+		Crowd->ReportStanders(Standers, Now);
+	}
 	Crowd->ReportDodges(InWay, Leapt, Ran, HeldAtKerb);
 }
 
