@@ -830,6 +830,9 @@ public:
 	 */
 	bool IsWalkAllowed(const FVector& Location, const FVector& WalkDirection, float JunctionRadiusCm = 2500.f) const;
 
+	/** Seconds the cars crossed by that walk still have a red light; 0 when they do not, negative away from any signalled junction. */
+	float SecondsOfRedAcross(const FVector& Location, const FVector& WalkDirection, float JunctionRadiusCm = 2500.f) const;
+
 	/**
 	 * Free distance (m) along the lanes from Driver to the next AI car on its
 	 * current or next lane, negative if none within MaxMetres. Sees queues on
@@ -1187,6 +1190,8 @@ private:
 	TSubclassOf<ACharacter> LoadedDriverClass;
 
 	void BuildLights();
+	/** The signalled junction nearest to Location within RadiusCm, and the light group of the cars crossed by walking that way there. */
+	bool FindCrossedCars(const FVector& Location, const FVector& WalkDirection, float RadiusCm, int32& OutJunction, int32& OutGroup) const;
 	void UpdateSignalHeads();
 
 	struct FSignalHead

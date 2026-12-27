@@ -265,6 +265,12 @@ public:
 	void SetTimeOfDay(double Hours);
 	double GetTimeOfDay() const { return LocalHours; }
 
+	/**
+	 * Emissive colour that gives a lamp the same look at any hour, Greys times the middle grey of the picture: for a
+	 * material whose emissive is multiplied by EmissiveScale (M_City_Kit).
+	 */
+	float GetLampGlow(float Greys) const;
+
 	/** Local date (time of day is kept). */
 	void SetDate(const FDateTime& Date);
 

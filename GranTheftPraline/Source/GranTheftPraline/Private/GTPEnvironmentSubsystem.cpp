@@ -1367,6 +1367,13 @@ float UGTPEnvironmentSubsystem::ExposureForElevation(float ElevationDeg) const
 	return static_cast<float>(ExposureCurve.Last().Y);
 }
 
+float UGTPEnvironmentSubsystem::GetLampGlow(float Greys) const
+{
+	// Between the two ends the eye may adapt to (ApplyExposure). Middle grey: 0.125 x 2^EV100 nits.
+	const float Eye = PostProcess ? 0.5f * (PostProcess->Settings.AutoExposureMinBrightness + PostProcess->Settings.AutoExposureMaxBrightness) : ExposureTarget;
+	return Greys * 0.125f * FMath::Pow(2.f, Eye) / FMath::Max(1.f, FMath::Lerp(1.f, NightEmissiveScale, NightFactor));
+}
+
 float UGTPEnvironmentSubsystem::Daylight() const
 {
 	return Saturate((static_cast<float>(SunPosition.ElevationDeg) + 6.f) / 12.f);

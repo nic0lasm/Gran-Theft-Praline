@@ -4908,14 +4908,10 @@ void AGTPTrafficNetwork::UpdateSignalHeads()
 	}
 }
 
-bool AGTPTrafficNetwork::IsWalkAllowed(const FVector& Location, const FVector& WalkDirection, float JunctionRadiusCm) const
+bool AGTPTrafficNetwork::FindCrossedCars(const FVector& Location, const FVector& WalkDirection, float RadiusCm, int32& OutJunction, int32& OutGroup) const
 {
-	if (!bTrafficLights)
-	{
-		return true;
-	}
 	const int32* Nearest = nullptr;
-	double Best = FMath::Square(static_cast<double>(JunctionRadiusCm));
+	double Best = FMath::Square(static_cast<double>(RadiusCm));
 	for (const TPair<int32, FVector>& Centre : JunctionCentres)
 	{
 		const double D = FVector::DistSquared2D(Centre.Value, Location);
@@ -4925,19 +4921,30 @@ bool AGTPTrafficNetwork::IsWalkAllowed(const FVector& Location, const FVector& W
 			Nearest = &Centre.Key;
 		}
 	}
-	if (!Nearest)
-	{
-		return true;
-	}
-	const float* Axis = JunctionAxis.Find(*Nearest);
+	const float* Axis = Nearest ? JunctionAxis.Find(*Nearest) : nullptr;
 	if (!Axis)
 	{
-		return true;
+		return false;
 	}
 	// Walking along group 0's axis crosses group 1's roads, and the other way round.
 	const float Walk = FMath::Atan2(static_cast<float>(WalkDirection.Y), static_cast<float>(WalkDirection.X));
-	const int32 Crossed = FMath::Abs(FMath::Cos(Walk - *Axis)) >= 0.7071f ? 1 : 0;
-	return Lights.WalkAllowed(*Nearest, Crossed, GetLightTime());
+	OutJunction = *Nearest;
+	OutGroup = FMath::Abs(FMath::Cos(Walk - *Axis)) >= 0.7071f ? 1 : 0;
+	return true;
+}
+
+bool AGTPTrafficNetwork::IsWalkAllowed(const FVector& Location, const FVector& WalkDirection, float JunctionRadiusCm) const
+{
+	int32 Junction = INDEX_NONE;
+	int32 Crossed = 0;
+	return !bTrafficLights || !FindCrossedCars(Location, WalkDirection, JunctionRadiusCm, Junction, Crossed) || Lights.WalkAllowed(Junction, Crossed, GetLightTime());
+}
+
+float AGTPTrafficNetwork::SecondsOfRedAcross(const FVector& Location, const FVector& WalkDirection, float JunctionRadiusCm) const
+{
+	int32 Junction = INDEX_NONE;
+	int32 Crossed = 0;
+	return bTrafficLights && FindCrossedCars(Location, WalkDirection, JunctionRadiusCm, Junction, Crossed) ? Lights.SecondsOfRed(Junction, Crossed, GetLightTime()) : -1.f;
 }
 
 float AGTPTrafficNetwork::GapAlongLanes(const UGTPAIDriverComponent* Driver, float MaxMetres, const AActor** OutWho) const
