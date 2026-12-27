@@ -75,6 +75,8 @@ private:
 	bool StepTrip(UGTPMissionSubsystem& Missions, APawn& Pawn);
 	/** Lost as intended: the card, answered with the key that tries again once he is on his feet. */
 	void StepRetry(APawn& Pawn);
+	/** Arrested, and not yet put at the station. */
+	bool IsBeingTaken();
 	/** Slows down for a stop at Goal. True once he is to stand still. */
 	bool StopsAt(AGTPVehicle& Car, const FVector& Goal, float RadiusCm);
 	/** One frame of a walk to Goal: along the walkways, round what stands in the way. */
@@ -156,6 +158,7 @@ private:
 	/** The police were seen to, near the hideout of this play. */
 	bool bChasedIn = false;
 	double LostAt = 0.0;
+	double TakenUntil = 0.0;
 	double HeardSince = 0.0;
 	double NextSkip = 0.0;
 	/** Seconds the clock of the activity leaves him; negative: no clock runs. */

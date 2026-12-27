@@ -69,10 +69,12 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
 - **The van**: parked in rue Édouard-Herriot, just past the junction of rue des Archers, where a queue blocked the way out, then brought against the
   kerb (`GTPKerbSide.h`, by the walkways of the passers-by) when nothing is in the way; the delivery man stands on that
   pavement. Log: `mission: the car goes against the kerb` and `story: beside the car, on the pavement`.
+- **Delivered from a queue**: stopped for 4 s within 60 m of the end, or come on foot with the van left within 60 m, it is
+  delivered (`near_m`, `near_s`, `done_near`): Lulu says to leave it there. One night test never ended, 36 m away.
 - **The ground under people**: looked for within 1.5 m of the player's street, else the person waits for him to come nearer;
   looked at again until he is 25 m away. At the wheel the street was taken 90 cm too low: Lulu was put 6 m under rue de la
   Barre (first game played). Log: `story: ... waits`, `story: ... set down again`.
-- **Night at Nono's**: a lamp on the wall behind him and a little light before him (`lamp` in `people.csv`, in lumens), lit
+- **Night**: by Lulu, at the foot of the statue, some light and no lamp to be seen (no wall within 4.5 m). At Nono's, a lamp on the wall behind him and a little light before him (`lamp` in `people.csv`, in lumens), lit
   with the street lamps. Log: `story: a lamp of ...`.
 - **Failure**: arrested, dead, van destroyed, under 20 % health or left over 150 m away for 25 s. Retry takes up the theft
   again, with a van in its place. No clock. A game left in the middle offers it again from Lulu.
@@ -142,7 +144,7 @@ With `-Story=1` the story mission is played with the others (12 plays then, 9 wi
 chase, tries again with Enter, and passes the lines with the key; 3. he stops, is arrested, and tries again.
 `-MissionTestTrips=0`: straight through each time. `-MissionTestKmh=<n>`: how fast he drives (45), 25 for somebody slow. By
 itself: `-Story=1 -MissionTestOnly=story_pralus_van`. 60 m from Nono's the police are put after him again when he had lost
-them, so that the hideout is seen with them there. The time said at the end sets apart that of the failure asked for. Log: `mission test: lost in the chase (...)`, `taken up again at objective 1`,
+them, and he waits for the end of an arrest before the next play, so that the hideout is seen with them there. The time said at the end sets apart that of the failure asked for. Log: `mission test: lost in the chase (...)`, `taken up again at objective 1`,
 `heard out in N s, N person(s) there`.
 
 **The car of a mission is not left in a dead end** (25/12). The third time trial was lost against walls: its car had been

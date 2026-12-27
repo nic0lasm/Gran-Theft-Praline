@@ -293,7 +293,7 @@ public:
 		}
 		if (Satisfied(Objective, Ctx, Dt))
 		{
-			Say(Objective, "done_alone");
+			Say(Objective, bLeftNear ? "done_near" : "done_alone");
 			Advance();
 		}
 	}
@@ -540,6 +540,7 @@ private:
 		bWayToHideout = false;
 		bAlone = false;
 		bToldAlone = false;
+		bLeftNear = false;
 		if (Objective.bCheckpoint && ObjectiveIndex > CheckpointObjective)
 		{
 			CheckpointObjective = ObjectiveIndex;
@@ -570,6 +571,37 @@ private:
 		return DX * DX + DY * DY <= Zone->RadiusM * Zone->RadiusM;
 	}
 
+	/** In the zone at the wheel; or near enough (near_m), stopped in a queue he cannot leave, or gone on by foot. */
+	bool Delivered(const FObjective& Objective, const FContext& Ctx, float Dt)
+	{
+		const FZone* Zone = Tables->FindZone(Objective.Target);
+		const float Near = Objective.Param("near_m", 0.f);
+		if (!Zone || HeldByPolice(Objective, Ctx) || Ctx.VehicleHealth < Objective.Param("min_health", 0.f))
+		{
+			HoldTime = 0.f;
+			return false;
+		}
+		if (!Ctx.bInVehicle)
+		{
+			bLeftNear = Near > 0.f && Ctx.BoundVehicleDistM >= 0.f && Ctx.BoundVehicleDistM <= Near && InZone(Objective.Target, Ctx);
+			return bLeftNear;
+		}
+		if (Ctx.VehicleTag != BoundVehicle)
+		{
+			HoldTime = 0.f;
+			return false;
+		}
+		if (InZone(Objective.Target, Ctx))
+		{
+			return true;
+		}
+		const float DX = Ctx.X - Zone->X, DY = Ctx.Y - Zone->Y;
+		const bool bHeldUp = Near > 0.f && DX * DX + DY * DY <= Near * Near && Ctx.SpeedKmh <= 5.f;
+		HoldTime = bHeldUp ? HoldTime + Dt : 0.f;
+		bLeftNear = bHeldUp && HoldTime >= Objective.Param("near_s", 4.f);
+		return bLeftNear;
+	}
+
 	bool Satisfied(const FObjective& Objective, const FContext& Ctx, float Dt)
 	{
 		switch (Objective.Type)
@@ -592,7 +624,7 @@ private:
 			}
 			return false;
 		case EObjectiveType::DeliverVehicle:
-			return !HeldByPolice(Objective, Ctx) && Ctx.bInVehicle && Ctx.VehicleTag == BoundVehicle && Ctx.VehicleHealth >= Objective.Param("min_health", 0.f) && InZone(Objective.Target, Ctx);
+			return Delivered(Objective, Ctx, Dt);
 		case EObjectiveType::LoseWanted:
 			HoldTime = Ctx.Stars == 0 ? HoldTime + Dt : 0.f;
 			return Ctx.Stars == 0 && HoldTime >= Objective.Param("hold_s", 0.f);
@@ -657,6 +689,8 @@ private:
 	/** With hide_always: the police have lost him by themselves; and he has heard about it. */
 	bool bAlone = false;
 	bool bToldAlone = false;
+	/** Delivered from near and not in the zone. */
+	bool bLeftNear = false;
 	std::string BoundVehicle;
 	std::string FailReason;
 	std::map<std::string, int> Completions;

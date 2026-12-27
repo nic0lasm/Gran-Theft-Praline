@@ -538,6 +538,7 @@ static void TestVan(const std::string& Dir)
 	R.Tick(2.1f, Ctx);
 	CHECK(Has(R.TakeCommands(), ECommand::LosePolice) && R.GetObjectiveIndex() == 4);
 	Ctx.Stars = 0;
+	Ctx.SpeedKmh = 30.f;
 	R.Tick(0.1f, Ctx);
 	Out = R.TakeCommands();
 	CHECK(Get(Out, ECommand::SetWaypoint)->Key == "z_van_end" && Get(Out, ECommand::ShowObjective)->Key == "objective.van.deliver");
@@ -598,6 +599,52 @@ static void TestVan(const std::string& Dir)
 	Ctx.BoundVehicleDistM = 200.f;
 	R.Tick(26.f, Ctx);
 	CHECK(R.GetStatus() == EStatus::Failed && R.GetFailReason() == "vehicle_abandoned");
+	// Nothing keeps it from being offered again once the card of a failure is gone.
+	CHECK(!R.CannotStartReason("nothing").empty());
+	R.Abort();
+	CHECK(R.CannotStartReason("story_pralus_van").empty());
+
+	// Held up in the queue before the end (27 December, 47 m and 36 m from it): stopped there it is taken; or he comes on foot.
+	for (const bool bOnFoot : {false, true})
+	{
+		CHECK(R.Start("story_pralus_van"));
+		R.Tick(0.1f, At(T, "z_lulu"));
+		R.OnEvent({"dialogue.done", "dlg_van_job", 0.f});
+		R.TakeCommands();
+		Ctx = Steal();
+		Ctx.X = Hideout->X;
+		Ctx.Y = Hideout->Y;
+		Ctx.SpeedKmh = 0.f;
+		R.Tick(2.1f, Ctx);
+		CHECK(R.GetObjectiveIndex() == 4);
+		R.TakeCommands();
+		Ctx.Stars = 0;
+		Ctx.X = 171.4f;
+		Ctx.Y = -554.9f;
+		Ctx.SpeedKmh = 20.f; // drives by
+		R.Tick(10.f, Ctx);
+		CHECK(R.GetObjectiveIndex() == 4);
+		Ctx.SpeedKmh = 0.f;
+		R.Tick(3.f, Ctx);
+		CHECK(R.GetObjectiveIndex() == 4);
+		if (bOnFoot)
+		{
+			Ctx.bInVehicle = false;
+			Ctx.VehicleTag.clear();
+			Ctx.BoundVehicleDistM = 40.f;
+			R.Tick(1.f, Ctx);
+			CHECK(R.GetObjectiveIndex() == 4); // out of it, and not there yet
+			Ctx.X = End->X;
+			Ctx.Y = End->Y;
+			Ctx.BoundVehicleDistM = 90.f;
+			R.Tick(1.f, Ctx);
+			CHECK(R.GetObjectiveIndex() == 4); // left too far
+			Ctx.BoundVehicleDistM = 47.f;
+		}
+		R.Tick(1.5f, Ctx);
+		CHECK(R.GetObjectiveIndex() == 5 && Get(R.TakeCommands(), ECommand::StartDialogue)->Key == "dlg_van_near");
+		R.Abort();
+	}
 }
 
 static GTPDialogue::FBook LoadBook(const std::string& Dir)

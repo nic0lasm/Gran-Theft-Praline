@@ -47,6 +47,8 @@ namespace
 	constexpr double HeardFrom = 5000.0;
 	/** Nearer than this the ground under him is looked at a last time; this near he comes even where none is found (cm). */
 	constexpr double GroundSure = 2500.0;
+	/** The wall a lamp hangs on is this near behind him (cm); further, in the open, there is its light and no lamp to be seen. */
+	constexpr double WallReach = 450.0;
 	constexpr float CapsuleRadius = 32.f;
 	constexpr float CapsuleHalf = 90.f;
 
@@ -298,7 +300,7 @@ void UGTPStorySubsystem::HangLamp(AActor& Stand, const FVector& Where, float Yaw
 	const FVector High = Where + FVector(0.0, 0.0, 380.0);
 	FHitResult Wall;
 	const FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPStoryLamp), false);
-	const bool bWall = World->LineTraceSingleByObjectType(Wall, High, High - Front * 700.0, FCollisionObjectQueryParams(ECC_WorldStatic), Params);
+	const bool bWall = World->LineTraceSingleByObjectType(Wall, High, High - Front * WallReach, FCollisionObjectQueryParams(ECC_WorldStatic), Params);
 	const FVector Globe = bWall ? FVector(Wall.ImpactPoint) + Front * 40.0 : High - Front * 150.0;
 	const auto Light = [&Stand, Environment](const FVector& At, float Power, float Reach)
 	{

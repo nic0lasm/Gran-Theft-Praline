@@ -28,7 +28,10 @@ enum class EObjectiveType
 	WaitEvent,
 	/** Be driving the vehicle tagged with the target, bound to the mission from then on. Target "any": any vehicle, none bound. */
 	EnterVehicle,
-	/** Bring the bound vehicle into a zone, whole enough (min_health), not abandoned; with max_stars, not with the police after him. */
+	/**
+	 * Bring the bound vehicle into a zone, whole enough (min_health), not abandoned; with max_stars, not with the police after
+	 * him. With near_m: or held up that near to it, stopped for near_s seconds, or come on foot with the vehicle left that near.
+	 */
 	DeliverVehicle,
 	/**
 	 * Wanted stars at 0 for hold_s seconds. With hideout=<zone>: or the bound vehicle stopped there for hide_s seconds, and
@@ -97,7 +100,7 @@ struct FObjective
 };
 
 /** The params that name a dialogue: heard as the objective begins, on a talk, once hidden, once away from the police without it. */
-constexpr const char* DialogueParams[] = {"say", "dialogue", "done_hideout", "done_alone"};
+constexpr const char* DialogueParams[] = {"say", "dialogue", "done_hideout", "done_alone", "done_near"};
 
 struct FMission
 {

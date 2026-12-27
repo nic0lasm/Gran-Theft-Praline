@@ -69,10 +69,12 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
 - **La camionnette** : garée rue Édouard-Herriot, juste après le carrefour de la rue des Archers, où une file bloquait le départ, puis poussée contre le
   trottoir (`GTPKerbSide.h`, d'après les chemins des passants) si rien ne gêne ; le livreur se tient sur ce trottoir. Journal :
   `mission: the car goes against the kerb` et `story: beside the car, on the pavement`.
+- **La livraison dans une file** : arrêté 4 s à moins de 60 m de l'arrivée, ou venu à pied avec la camionnette laissée à moins
+  de 60 m, c'est livré (`near_m`, `near_s`, `done_near`) : Lulu dit de la laisser là. Un essai de nuit n'en finissait pas, à 36 m.
 - **Le sol sous les gens** : cherché à moins de 1,5 m de la rue du joueur, sinon la personne attend qu'il approche ; regardé
   à nouveau jusqu'à 25 m. Au volant, la rue était prise 90 cm trop bas : Lulu a été posée 6 m sous la rue de la Barre
   (premier essai en jeu). Journal : `story: ... waits`, `story: ... set down again`.
-- **La nuit chez Nono** : une lampe au mur derrière lui et un peu de lumière devant lui (`lamp` de `people.csv`, en lumens),
+- **La nuit** : chez Lulu, au pied de la statue, un peu de lumière sans lampe visible (pas de mur à moins de 4,5 m). Chez Nono, une lampe au mur derrière lui et un peu de lumière devant lui (`lamp` de `people.csv`, en lumens),
   allumées avec les lampes de la rue. Journal : `story: a lamp of ...`.
 - **Échec** : arrêté, mort, camionnette détruite, sous 20 % de santé ou laissée à plus de 150 m pendant 25 s. Réessayer
   reprend au vol, avec une camionnette à sa place. Pas de chronomètre. Une partie quittée en cours est reproposée depuis Lulu.
@@ -142,7 +144,7 @@ Avec `-Story=1`, la mission d'histoire est jouée comme les autres (donc 12 part
 2. il meurt dans la fuite puis réessaie avec Entrée, et passe les répliques avec la touche ; 3. il s'arrête, se fait arrêter,
 puis réessaie. `-MissionTestTrips=0` : tout droit à chaque fois. `-MissionTestKmh=<n>` : sa vitesse (45), 25 pour quelqu'un
 de lent. Seule : `-Story=1 -MissionTestOnly=story_pralus_van`. À 60 m de chez Nono la police est
-remise à ses trousses s'il l'avait semée, pour que la cachette soit vue avec elle. Le temps dit à la fin sépare celui de l'échec voulu. Journal : `mission test: lost in the chase (...)`, `taken up again at
+remise à ses trousses s'il l'avait semée, et il attend la fin d'une arrestation avant la partie suivante, pour que la cachette soit vue avec elle. Le temps dit à la fin sépare celui de l'échec voulu. Journal : `mission test: lost in the chase (...)`, `taken up again at
 objective 1`, `heard out in N s, N person(s) there`.
 
 **La voiture d'une mission n'est plus laissée dans une impasse** (25/12). Le troisième contre-la-montre a été perdu contre

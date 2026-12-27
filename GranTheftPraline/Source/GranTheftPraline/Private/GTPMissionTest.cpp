@@ -522,12 +522,21 @@ bool UGTPMissionTest::StepTrip(UGTPMissionSubsystem& Missions, APawn& Pawn)
 	return true;
 }
 
+bool UGTPMissionTest::IsBeingTaken()
+{
+	// The end of an arrest puts him at the station. Moved to a start before it, he was taken away from there and waited for an
+	// offer 190 m further (26 December, by night): getting out of the car gives him his feet back sooner than the police do.
+	const UGTPWantedComponent* Police = UGTPWantedComponent::Find(this);
+	TakenUntil = Police && Police->GetBustedBannerTime() > 0.f ? LastTime + 1.0 : TakenUntil;
+	return LastTime < TakenUntil;
+}
+
 void UGTPMissionTest::StepRetry(APawn& Pawn)
 {
 	AGTPPlayerController* PC = GetController();
 	const ACharacter* Character = Cast<ACharacter>(&Pawn);
 	const UGTPHealthComponent* Health = Character ? Character->FindComponentByClass<UGTPHealthComponent>() : nullptr;
-	if (PC && Character && !(Health && Health->IsDead()) && !PC->IsMoveInputIgnored() && LastTime - LostAt > 2.5 && LastTime >= NextKey)
+	if (!IsBeingTaken() && PC && Character && !(Health && Health->IsDead()) && !PC->IsMoveInputIgnored() && LastTime - LostAt > 2.5 && LastTime >= NextKey)
 	{
 		NextKey = LastTime + 2.0;
 		TapKey(EKeys::Enter);
@@ -809,6 +818,10 @@ bool UGTPMissionTest::Tick(float DeltaTime)
 			return true;
 		}
 		const UGTPHealthComponent* Health = Character ? UGTPHealthComponent::Find(Character) : nullptr;
+		if (IsBeingTaken())
+		{
+			return true;
+		}
 		if (!Character || (Health && Health->IsDead()) || PC->IsMoveInputIgnored() || Since() < 2.0)
 		{
 			return true;
@@ -855,6 +868,12 @@ bool UGTPMissionTest::Tick(float DeltaTime)
 	}
 
 	case EPhase::Begin:
+		if (const FVector* Spot = StartSpots.Find(Id); Spot && !Missions->HasActiveMission() && Character && FVector::Dist2D(*Spot, Character->GetActorLocation()) > 1500.0)
+		{
+			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: %s, moved %.0f m from its start while he waits there, back to it"), *Id.ToString(), FVector::Dist2D(*Spot, Character->GetActorLocation()) / 100.0);
+			Go(EPhase::Leave);
+			return true;
+		}
 		if (Missions->HasActiveMission())
 		{
 			const UGTPWalletSubsystem* Wallet = UGTPWalletSubsystem::Get(this);
