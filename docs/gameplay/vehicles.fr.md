@@ -807,7 +807,8 @@ demande une voie entière libre à gauche).
 - **Ce qui change** (trois règles, chacune avec son interrupteur) :
   - une voiture arrêtée depuis 2 s derrière une voiture, une file, une personne ou un objet rend le
     carrefour devant elle et le redemande quand elle repart (`FGTPJunctionClaims::HeldUpSeconds` ;
-    `-TrafficJunctionGiveBack=0` : elle le garde, comme jusqu'au 106) ;
+    `-TrafficJunctionGiveBack=0` : elle le garde, comme jusqu'au 106) ; plus une fois
+    son capot au-delà de la ligne (`KeepWithin`, 27/12) ;
   - les voitures évitent une voie tenue (`GTPTrafficHeld.h`) : une voiture arrêtée depuis 30 s derrière
     une autre ou une file (un feu rouge tient une file 22 s), ou depuis 8 s derrière une chose immobile
     sans place pour la contourner, le dit ; pendant 20 s après le dernier signalement, aucune voiture ne

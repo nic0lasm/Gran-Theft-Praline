@@ -665,6 +665,22 @@ passage, then about 1 (who walks into the flank of a car that goes by). A passag
 everybody; 11 to 14 s with the crossings only. Not compiled nor seen in the game when written. The log lines "traffic people:"
 and "traffic heads" say how far the person is from the middle of the car's way and how long the driver has waited for people.
 
+**His turn, whoever comes** (27/12, the same place: still 139 s for a person). The log said "0 s of it for people" of nearly every
+driver who had stood a minute: his patience did not start again, it did not run, as the junction ahead was in use or a car stood
+near. When his turn came people were before him, and he gave it away. Now:
+- all he waits counts, for people, for his turn at a junction, for the car before the people; not a red light, where they have
+  the green man. After 3 s his turn finds him ready, and it lasts for 25 m, over the junction (`GTPPersonAhead::FWaitRules`).
+- Who arrives stays at the kerb while such a car is within 6 m of the crossing, before its nose (`GTPWalk::LookAtCarThatComes`), for
+  45 s at the most as before any car; who is on the road goes on. He drives at up to 2.5 m/s among them, and they see his car
+  as they see one that stands: they walk round it, and who stands aside steps further off when it turns towards him.
+- A car whose nose is past its line keeps the junction (`FGTPJunctionClaims::KeepWithin`): it gave it back after 2 s, and the next
+  one came in and stood nose to nose with it. This is what shut the junction for good.
+
+`-TrafficTurns=0`: all of this as before. In a model of the place (four lanes that take turns at the junction, 300 people on the
+installed walkways, 4 times 5 minutes): 53 cars through, then 142; longest stand for a person 130 s, then 39 s, 10 of 260 over 20 s,
+most of these at the line with people passing in between; cars that move 9 %, then 18 %; people seen in a car that rolls 13
+twentieths of a second a passage, then 3. Not compiled nor seen in the game when written.
+
 **The street has a life** (`-CrowdLife=0` as before): out of ten people about three are at something, the others walk
 (`GTPErrand.h`; model `tools/pedestrians/errand_test.cpp`, five minutes of a street of 70 people: 30 to 33 % at something,
 nobody jumps, nobody stands in another). Some stop before a shop window (looked for with three traces towards the fronts: the

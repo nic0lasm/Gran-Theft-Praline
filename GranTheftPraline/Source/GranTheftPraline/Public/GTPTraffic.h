@@ -412,8 +412,10 @@ private:
 	bool bAtDeadEnd = false;
 	float StoppedTime = 0.f;
 	GTPPersonAhead::FWait PersonWait;
-	/** Metres to the nearest of what else stopped it at the last decision (a car, a red light, a junction in use); negative: nothing. */
-	float OtherStopM = -1.f;
+	/** The nearest of what else stopped it at the last decision (a car, a red light, a junction in use). */
+	GTPPersonAhead::FOther OtherStop;
+	/** The log has said that he comes on, once for each turn. */
+	bool bSaidComes = false;
 	FGTPDriveSettings Settings;
 	FGTPJunctionClaims Junctions;
 
@@ -764,7 +766,7 @@ public:
 	/** Jams undone (GTPTrafficJam.h); -TrafficUnjam=0: as until 24 December. */
 	bool bUndoJams = true;
 	GTPTrafficJam::FSettings JamRules;
-	/** A driver does not wait for ever for people who cross one after another (GTPPersonAhead::Wait); -TrafficPatience=0: he does, as until 26 December. */
+	/** A driver does not wait for ever for people who cross one after another (GTPPersonAhead::Wait); -TrafficPatience=0: he does, as until 26 December; -TrafficTurns=0: his turn at a junction does not count, as until the 27th. */
 	GTPPersonAhead::FWaitRules PersonRules;
 	/** What stands in a lane is gone round on a way planned beforehand, or the lane is given up (GTPGoRound.h); -TrafficGoRound=0: as until 25 December. */
 	bool bGoRound = true;

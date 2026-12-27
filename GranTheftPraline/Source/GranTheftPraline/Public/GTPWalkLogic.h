@@ -405,6 +405,7 @@ struct FSettings
 	float CarOutClear = 2.f;        // he comes back once no car has stood behind him for so long
 	float CarOutMost = 40.f;        // or after that
 	float CarComesAhead = 250.f;    // nobody walks this near the nose of a car that comes on (FCarBox::bComes), and who is there steps out at once
+	float CarComesKerb = 600.f;     // and nobody steps off the kerb before it, this near its nose (LookAtCarThatComes); 0: they do
 	float CarTouch = 20.f;          // no step, sideways or to a place at the kerb, takes a walker this near its body (HoldOutOfCar)
 	// A car coming fast at somebody (InTheWay, Dodge): he gets out of its way. Seen DodgeSeconds before its front
 	// reaches him and never further than DodgeReach; "out of its way" is DodgeClear from its flank. Each person takes
@@ -1645,6 +1646,19 @@ inline bool StepOutOfWay(const FGraph& G, FWalker& W, const FCarBox* Cars, int N
 			return false;
 		}
 	}
+	// Its flank comes at him as it turns: further off, away from it.
+	for (int Car = 0; Car < NumCars && S.CarComesKerb > 0.f; ++Car)
+	{
+		const FCarBox& Box = Cars[Car];
+		if (DepthInCar(Box, Pos, S.CarOutLeast - 5.f) > 0.f)
+		{
+			const float Side = (Pos.Y - Box.Center.Y) * Box.Forward.X - (Pos.X - Box.Center.X) * Box.Forward.Y;
+			const float More = Box.HalfWidth + S.CarOutLeast - std::fabs(Side);
+			const float Way = Side >= 0.f ? More : -More;
+			W.OutTo = {W.Out.X - Box.Forward.Y * Way, W.Out.Y + Box.Forward.X * Way};
+			break;
+		}
+	}
 	const float Dx = W.OutTo.X - W.Out.X;
 	const float Dy = W.OutTo.Y - W.Out.Y;
 	const float Left = std::sqrt(Dx * Dx + Dy * Dy);
@@ -1981,6 +1995,34 @@ inline void LookAtCar(const FEdge& Crossing, const FPoint& CarLocation, const FP
 	else if (Gap <= S.CrossingCarNear)
 	{
 		bNear = true;
+	}
+}
+
+/**
+ * The same for a car whose driver has waited long enough and comes on at a walk among people (FCarBox::bComes): who is not
+ * on the road yet stays at the kerb until it has passed, who is on it goes on. One by one they stepped in front of it, and
+ * it stood for ninety of them (quai Jean Moulin, 27 December).
+ */
+inline void LookAtCarThatComes(const FEdge& Crossing, const FPoint& CarLocation, const FPoint& CarForward, float CarRadius, const FSettings& S, bool& bNear, bool& bDangerous)
+{
+	if (S.CarComesKerb <= 0.f)
+	{
+		return;
+	}
+	if (Crossing.Points.size() < 2)
+	{
+		return;
+	}
+	// Not straight on, as for a car that drives: it turns, and where to is not known here. All that is near its nose.
+	const float Ahead = CarRadius + S.CarComesKerb * 0.5f;
+	const FPoint Before{CarLocation.X + CarForward.X * Ahead, CarLocation.Y + CarForward.Y * Ahead};
+	const FPoint& A = Crossing.Points.front();
+	const float Dx = Crossing.Points.back().X - A.X, Dy = Crossing.Points.back().Y - A.Y;
+	const float At = std::max(0.f, std::min(1.f, ((Before.X - A.X) * Dx + (Before.Y - A.Y) * Dy) / std::max(1.f, Dx * Dx + Dy * Dy)));
+	if (Distance(Before, {A.X + Dx * At, A.Y + Dy * At}) < S.CarComesKerb)
+	{
+		bNear = true;
+		bDangerous = true;
 	}
 }
 

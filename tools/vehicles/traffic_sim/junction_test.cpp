@@ -131,6 +131,19 @@ int main()
 		Check(Table.NumCrossing(7) == 1, "HeldUpSeconds < 0: a car in a queue keeps its junction, as until gate 106");
 	}
 	{
+		// Its nose is past the line already: whoever was let in instead stood nose to nose with it (quai Jean Moulin, 27/12).
+		const auto Keeps = [](float Within)
+		{
+			FGTPJunctionTable Table;
+			FGTPJunctionClaims Past;
+			Past.KeepWithin = Within;
+			Past.Update(Table, 1, 7, {0.f, 0.f}, -8.f, 0.f, 2.f, 3.5f, 0.f, 10, false);
+			Past.Update(Table, 1, 7, {0.f, 0.f}, -3.f, 0.f, 0.f, 3.5f, 9.f, 10, true);
+			return Table.NumCrossing(7) == 1;
+		};
+		Check(Keeps(FGTPJunctionClaims().KeepWithin) && !Keeps(0.f), "a car whose nose is past the line keeps the junction however long it stands; KeepWithin 0: it does not");
+	}
+	{
 		// A car stopped at the line by the junction itself (taken by another) is not behind something: it goes on asking.
 		FGTPJunctionTable Table;
 		FGTPJunctionClaims First, Second;

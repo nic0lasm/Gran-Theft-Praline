@@ -747,7 +747,7 @@ lane on the left).
 - **What changed** (three rules, each with its switch):
   - a car that has stood 2 s behind a car, a queue, a person or a thing gives back the junction ahead
     of it and asks again when it moves (`FGTPJunctionClaims::HeldUpSeconds`; `-TrafficJunctionGiveBack=0`:
-    it keeps it, as until gate 106);
+    it keeps it, as until gate 106); not once its nose is past the line (`KeepWithin`, 27/12);
   - the cars keep off a lane that is held (`GTPTrafficHeld.h`): a car that has stood 30 s behind another
     car or a queue (a red light holds a queue 22 s), or 8 s behind a thing that does not move with no
     room to go round it, says so; for 20 s after the last word no car takes that lane at the junction

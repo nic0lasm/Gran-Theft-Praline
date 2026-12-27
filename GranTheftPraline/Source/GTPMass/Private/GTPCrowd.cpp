@@ -34,6 +34,7 @@
 #include "GTPGaze.h"
 #include "GTPHealth.h"
 #include "GTPLetGo.h"
+#include "GTPPersonAhead.h"
 #include "GTPPersonColours.h"
 #include "GTPWalkFlow.h"
 #include "GTPDriverLook.h"
@@ -1919,10 +1920,19 @@ void UGTPCrowdSubsystem::LookAtCars()
 	{
 		const double Reach = FMath::Square(static_cast<double>(CarAvoidDistance));
 		const double Slow = FMath::Square(static_cast<double>(Settings.CrossingCarFastSpeed));
+		const double SlowAmongPeople = FMath::Square(300.0);
 		for (TActorIterator<AGTPVehicle> It(World); It; ++It)
 		{
 			const UPrimitiveComponent* Body = Cast<UPrimitiveComponent>(It->GetRootComponent());
-			if (!Body || FVector::DistSquared2D(It->GetActorLocation(), PlayerLocation) > Reach || It->GetVelocity().SizeSquared2D() > Slow)
+			if (!Body || FVector::DistSquared2D(It->GetActorLocation(), PlayerLocation) > Reach)
+			{
+				continue;
+			}
+			// Its driver has waited long enough: people let him through (GTPPersonAhead::Wait), at his pace too.
+			const UGTPAIDriverComponent* Driver = It->HasAIDriver() ? It->FindComponentByClass<UGTPAIDriverComponent>() : nullptr;
+			const GTPPersonAhead::FWaitRules* const Rules = Driver && Driver->GetNetwork() ? &Driver->GetNetwork()->PersonRules : nullptr;
+			const bool bComes = Rules && Driver->GetPersonWait().Comes(*Rules);
+			if (It->GetVelocity().SizeSquared2D() > (bComes && Rules->bAllWaits ? SlowAmongPeople : Slow))
 			{
 				continue;
 			}
@@ -1930,10 +1940,9 @@ void UGTPCrowdSubsystem::LookAtCars()
 			if (GTPCrowdCars::BoxOf(**It, *Body, Box))
 			{
 				PlayerCarBox = *It == UGameplayStatics::GetPlayerPawn(World, 0) ? StandingCars.Num() : PlayerCarBox;
-				// Its driver has waited long enough: people let him through (GTPPersonAhead::Wait).
-				const UGTPAIDriverComponent* Driver = It->HasAIDriver() ? It->FindComponentByClass<UGTPAIDriverComponent>() : nullptr;
-				Box.bComes = Driver && Driver->GetNetwork() && Driver->GetPersonWait().Comes(Driver->GetNetwork()->PersonRules);
-				bCarComes |= Box.bComes;
+				Box.bComes = bComes;
+				bCarComes |= bComes;
+				Settings.CarComesKerb = Rules && !Rules->bAllWaits ? 0.f : Settings.CarComesKerb;
 				StandingCars.Add(Box);
 			}
 		}
@@ -2069,6 +2078,14 @@ void UGTPCrowdSubsystem::LookAtCars()
 			if (bDangerous)
 			{
 				break;
+			}
+		}
+		for (int32 Car = 0; bCarComes && !bDangerous && Car < StandingCars.Num(); ++Car)
+		{
+			const GTPWalk::FCarBox& Box = StandingCars[Car];
+			if (Box.bComes && FVector::DistSquared2D(FVector(Box.Center.X, Box.Center.Y, 0.f), Mid) < Reach)
+			{
+				GTPWalk::LookAtCarThatComes(Crossing, Box.Center, Box.Forward, Box.HalfLength, Settings, bNear, bDangerous);
 			}
 		}
 		CrossingCars[Edge] = static_cast<uint8>((bNear ? CrossingHasCarNear : 0) | (bDangerous ? CrossingHasCarDangerous : 0));
