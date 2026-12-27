@@ -739,6 +739,15 @@ it in `/Game/MetaHumans/GTP/FarClothes` and never changes the original. Without 
 people as before. Log: "crowd: winter clothes: on, coats dark N, neutral N, vivid N". Checked by `winter_clothes_test.cpp`; neither
 compiled nor seen in the game when written.
 
+**Less black, and folds in it (`CrowdLessBlack`, 1; 0: the first list).** On the films of 26 December nearly everybody is dark on dark, and that dark is
+empty: 0 to 5 of 255 in full daylight, no fold, no seam, a silhouette at night. The list had black at 1.2 % of the light where cotton gives back 3 or 4.
+Dark cloth is now lifted to 3.4 % at least, its hue kept, near and far alike, and the trousers of the pack that hardly shine get the sheen of its
+jeans. Three dark tops in ten are drawn again among the others, and a dark top goes less often over dark trousers: 15 % of the people are dark from
+head to foot instead of 40. Whoever is put in the street is dressed after those within 25 m of him (`UGTPCrowdSubsystem::DressApart`), and a body with
+the top of somebody close by, in the same colours, is not the first one given: in the model 1.2 % of the pairs are alike instead of 6.5. Log: "crowd:
+outfits: N full characters, N dark from head to foot, N pairs dressed alike within 8 m". Criterion on film: black cloth between 15 and 45 of 255 in the
+sun, no pair alike within 8 m on three films of 60 s. Checked by `winter_clothes_test.cpp`. Not compiled nor seen when written.
+
 **They notice the player** (`GTPGaze.h`, `-CrowdNotice=0` as before): on the film he ran past people at less than a metre and
 nobody looked nor moved. Whoever sees him run up steps off his line about a second before (`GTPBodySpace::FromRunner`, 95 cm)
 and goes back afterwards; not who has his back to him. Heads turn to the player who runs within 7 m or stops within 2.2 m, 65

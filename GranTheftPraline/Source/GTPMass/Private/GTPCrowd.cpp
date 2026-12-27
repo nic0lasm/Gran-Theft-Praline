@@ -248,6 +248,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 Winter = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdWinter="), Winter);
 	bWinter = bColours && Winter != 0;
+	int32 LessBlack = 1;
+	GTPCrowdSwitch::Read(TEXT("CrowdLessBlack"), LessBlack);
+	bLessBlack = LessBlack != 0;
 	int32 AllHeads = 1;
 	GTPCrowdSwitch::Read(TEXT("CrowdHeads"), AllHeads);
 	bHeads = AllHeads != 0;
@@ -580,6 +583,7 @@ bool UGTPCrowdSubsystem::PutBack(FGTPCrowdWalkerFragment& Person, GTPWalk::FRng&
 	if (bPut)
 	{
 		const GTPWalk::FPoint Where = Settle(Person);
+		++Person.Visits;
 		++PeopleThere[Ring.PartOf(Graph, Person.Walker)];
 		++PutNow;
 		if (bRunning && WorldNow > PutAnywhereUntil && IsSeen(Where))
@@ -886,7 +890,7 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 		++PeopleOf[static_cast<int32>(Look.Build)];
 		// His clothes by another: neighbours of the crowd are not dressed alike.
 		Look.Wardrobe = static_cast<uint8>(bFarPeople && bWardrobes ? GTPPersonColours::WardrobeOf(FMath::Frac(0.17f + 0.7548777f * static_cast<float>(Index))) : 0);
-		Look.Outfit = GTPWinterClothes::OutfitOf(static_cast<uint32>(Index), Look.FarBody == 1);
+		Look.Outfit = GTPWinterClothes::OutfitOf(static_cast<uint32>(Index), Look.FarBody == 1, bLessBlack);
 		++CoatsWorn[static_cast<int32>(GTPWinterClothes::Tops[Look.Outfit.TopIs].Kind)];
 		const int32 Worn = Look.FarBody + 2 * Look.Wardrobe;
 		UInstancedStaticMeshComponent* Far = GetInstances(Look.FarBody, Look.Wardrobe);
@@ -2261,6 +2265,16 @@ void UGTPCrowdRepresentationProcessor::Execute(FMassEntityManager& EntityManager
 			{
 				continue;
 			}
+			if (L.DressedFor != W.Visits && !L.bNear)
+			{
+				L.DressedFor = W.Visits;
+				if (Crowd->DressesApart())
+				{
+					Crowd->DressApart(L, W.Location);
+					// Told again below, with what he does.
+					L.bFarPlaying = false;
+				}
+			}
 			const bool bHidden = L.bNear || FVector::DistSquared2D(W.Location, Player) < TooNear;
 			const GTPBodyKinds::FSize Size = GTPBodyKinds::FarSizeOf(L.Size, L.Build);
 			const FTransform Transform = bHidden ? PutAway : FTransform(FRotator(0.f, W.Yaw + YawOffset, 0.f), FVector(W.Location.X, W.Location.Y, W.GroundZ), BaseScale * FVector(Size.Side, Size.Front, Size.Up));
@@ -2342,6 +2356,89 @@ void UGTPCrowdRepresentationProcessor::Execute(FMassEntityManager& EntityManager
 }
 
 // ---------------------------------------------------------------- near people (full characters)
+
+void UGTPCrowdSubsystem::DressApart(FGTPCrowdLookFragment& Look, const FVector& Where)
+{
+	constexpr double Round = 2500.0;
+	TArray<const GTPWinterClothes::FOutfit*, TInlineAllocator<48>> Others;
+	for (int32 Index = 0; Index < Entities.Num(); ++Index)
+	{
+		const FGTPCrowdWalkerFragment* Person = WalkerOf(Index);
+		const FGTPCrowdLookFragment* Theirs = Person && Person->Walker.Edge >= 0 && FVector::DistSquared2D(Person->Location, Where) < Round * Round ? LookOf(Index) : nullptr;
+		if (Theirs && Theirs != &Look)
+		{
+			Others.Add(&Theirs->Outfit);
+		}
+	}
+	int32 Fewest = MAX_int32;
+	for (int32 Try = 0; Try < GTPWinterClothes::OutfitTries && Fewest > 0; ++Try)
+	{
+		const GTPWinterClothes::FOutfit Drawn = GTPWinterClothes::OutfitOf(100000u + DressedAnew++, Look.FarBody == 1, bLessBlack);
+		int32 Alike = 0;
+		for (const GTPWinterClothes::FOutfit* Other : Others)
+		{
+			Alike += GTPWinterClothes::AreAlike(Drawn, *Other) ? 1 : 0;
+		}
+		AlikeAvoided += Alike > 0 && Try + 1 < GTPWinterClothes::OutfitTries ? 1 : 0;
+		if (Alike < Fewest)
+		{
+			Fewest = Alike;
+			Look.Outfit = Drawn;
+		}
+	}
+}
+
+bool UGTPCrowdSubsystem::WearsHis(int32 Slot, const GTPWinterClothes::FOutfit& Outfit) const
+{
+	if (!bWinter || !NearOutfit.IsValidIndex(Slot))
+	{
+		return true;
+	}
+	const GTPWinterClothes::FOutfit& Worn = NearOutfit[Slot];
+	return Worn.TopIs == Outfit.TopIs && Worn.BottomIs == Outfit.BottomIs && FMath::IsNearlyEqual(Worn.Top.G, Outfit.Top.G) && FMath::IsNearlyEqual(Worn.Bottom.G, Outfit.Bottom.G);
+}
+
+bool UGTPCrowdSubsystem::WouldBeDouble(int32 Slot, const FVector& Where, const GTPWinterClothes::FOutfit& Outfit) const
+{
+	if (!bWinter || !bLessBlack || !NearTop.IsValidIndex(Slot))
+	{
+		return false;
+	}
+	for (int32 Other = 0; Other < NearEntity.Num(); ++Other)
+	{
+		if (Other != Slot && NearEntity[Other] != INDEX_NONE && NearActors[Other] && NearTop[Other] == NearTop[Slot]
+			&& FVector::DistSquared2D(NearActors[Other]->GetActorLocation(), Where) < FMath::Square(1500.0) && GTPWinterClothes::AreAlike(NearOutfit[Other], Outfit))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void UGTPCrowdSubsystem::SayClothes() const
+{
+	if (!bWinter)
+	{
+		return;
+	}
+	int32 People = 0, AllDark = 0, Alike = 0;
+	for (int32 Slot = 0; Slot < NearEntity.Num(); ++Slot)
+	{
+		if (NearEntity[Slot] == INDEX_NONE || !NearActors.IsValidIndex(Slot) || !NearActors[Slot] || !NearOutfit.IsValidIndex(Slot))
+		{
+			continue;
+		}
+		++People;
+		AllDark += GTPWinterClothes::IsAllDark(NearOutfit[Slot]) ? 1 : 0;
+		for (int32 Other = 0; Other < Slot; ++Other)
+		{
+			Alike += NearEntity[Other] != INDEX_NONE && NearActors[Other] && FVector::Dist2D(NearActors[Slot]->GetActorLocation(), NearActors[Other]->GetActorLocation()) < 800.0
+				&& GTPWinterClothes::AreAlike(NearOutfit[Slot], NearOutfit[Other]) ? 1 : 0;
+		}
+	}
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: outfits: %d full characters, %d dark from head to foot, %d pairs dressed alike within 8 m; %d outfits passed over for a neighbour's since the start%s"), People, AllDark, Alike,
+		AlikeAvoided, bLessBlack ? TEXT("") : TEXT(" (CrowdLessBlack=0: the first list)"));
+}
 
 FGTPCrowdWalkerFragment* UGTPCrowdSubsystem::WalkerOf(int32 EntityIndex)
 {
@@ -2619,6 +2716,8 @@ void UGTPCrowdSubsystem::SetupNearActors(UWorld& InWorld)
 		NextHair = GTPCrowdHair::None;
 		NearTrim.AddDefaulted();
 		NearLast.Add(INDEX_NONE);
+		NearOutfit.AddDefaulted();
+		NearTop.Add(LastTop);
 		NearFreeSince.Add(0.0);
 		NearLegs.AddDefaulted();
 	}
@@ -3457,6 +3556,8 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				NearOwnWalk.RemoveAt(Slot);
 				NearTrim.RemoveAt(Slot);
 				NearLast.RemoveAt(Slot);
+				NearOutfit.RemoveAt(Slot);
+				NearTop.RemoveAt(Slot);
 				NearFreeSince.RemoveAt(Slot);
 				NearLegs.RemoveAt(Slot);
 			}
@@ -3575,6 +3676,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			// asked for again.
 			int32 Best = INDEX_NONE;
 			int32 BestMisfit = 0;
+			const FGTPCrowdWalkerFragment* Person = WalkerOf(EntityIndex);
 			for (int32 Slot = Free; Slot < NearEntity.Num(); ++Slot)
 			{
 				if (NearEntity[Slot] != INDEX_NONE || NearWoman[Slot] != (Far->FarBody == 1))
@@ -3587,7 +3689,8 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 					++SameBodyAgain;
 					break;
 				}
-				const int32 Misfit = 2 * GTPBodyKinds::Misfit(Far->Build, NearBuild[Slot]) + (bSameHair ? HairMisfit(Far->FarBody, Far->Hair, NearHair[Slot]) : 0);
+				const int32 Misfit = 2 * GTPBodyKinds::Misfit(Far->Build, NearBuild[Slot]) + (bSameHair ? HairMisfit(Far->FarBody, Far->Hair, NearHair[Slot]) : 0)
+					+ (Person && WouldBeDouble(Slot, Person->Location, Far->Outfit) ? 3 : 0);
 				if (Best == INDEX_NONE || Misfit < BestMisfit || (Misfit == BestMisfit && bColours && NearFreeSince[Slot] < NearFreeSince[Best]))
 				{
 					Best = Slot;
@@ -3595,8 +3698,9 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				}
 			}
 			Free = Best != INDEX_NONE ? Best : Free;
-			if (bColours && NearLast[Free] != EntityIndex)
+			if (bColours && (NearLast[Free] != EntityIndex || !WearsHis(Free, Far->Outfit)))
 			{
+				NearOutfit[Free] = Far->Outfit;
 				GiveColours(NearActors[Free], Far->Colours, NearWoman[Free], Far->Wardrobe, Far->Outfit);
 			}
 			if (bSameSize && NearLast[Free] != EntityIndex)
@@ -3714,6 +3818,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				bNotice ? TEXT("on") : TEXT("off (-CrowdNotice=0)"), LookedAtPlayer);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: colours: %s; %d bodies put in the colours of their person since the start, %d garments dyed, %d times somebody found his own body again; %d outfits passed over (pink, lilac, lime)"),
 				bColours ? TEXT("the same from afar and near") : TEXT("those of the body (-CrowdColours=0)"), BodiesColoured, GarmentsDyed, SameBodyAgain, LooksPassedOver);
+			SayClothes();
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: builds: %s; %d bodies given since the start, %d of another build for want of a free one"),
 				bBuilds ? TEXT("on") : TEXT("off (-CrowdBuilds=0)"), BodiesGiven, BodiesOfAnotherBuild);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: same hair: %s; bodies given with the hair he had from afar %d, with the same outline %d, with another %d; %d wear far hair now, within %.0f m"),
@@ -5114,6 +5219,9 @@ void UGTPCrowdSubsystem::GiveColours(AGTPPedestrian* Actor, float Look, bool bWo
 	}
 	const FName TileName(TEXT("AtlasSelector"));
 	const FName MainName(TEXT("A_CrowdColor_main"));
+	const FName SheenName(TEXT("A_Spec_RoughDetailHigh"));
+	// What the pack gives its own jeans.
+	constexpr float ClothSheen = 0.2f;
 	const FName OtherNames[2] = {FName(TEXT("A_CrowdColor_var")), FName(TEXT("A_CrowdColor_pattern"))};
 	const GTPPersonColours::FRange Range = GTPPersonColours::InWardrobe(GTPPersonColours::RangeOf(bWoman, bLightClothes, bFewPinks), Wardrobe);
 	const int Shade = GTPCrowdHair::ShadeOf(Look);
@@ -5157,6 +5265,11 @@ void UGTPCrowdSubsystem::GiveColours(AGTPPedestrian* Actor, float Look, bool bWo
 					? (bBottom ? Outfit.Bottom : Outfit.Top)
 					: (bBottom ? GTPPersonColours::Bottom(Look, Range) : GTPPersonColours::Top(Look, Range));
 				Dynamic->SetVectorParameterValue(MainName, FLinearColor(Now.R, Now.G, Now.B, Main.A));
+				if (bWinter && bLessBlack && Made->GetScalarParameterValue(FHashedMaterialParameterInfo(SheenName), Was) && Was < ClothSheen)
+				{
+					// Some trousers of the pack give back next to nothing where they catch the light: the folds go with it.
+					Dynamic->SetScalarParameterValue(SheenName, ClothSheen);
+				}
 				for (const FName& Name : OtherNames)
 				{
 					FLinearColor Other = FLinearColor::Black;
@@ -5329,6 +5442,7 @@ bool UGTPCrowdSubsystem::DressFromCitySample(AGTPPedestrian* Actor)
 		SkinsMatched += Changed > 0 ? 1 : 0;
 		SkinsUnknown += Changed < 0 ? 1 : 0;
 	}
+	LastTop = Clothes.IsValidIndex(0) && Clothes[0] ? Clothes[0]->GetFName() : FName();
 	if (bWantClothes)
 	{
 		WithoutTop += Clothes[0] ? 0 : 1;
@@ -5355,7 +5469,7 @@ bool UGTPCrowdSubsystem::DressFromCitySample(AGTPPedestrian* Actor)
 	{
 		// Somebody who has no person of the crowd (a driver) keeps these.
 		const float Look = ReactionRng.Next();
-		GiveColours(Actor, Look, bFemale, 0, GTPWinterClothes::OutfitOf(static_cast<uint32>(Look * 65536.f), bFemale));
+		GiveColours(Actor, Look, bFemale, 0, GTPWinterClothes::OutfitOf(static_cast<uint32>(Look * 65536.f), bFemale, bLessBlack));
 	}
 	int32 DefaultMaterials = 0;
 	if (FParse::Value(FCommandLine::Get(), TEXT("CrowdDefaultMaterials="), DefaultMaterials) && DefaultMaterials != 0)

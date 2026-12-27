@@ -804,6 +804,16 @@ est un contenu d'Epic, hors de Git : `tools/pedestrians/make_far_clothes.py`, un
 comme avant. Journal : « crowd: winter clothes: on, coats dark N, neutral N, vivid N ». Vérifié par `winter_clothes_test.cpp` ; ni compilé ni
 vu en jeu à l'écriture.
 
+**Moins de noir, et des plis dedans (`CrowdLessBlack`, 1 ; 0 : la première liste).** Sur les films du 26 décembre, presque tout le monde est sombre sur
+sombre, et ce sombre est vide : 0 à 5 sur 255 en plein jour, ni pli ni couture, une silhouette la nuit. La liste avait un noir à 1,2 % de la lumière là
+où le coton en rend 3 ou 4. Le tissu sombre est maintenant relevé à 3,4 % au moins, sa teinte gardée, de près comme de loin, et les pantalons du pack qui
+ne luisent presque pas prennent le reflet de ses jeans. Trois hauts sombres sur dix sont retirés parmi les autres, et un haut sombre va moins souvent
+sur un pantalon sombre : 15 % des gens sont sombres de la tête aux pieds au lieu de 40. Qui est posé dans la rue est habillé d'après ceux qui sont à moins
+de 25 m de lui (`UGTPCrowdSubsystem::DressApart`), et un corps qui porte le même haut que quelqu'un tout près, dans les mêmes couleurs, n'est pas le premier
+donné : dans le modèle, 1,2 % des paires se ressemblent au lieu de 6,5. Journal : « crowd: outfits: N full characters, N dark from head to foot, N pairs
+dressed alike within 8 m ». Critère sur film : un tissu noir entre 15 et 45 sur 255 au soleil, aucune paire semblable à moins de 8 m sur trois films de
+60 s. Vérifié par `winter_clothes_test.cpp`. Ni compilé ni vu à l'écriture.
+
 **Ils remarquent le joueur** (`GTPGaze.h`, `-CrowdNotice=0` comme avant) : sur le film il courait à moins d'un mètre des gens et
 personne ne regardait ni ne bougeait. Qui le voit arriver en courant s'écarte de sa ligne environ une seconde avant
 (`GTPBodySpace::FromRunner`, 95 cm) et revient ensuite ; pas qui lui tourne le dos. Les têtes se tournent vers le joueur qui

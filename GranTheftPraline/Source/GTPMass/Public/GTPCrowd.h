@@ -58,6 +58,8 @@ struct GTPMASS_API FGTPCrowdWalkerFragment : public FMassFragment
 	GTPErrand::FErrand Errand;
 	/** A number between 0 and 1 that is his: what he carries, how he holds his hands. */
 	float Own = 0.f;
+	/** Goes up each time he is put somewhere else: he is somebody new, and is dressed anew (UGTPCrowdSubsystem::DressApart). */
+	uint8 Visits = 0;
 	/** Just put in the street: he may be at something at once. */
 	bool bNewHere = true;
 	/** He let go of it (GTPLetGo.h): he has none until he is somebody new. */
@@ -91,6 +93,8 @@ struct GTPMASS_API FGTPCrowdLookFragment : public FMassFragment
 	uint8 Wardrobe = 0;
 	/** Or, with the winter clothes, his coat and his trousers (GTPWinterClothes.h), told to his far mesh and his near body. */
 	GTPWinterClothes::FOutfit Outfit;
+	/** The visit (FGTPCrowdWalkerFragment::Visits) he was dressed for. */
+	uint8 DressedFor = 0;
 	/** The number his far mesh takes its colours from (GTPPersonColours.h). */
 	float Colours = 0.5f;
 	/** What his far mesh is shown doing (GTPFarPeople), and whether it was ever told. */
@@ -196,6 +200,9 @@ public:
 	float GetFarFrameRate() const { return FarFrameRate; }
 	/** The far material is told the colours of the clothes, after what the person does. */
 	bool TellsClothes() const { return bWinter; }
+	/** New clothes for somebody just put in the street, other than those of the people round there. */
+	bool DressesApart() const { return bWinter && bLessBlack; }
+	void DressApart(FGTPCrowdLookFragment& Look, const FVector& Where);
 	float GetFarWalkSpeed() const { return FarWalkSpeed; }
 
 	/** From the representation processor, once a frame: distant people drawn walking and standing, and those whose loop was changed. */
@@ -667,6 +674,21 @@ private:
 	float HairWasOff = 0.f;
 	/** Who had each near body last: whoever comes back finds his own face again, if nobody took it meanwhile. */
 	TArray<int32> NearLast;
+	/** And in which clothes. */
+	TArray<GTPWinterClothes::FOutfit> NearOutfit;
+	/** The top he was dressed with, by its mesh: two bodies in the same one do not stand next to each other in the same colours. */
+	TArray<FName> NearTop;
+	FName LastTop;
+	/** Would this body be the double of another near by? */
+	bool WouldBeDouble(int32 Slot, const FVector& Where, const GTPWinterClothes::FOutfit& Outfit) const;
+	/** CrowdLessBlack=0: the first list of clothes, and nobody is dressed after his neighbours. */
+	bool bLessBlack = true;
+	uint32 DressedAnew = 0;
+	int32 AlikeAvoided = 0;
+	/** Does this body still wear what the person wears? */
+	bool WearsHis(int32 Slot, const GTPWinterClothes::FOutfit& Outfit) const;
+	/** The criterion, every 10 s: full characters dark from head to foot, and pairs dressed alike within 8 m of each other. */
+	void SayClothes() const;
 	TArray<double> NearFreeSince;
 
 	/** Passers-by's hair is lit by the sun and the sky only: lamps cast no shadow and shone through heads. CrowdHairLamps=1: by lamps too. */
