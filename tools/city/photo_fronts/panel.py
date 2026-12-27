@@ -8,6 +8,7 @@ import numpy as np
 OUT, SUNK, ATTIC, BACK = 0.22, 0.17, -0.12, 0.05   # m: panel, openings, attic strip, depth into the wall behind
 JOIN = 5.0          # m: the ground-floor picture is stretched between the pavement and this level
 SKIRT = 0.30        # m of panel below the pavement
+THIN = 0.30         # m: under what stands out less than that, the light is the wall's (see Mesh.quad)
 PIXEL = 1 / 62.5    # m: the sides of the relief are painted 1.5 pixel inside the outer face
 SLOTS = ("Wall", "Window", "Shop", "Awning")   # Awning: what stands out of the wall, which nothing bumps into
 
@@ -64,11 +65,14 @@ class Mesh:
     def __init__(self):
         self.slots = {s: dict(P=[], N=[], T=[], C=[], I=[]) for s in SLOTS}
 
-    def quad(self, slot, p, n, uv, r=0.0):
+    def quad(self, slot, p, n, uv, r=0.0, light=None):
+        """`n` is the side the face is seen from. `light`: the normal it is lit with, when another one. The street
+        lanterns cast no shadow: one that hangs round the corner, level with the wall, leaves the wall dark and
+        drew a bright line under every sill and railing above it."""
         s = self.slots[slot]
         k = len(s["P"])
         s["P"] += p
-        s["N"] += [n] * len(p)
+        s["N"] += [light or n] * len(p)
         s["T"] += uv
         s["C"] += [[r, 0.0, 0.0, 1.0]] * len(p)
         g = np.cross(np.subtract(p[1], p[0]), np.subtract(p[2], p[0]))
@@ -172,7 +176,8 @@ def add_front(mesh, wall, spec, us, ys, cells, uv_of, fix=None):
             deep = min(deep, JOIN - inset) if low else max(deep, JOIN + inset)      # two pictures meet there
             sl, sr = (edge, deep) if dl > du else (deep, edge)
             mesh.quad("Wall", [at(a, y, dl), at(b, y, dl), at(b, y, du), at(a, y, du)], [0, 1.0 if dl > du else -1.0, 0],
-                      [uv_of(a, sl, low), uv_of(b, sl, low), uv_of(b, sr, low), uv_of(a, sr, low)])
+                      [uv_of(a, sl, low), uv_of(b, sl, low), uv_of(b, sr, low), uv_of(a, sr, low)],
+                      light=nn if 0 < du - dl <= THIN else None)
     if fix:
         add_awnings(mesh, spec, at, uv_of, fix)
 
@@ -209,8 +214,13 @@ def add_awnings(mesh, spec, at, uv_of, fix):
             mesh.quad("Wall", [at(u, fix(hem - 0.02), 0.01), at(v, fix(hem - 0.02), 0.01), at(v, fix(top), 0.01), at(u, fix(top), 0.01)],
                       out, [uv_of(u, fix(y), True), uv_of(v, fix(y), True), uv_of(v, fix(deep), True), uv_of(u, fix(deep), True)])
     for u0, y0, u1, y1, reach in spec.get("balconies", []):
+        # square at a corner of the house, not on the mitre of the two walls: nothing goes on round it, and the
+        # tip of the slab hung in the air, seen from the other street
+        ends = spec.get("corner") or spec.get("ends", [0, 0])
+        u0 = max(u0, 1e-3) if ends[0] else u0
+        u1 = min(u1, spec["L"] - 1e-3) if ends[1] else u1
         out = [float(v) for v in np.subtract(at(u0, 0, 1), at(u0, 0, 0))]
-        side = [out[2], 0.0, -out[0]]
+        side = [-out[2], 0.0, out[0]]        # away from the balcony, at its left end
         a, b = fix(y0), fix(y1)
         def paint(low, high, *corners):        # one picture for the whole face, also when it crosses JOIN
             return [uv_of(u, y, (low + high) / 2 < JOIN) for u, y in corners]
@@ -220,7 +230,7 @@ def add_awnings(mesh, spec, at, uv_of, fix):
             mesh.quad("Awning", [at(u, a, 0), at(u, a, reach), at(u, b, reach), at(u, b, 0)], [sign * c for c in side],
                       paint(a, b, (w, a), (u, a), (u, b), (w, b)))
         mesh.quad("Awning", [at(u0, a, 0), at(u1, a, 0), at(u1, a, reach), at(u0, a, reach)], down,
-                  paint(a - reach, a, (u0, a - reach), (u1, a - reach), (u1, a), (u0, a)))
+                  paint(a - reach, a, (u0, a - reach), (u1, a - reach), (u1, a), (u0, a)), light=out if reach <= THIN else None)
         mesh.quad("Awning", [at(u0, b, 0), at(u1, b, 0), at(u1, b, reach), at(u0, b, reach)], [0.0, 1.0, 0.0],
                   paint(b - 0.05, b, (u0, b), (u1, b), (u1, b - 0.05), (u0, b - 0.05)))
 

@@ -4,6 +4,9 @@ The survey gives a rectangle a window, found from the air: some span two windows
 wall, and at night each shone as a large bright pane across the front. Here the wall round each rectangle is drawn
 flat, 10 cm a square, and the rectangle goes to the opening it belongs to: as dark as can be between two lighter
 walls, 0.7 to 1.7 m wide. Where the photograph shows none, there is no light.
+
+The light is then cut out of the wall itself (`laid`): a flat pane stood in front of the relief of the survey, and
+seen from the pavement it was a board nailed over the window. An awning or a railing stays dark in front of it.
 """
 
 import cv2
@@ -18,6 +21,11 @@ SHARE = 0.45             # of the smaller of the two rectangles: what they must 
 PLAIN = 10.0             # how much the light changes inside: bars, curtains, reflections
 WARM = 1.5               # glass is bluer than the plaster round it: as much as darker, times this
 SCORE = 80.0             # under it, a pipe, a cornice or a stain
+PANE = (0.91, 0.94)      # of the width and the height: the frame that the material draws round that stays the photograph's
+LAID = 0.05              # m, a square of the picture of the depths
+PROUD = 0.22             # m in front of the glass: an awning, a railing
+LEFT = 0.4               # of the pane: under it, the awning hides the light
+CLOTH = 7.0              # how much darker than the panes an awning drawn flat on the wall is, over them
 
 
 def frame(quad):
@@ -98,6 +106,22 @@ def opening(wall, there, width, height):
     return found, best
 
 
+def under_awning(wall, box):
+    """How much of the top of a window (x0, y0, x1, y1, metres from the top left corner) an awning or a blind
+    hides on the photograph: the darker rows over the lighter panes, up to two thirds of the window."""
+    x0, y0, x1, y1 = (box * PX).astype(int)
+    part = cv2.cvtColor(wall[y0:y1, x0:x1], cv2.COLOR_BGR2LAB)[:, :, 0].astype(float) * 100 / 255
+    rows = part[:, part.shape[1] // 6:-(part.shape[1] // 6)].mean(1)
+    high, best, cut = len(rows), CLOTH, 0
+    bottom = int(0.85 * high)                          # under it, a railing
+    for k in range(int(0.12 * high), int(0.67 * high)):
+        near = rows[k:min(k + high // 3, bottom)]      # the panes just under the cloth
+        gap = near.mean() - max(np.median(rows[:k]), rows[max(k - high // 8, 0):k].mean())
+        if gap > best:
+            best, cut = gap, k
+    return cut / PX
+
+
 def fitted(lamps, p, uv, picture):
     """The windows (n, 6, xyz) on the openings of the photograph, without those that have none, nor two on one.
     `uv` is 0..1 in `picture`."""
@@ -111,8 +135,12 @@ def fitted(lamps, p, uv, picture):
             continue
         c, n, t, w, h = at
         half = np.array([w, h]) + ROUND
-        box, score = opening(*flat_wall(p, uv, normals, picture, c, n, t, half), 2 * w, 2 * h)
+        wall, there = flat_wall(p, uv, normals, picture, c, n, t, half)
+        box, score = opening(wall, there, 2 * w, 2 * h)
         if score > SCORE:
+            box[1] += under_awning(wall, box)
+            if box[3] - box[1] < 0.9:
+                continue
             x0, y0, x1, y1 = box - np.tile(half, 2)
             # as the survey's: its first corner, along, up
             turn = t if np.dot(np.cross(t, (0, 1, 0)), n) > 0 else -t
@@ -125,3 +153,70 @@ def fitted(lamps, p, uv, picture):
         if all(np.abs(c - k.mean(0)).max() > 0.6 for k in kept):
             kept.append(q)
     return np.array(kept, float).reshape(-1, 6, 3)
+
+
+def clipped(tri, box):
+    """What a rectangle (x0, y0, x1, y1) keeps of a triangle (3, x y and more): a polygon, its corners in order."""
+    ring = list(tri)
+    for axis, limit, side in ((0, box[0], 1), (0, box[2], -1), (1, box[1], 1), (1, box[3], -1)):
+        inside = [side * (q[axis] - limit) >= 0 for q in ring]
+        cut = []
+        for k, q in enumerate(ring):
+            last = ring[k - 1]
+            if inside[k] != inside[k - 1]:
+                cut.append(last + (q - last) * (limit - last[axis]) / (q[axis] - last[axis]))
+            if inside[k]:
+                cut.append(q)
+        ring = cut
+        if len(ring) < 3:
+            return []
+    return ring
+
+
+def laid(lamps, p):
+    """The windows (n, 6, xyz) cut out of the walls (m, 3, xyz): their triangles, the way each window looks, the
+    place in the window of every corner (up, along) and the window each triangle belongs to."""
+    normals = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-9)
+    tris, looks, places, owner = [], [], [], []
+    for number, quad in enumerate(lamps):
+        c, n, t, w, h = frame(quad)
+        if np.dot(quad[1] - quad[0], t) < 0:           # from its first corner to the second, as the material reads it
+            t = -t
+        w, h = w * PANE[0], h * PANE[1]
+        near = np.flatnonzero((p.min(1) < c + w + h).all(1) & (p.max(1) > c - w - h).all(1) & (normals @ n > 0.35))
+        flat = np.stack([(p[near] - c) @ t, p[near][:, :, 1] - c[1], (p[near] - c) @ n], 2)
+        reached = (flat[:, :, 0].min(1) < w) & (flat[:, :, 0].max(1) > -w) & (flat[:, :, 1].min(1) < h) & \
+            (flat[:, :, 1].max(1) > -h) & (np.abs(flat[:, :, 2].mean(1)) < 0.9)
+        flat = flat[reached]
+        # what is seen from ahead, and how far out
+        size = np.maximum(np.ceil(2 * np.array([w, h]) / LAID).astype(int), 1)
+        x, y = np.meshgrid((np.arange(size[0]) + 0.5) / size[0] * 2 * w - w, (np.arange(size[1]) + 0.5) / size[1] * 2 * h - h)
+        depth, which = np.full(x.shape, -np.inf), np.full(x.shape, -1)
+        for k, q in enumerate(flat):
+            m = np.column_stack([q[1, :2] - q[0, :2], q[2, :2] - q[0, :2]])
+            if abs(np.linalg.det(m)) < 1e-9:
+                continue
+            a, b = np.tensordot(np.linalg.inv(m), np.stack([x - q[0, 0], y - q[0, 1]]), 1)
+            out = np.where((a > -1e-6) & (b > -1e-6) & (a + b < 1 + 1e-6), q[0, 2] + a * (q[1, 2] - q[0, 2]) + b * (q[2, 2] - q[0, 2]), -np.inf)
+            which, depth = np.where(out > depth, k, which), np.maximum(out, depth)
+        if not (which >= 0).any():
+            continue
+        glass = np.percentile(depth[which >= 0], 10)
+        lit = (which >= 0) & (depth < glass + PROUD)
+        if lit.mean() < LEFT:
+            continue
+        for k in np.unique(which[lit]):
+            if flat[k][:, 2].mean() > glass + PROUD:
+                continue
+            ring = clipped(flat[k], (-w, -h, w, h))
+            for i in range(1, len(ring) - 1):
+                q = np.array([ring[0], ring[i], ring[i + 1]])
+                if np.linalg.norm(np.cross(q[1] - q[0], q[2] - q[0])) < 1e-5:
+                    continue
+                tris.append(c + q[:, :1] * t + q[:, 1:2] * (0, 1, 0) + q[:, 2:] * n)
+                looks.append(n)
+                places.append(np.column_stack([q[:, 1] / h * PANE[1], q[:, 0] / w * PANE[0]]) / 2 + 0.5)
+                owner.append(number)
+    return (np.array(tris, float).reshape(-1, 3, 3), np.array(looks, float).reshape(-1, 3),
+            np.array(places, float).reshape(-1, 3, 2), np.array(owner, int))

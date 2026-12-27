@@ -128,6 +128,29 @@ class Photographs(unittest.TestCase):
         np.testing.assert_allclose(found[0].max(0), (4.6, 5.0, 0), atol=0.16)
         self.assertAlmostEqual(found[0][0][1], found[0][1][1])                        # its first side lies along the wall
         self.assertGreater(np.cross(found[0][1] - found[0][0], found[0][2] - found[0][0])[2], 0)
+        picture[300:360, 340:460] = (45, 25, 20)            # a dark awning over the first 60 cm: the light starts under it
+        found = lamps.fitted(np.array([pane(3.5, 3.4, 4.5, 5.2)], float), p, uv, picture)
+        self.assertAlmostEqual(found[0][:, 1].max(), 4.4, delta=0.1)
+        self.assertAlmostEqual(found[0][:, 1].min(), 3.0, delta=0.16)
+
+    def test_the_light_follows_the_wall_and_stays_behind_an_awning(self):
+        def rect(x0, y0, x1, y1, z0, z1):               # z0 at the bottom, z1 at the top
+            a, e, c, d = (x0, y0, z0), (x1, y0, z0), (x1, y1, z1), (x0, y1, z1)
+            return [(a, e, c), (a, c, d)]
+        wall = rect(0, 0, 8, 8, 0, 0)
+        pane = np.array([[(3, 2, 0.3), (5, 2, 0.3), (5, 6, 0.3), (3, 2, 0.3), (5, 6, 0.3), (3, 6, 0.3)]], float)
+        p, n, at, window = lamps.laid(pane, np.array(wall, float))
+        self.assertLess(np.abs(p[:, :, 2]).max(), 1e-9)                              # on the wall, not in front of it
+        np.testing.assert_allclose(n, np.tile((0, 0, 1), (len(n), 1)), atol=1e-9)
+        area = np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1).sum() / 2
+        self.assertAlmostEqual(area, 8 * lamps.PANE[0] * lamps.PANE[1], places=6)    # the frame stays the photograph's
+        self.assertTrue((np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])[:, 2] > 0).all())
+        np.testing.assert_allclose(at[:, :, 0], (p[:, :, 1] - 2) / 4, atol=1e-9)     # up, then along
+        np.testing.assert_allclose(at[:, :, 1], (p[:, :, 0] - 3) / 2, atol=1e-9)
+        p, _, _, _ = lamps.laid(pane, np.array(wall + rect(2, 5, 6, 6.2, 0.8, 0.5), float))
+        self.assertTrue(len(p) and np.abs(p[:, :, 2]).max() < 1e-9)                  # nothing on the cloth
+        p, _, _, _ = lamps.laid(pane, np.array(wall + rect(2, 3, 6, 6.2, 0.8, 0.5), float))
+        self.assertEqual(len(p), 0)                                                  # the awning hides it all
 
     def test_a_front_beside_a_house_of_the_map_starts_on_a_straight_line(self):
         wall = np.array([[(x, y, 0), (x + 0.4, y, 0), (x + 0.1, y + 0.4, 0)] for x in np.arange(-2, 3, 0.35) for y in range(4)], float)

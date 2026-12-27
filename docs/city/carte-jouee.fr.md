@@ -49,7 +49,9 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
 2. `fix_blade_signs.py`, avec `GTP_BLADE_MAP` et `GTP_BLADE_FIX=1` ;
 3. `fix_perched_props.py`, avec `GTP_PERCHED_MAP` et `GTP_PERCHED_FIX=1` : redescend ce qui était posé sur un parasol, et
    les bancs suspendus à 2 m au nord de la place. Attendu au rapport : `W1-01` dans `by_asset`, `errors` vide ;
-4. `backdrop_collision.py`, avec `GTP_BACKDROP_MAP`. Attendu au rapport : 13 boîtes le long des murs du cinéma, `errors` vide ;
+4. `backdrop_collision.py`, avec `GTP_BACKDROP_MAP`. Attendu au rapport : 13 boîtes le long des murs du cinéma, `errors` vide,
+   et `far_ground` avec `now` à `BlockAllDynamic` et `z_cm` vers -669 : le sol du paysage lointain, 6 m sous la ville, où tombaient des
+   passants, n'est plus un sol pour eux (`GTP_FAR_GROUND=0` le rend comme avant) ;
 5. `place_square_set.py`, avec `GTP_SQUARE_MAP` : les monuments, les pavillons, les kiosques, les jeux et la grande roue de
    la place Bellecour (`tools/city/square_set/README.md`). Attendu au rapport : 12 entrées dans `meshes`, `stand_ins` 18,
    `cleared` 8, `lights` 25, `solid` vide (la roue et les couronnes d'arbres n'arrêtent personne), `errors` vide. Il ajoute ses 25 lampes à `NightLights.csv`, dont il garde l'état d'avant ;
@@ -58,7 +60,7 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
    `blocks`, 6 dans `cells`, `placed` 26, `solid` et `hulls` vides (relus dans la carte rouverte : aucun mur invisible autour des
    immeubles), `errors` vide. Il retire aussi les sept volumes gris qui se trouvaient à la place
    des pavillons et des kiosques, même avec `GTP_PHOTO_BLOCKS=0`. La nuit, une fenêtre sur trois est allumée, d'une teinte
-   chaude qui change de l'une à l'autre, avec ses rideaux et ses montants, à la place de la vraie fenêtre sur la photo : 1 396 fenêtres
+   chaude qui change de l'une à l'autre, avec ses rideaux et ses montants, à la place de la vraie fenêtre sur la photo, découpée dans le mur et arrêtée sous les stores : 1 214 fenêtres
    (`windows` des 25 immeubles, aucune à `ilot-125`) (`GTP_PHOTO_BLOCKS_LAMPS`, 0,30 : leur lumière) ;
 7. `place_square_ground.py`, avec `GTP_SQUARE_GROUND_MAP` : le vrai sol de la place, tiré des photos aériennes, et ses
    haies. Attendu au rapport : `laid` avec `colour`, `roughness` et `normal`, `surfaces` au moins 1, `basins` 2 (les margelles des

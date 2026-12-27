@@ -68,7 +68,10 @@ class PhotoFronts(unittest.TestCase):
             p, n = np.array(s["P"]), np.array(s["N"])
             for a, b, c in np.array(s["I"]).reshape(-1, 3):
                 cross = np.cross(p[b] - p[a], p[c] - p[a])
-                self.assertGreater(cross @ n[a], 0)
+                if abs(cross @ n[a]) < 1e-9:        # the underside of a sill, lit as the wall is
+                    self.assertLess(cross[1], 0)
+                else:
+                    self.assertGreater(cross @ n[a], 0)
 
     def test_the_sides_go_on_with_the_picture_of_the_outer_face(self):
         s = make().slots["Wall"]
@@ -84,7 +87,7 @@ class PhotoFronts(unittest.TestCase):
             p, n = np.array(s["P"]), np.array(s["N"])
             for a, b, c in np.array(s["I"]).reshape(-1, 3):
                 if n[a][0] > 0.9:
-                    area += np.linalg.norm(np.cross(p[b] - p[a], p[c] - p[a])) / 2
+                    area += np.cross(p[b] - p[a], p[c] - p[a])[0] / 2
         self.assertAlmostEqual(area, 10.0 * (12.0 + 0.6 + relief_panel.SKIRT), places=3)
 
     def test_the_panel_follows_the_wall_of_the_map(self):
@@ -185,6 +188,40 @@ class PhotoFronts(unittest.TestCase):
         self.assertGreater(np.ptp(np.array(s["T"])[behind][:, 1]) * 12, 0.6)
         rail = p[np.isclose(p[:, 0], 10 + relief_panel.OUT + 0.5)]
         self.assertAlmostEqual(rail[:, 1].max(), 7.0, places=5)
+
+    def balcony(self, box, **more):
+        spec = dict(SPEC, balconies=[box], **more)
+        us, ys, cells = relief_panel.relief(spec, BLOCK, WALL["y_cut"], 1)
+        mesh = relief_panel.Mesh()
+        relief_panel.add_front(mesh, WALL, spec, us, ys, cells, lambda u, y, low: [u / 10, y / 12], lambda y: y)
+        s = mesh.slots["Awning"]
+        return mesh, np.array(s["P"])[s["I"]].reshape(-1, 3, 3), np.array(s["N"])[s["I"]].reshape(-1, 3, 3)
+
+    def test_a_balcony_is_seen_from_outside_on_every_side(self):
+        _, p, _ = self.balcony([2, 6, 6, 7, 0.5])       # its two ends looked inwards: from the street they were not there
+        seen = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+        away = p.mean(1) - (p.min((0, 1)) + p.max((0, 1))) / 2
+        self.assertEqual(len(p), 10)
+        self.assertTrue(((seen * away).sum(1) > 0).all())
+
+    def test_a_balcony_stops_square_at_a_corner_of_the_house(self):
+        _, p, _ = self.balcony([0, 6, 10, 7, 0.8], ends=[1, 1])
+        self.assertAlmostEqual(p[:, :, 2].min(), 40.0, places=2)
+        self.assertAlmostEqual(p[:, :, 2].max(), 50.0, places=2)
+
+    def test_a_lantern_level_with_the_wall_draws_no_line_under_a_sill(self):
+        mesh, p, n = self.balcony([2, 6, 6, 7, 0.2])
+        under = np.isclose(p[:, :, 1], 6).all(1)
+        self.assertTrue(under.any() and np.allclose(n[under], [1, 0, 0]))
+        _, p, n = self.balcony([2, 6, 6, 7, 0.8])       # a true balcony keeps its dark or lit underside
+        self.assertTrue(np.allclose(n[np.isclose(p[:, :, 1], 6).all(1)], [0, -1, 0]))
+        s = mesh.slots["Wall"]
+        p, n = np.array(s["P"])[s["I"]].reshape(-1, 3, 3), np.array(s["N"])[s["I"]].reshape(-1, 3, 3)
+        flat = np.ptp(p[:, :, 1], axis=1) < 1e-6
+        down = flat & (np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])[:, 1] < 0)
+        thin = down & (np.ptp(p[:, :, 0], axis=1) <= relief_panel.THIN)
+        self.assertTrue(thin.any() and np.allclose(n[thin], [1, 0, 0]))
+        self.assertTrue((down & ~thin).any() and np.allclose(n[down & ~thin], [0, -1, 0]))      # cornices
 
     def test_a_balcony_across_the_joint_keeps_to_one_picture(self):
         spec = dict(SPEC, balconies=[[2, relief_panel.JOIN - 0.1, 6, relief_panel.JOIN + 1, 0.5]])

@@ -604,16 +604,14 @@ def main():
         cv2.imwrite(os.path.join(a.out, "T_PhotoBlock_%s.jpg" % b.name.replace("-", "_")), picture, [cv2.IMWRITE_JPEG_QUALITY, 93])
         slots = dict(Photo=dict(P=b.p, N=soften(b.p), T=uv))
         b.lamps = lamps.fitted(b.lamps, b.p, uv, picture)
-        if len(b.lamps):
-            q = b.lamps.reshape(-1, 3, 3)
-            n = flat_normals(q)
-            r = np.repeat(rng.integers(0, 256, len(b.lamps)), 6)
-            # their first side lies along the wall: x, the first of the two, goes up
-            corner = np.tile([[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]], (len(b.lamps), 1)).astype(float)
+        q, n, corner, window = lamps.laid(b.lamps, b.p)         # in `corner` x goes up and y along the wall
+        lit = np.unique(window)
+        if len(lit):
+            r = np.repeat(rng.integers(0, 256, len(b.lamps))[window], 3)
             slots["Lamp"] = dict(P=q + n[:, None] * LAMP_OUT, N=np.repeat(n[:, None], 3, 1), T=corner,
                                  C=np.column_stack([r, r, r, np.full(len(r), 255)]))
         write_glb(os.path.join(a.out, b.name + ".glb"), b.name, slots)
-        manifest["blocks"].append(dict(name=b.name, triangles=len(b.p), windows=len(b.lamps), slots=list(slots),
+        manifest["blocks"].append(dict(name=b.name, triangles=len(b.p), windows=len(lit), slots=list(slots),
                                        texture=[picture.shape[1], picture.shape[0]], scale=round(scale, 2),
                                        bounds_ue_cm=bounds(*[s["P"] for s in slots.values()])))
     vn = one_front(vp, vn)

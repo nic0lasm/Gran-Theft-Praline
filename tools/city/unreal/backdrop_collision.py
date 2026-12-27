@@ -21,6 +21,11 @@ and line its walls (footprint_fill.skin, flush with the wall that is seen: the s
 player 10 cm through a slanted front, and it kept him), 6 m high, in the folder City/Blockers; the
 report gives landmark_blockers, and in it "skin", how many line the walls.
 GTP_LANDMARK_BLOCKERS=0 leaves them out.
+The ground of the far view (place_horizon.py, Horizon_Ground), a plane 1 m under the lowest terrain, was meant to
+stop nobody, and its setting was lost when the map was saved: people of the crowd whose pavement was passed over
+fell onto it, 6 m under the street, and walked there up to the neck in the road. It becomes a dynamic object: the
+crowd and the cars look for their ground among the static ones, and whoever leaves the terrain still lands on it.
+GTP_FAR_GROUND=0 makes it static again; "far_ground" in the report.
 The map: GTP_BACKDROP_MAP names a copy, the one that is played (L_City_RueDeLaRepublique_Facades). The
 generated map is not in Git: it is refused, unless GTP_CITY_REBUILD=1 says that this run makes it
 again (route_dressing.py does).
@@ -45,6 +50,8 @@ LANDMARK_FOLDER = "City/Landmarks"
 BLOCKER_FOLDER = "City/Blockers"
 BLOCKER_LABEL = "Landmark_Blockers"
 BLOCKER_TALL_CM = 600.0         # over a walker, a car and the camera behind them
+FAR_GROUND = "Horizon_Ground"
+FAR_PROFILE = "BlockAllDynamic" if os.environ.get("GTP_FAR_GROUND", "1") != "0" else "BlockAll"
 CUBE = "/Engine/BasicShapes/Cube.Cube"       # 100 cm, centred on its origin
 
 eal = unreal.EditorAssetLibrary
@@ -199,6 +206,20 @@ def landmark_blockers(actor_sub):
     return out
 
 
+def far_ground(actors):
+    """The plane of the far view: {"was": its collision profile, "now", "z_cm"}, or None when the map has none."""
+    for a in actors:
+        if a.get_actor_label() != FAR_GROUND:
+            continue
+        comp = a.get_components_by_class(unreal.StaticMeshComponent)[0]
+        out = {"was": str(comp.get_collision_profile_name()), "z_cm": round(a.get_actor_location().z, 1)}
+        comp.modify()
+        comp.set_collision_profile_name(FAR_PROFILE)       # the profile is saved, a bare set_collision_enabled is not
+        out["now"] = str(comp.get_collision_profile_name())
+        return out
+    return None
+
+
 def target_map():
     """The generated map when this run makes it again, else the copy that GTP_BACKDROP_MAP names."""
     import sys
@@ -249,6 +270,7 @@ def main():
                 comp.set_collision_profile_name("BlockAll")
                 comp.set_collision_enabled(unreal.CollisionEnabled.QUERY_AND_PHYSICS)
                 report["components"] += 1
+        report["far_ground"] = far_ground(actor_sub.get_all_level_actors())
         if report["components"]:
             level_sub.save_current_level()
         else:
