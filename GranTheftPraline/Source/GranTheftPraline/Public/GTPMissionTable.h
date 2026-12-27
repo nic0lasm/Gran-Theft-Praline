@@ -28,11 +28,15 @@ enum class EObjectiveType
 	WaitEvent,
 	/** Be driving the vehicle tagged with the target, bound to the mission from then on. Target "any": any vehicle, none bound. */
 	EnterVehicle,
-	/** Bring the bound vehicle into a zone, whole enough (min_health), not abandoned; with max_stars, not with the police after him. */
+	/**
+	 * Bring the bound vehicle into a zone, whole enough (min_health), not abandoned; with max_stars, not with the police after
+	 * him. With near_m: or held up that near to it, stopped for near_s seconds, or come on foot with the vehicle left that near.
+	 */
 	DeliverVehicle,
 	/**
 	 * Wanted stars at 0 for hold_s seconds. With hideout=<zone>: or the bound vehicle stopped there for hide_s seconds, and
-	 * the police lose him.
+	 * the police lose him. With hide_always=1 only there, the police after him or not; alone_hint is what to do once he has
+	 * shaken them off by himself. hide_exit=<zone>: where he comes out again, at the wheel, behind the dark picture.
 	 */
 	LoseWanted,
 	/** Come to somebody in a zone, on foot, and hear the lines of dialogue=<id> to their end (GTPDialogue.h). */
@@ -96,7 +100,7 @@ struct FObjective
 };
 
 /** The params that name a dialogue: heard as the objective begins, on a talk, once hidden, once away from the police without it. */
-constexpr const char* DialogueParams[] = {"say", "dialogue", "done_hideout", "done_alone"};
+constexpr const char* DialogueParams[] = {"say", "dialogue", "done_hideout", "done_alone", "done_near"};
 
 struct FMission
 {
@@ -400,7 +404,7 @@ inline void LoadTables(const std::string& MissionsCsv, const std::string& Object
 			{
 				Out.Errors.push_back("objectives: " + Mission.Id + "#" + std::to_string(Objective.Index) + ": unknown zone '" + Objective.Target + "'");
 			}
-			for (const char* Key : {"search_zone", "hideout"})
+			for (const char* Key : {"search_zone", "hideout", "hide_exit"})
 			{
 				const std::string Zone = Objective.ParamStr(Key);
 				if (!Zone.empty() && !Out.FindZone(Zone))
@@ -445,6 +449,7 @@ inline std::vector<std::string> MissingStringKeys(const FTables& Tables, const s
 		{
 			Need(Objective.HintKey);
 			Need(Objective.ParamStr("wanted_hint"));
+			Need(Objective.ParamStr("alone_hint"));
 			Need(Objective.ParamStr("hide_text"));
 		}
 	}

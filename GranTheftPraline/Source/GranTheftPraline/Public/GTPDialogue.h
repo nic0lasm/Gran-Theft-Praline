@@ -43,7 +43,7 @@ struct FPerson
 	/** Always the same person: what the dice are thrown with for his face, his hair and his clothes. */
 	std::uint32_t Look = 1;
 	bool bWoman = false;
-	/** The lamp on the wall behind him, lit by night (lumens); 0: none. */
+	/** The lamp on the wall behind him, lit by night (lumens), its light alone where there is no wall; 0: none. */
 	float Lamp = 0.f;
 	/** What his hands do when he says nothing, by objective ("1:call;3:protest"); from that objective on, until the next one named. */
 	std::map<int, std::string> Hands;

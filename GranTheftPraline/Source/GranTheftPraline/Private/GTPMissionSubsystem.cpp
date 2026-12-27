@@ -306,8 +306,9 @@ void UGTPMissionSubsystem::LosePolice()
 	}
 }
 
-void UGTPMissionSubsystem::FallCurtain(FName TextKey)
+void UGTPMissionSubsystem::FallCurtain(FName TextKey, const FString& ExitZone)
 {
+	CurtainExit = ExitZone;
 	const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
 	CurtainText = TextKey;
 	CurtainCar = PC ? Cast<AGTPVehicle>(PC->GetPawn()) : nullptr;
@@ -332,6 +333,10 @@ void UGTPMissionSubsystem::TendCurtain(float DeltaTime)
 		{
 			Police->SendAllAway();
 		}
+		if (AGTPVehicle* Car = CurtainCar.Get(); Car && !CurtainExit.IsEmpty())
+		{
+			BringOut(*Car, CurtainExit);
+		}
 	}
 	if (!Curtain.IsOn())
 	{
@@ -340,6 +345,43 @@ void UGTPMissionSubsystem::TendCurtain(float DeltaTime)
 	else if (AGTPVehicle* Car = CurtainCar.Get(); Car && Car->GetDriver())
 	{
 		Car->SetScriptedDriveInput(0.f, 0.f, 0.f, true);
+	}
+}
+
+void UGTPMissionSubsystem::BringOut(AGTPVehicle& Car, const FString& ZoneId)
+{
+	const GTPMission::FZone* Zone = Tables.FindZone(ToStd(ZoneId));
+	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	TActorIterator<AGTPTrafficNetwork> Network(GetWorld());
+	FVector Ground;
+	float Yaw = 0.f;
+	if (!Zone || !Network || !PC || PC->GetPawn() != &Car || Car.IsWrecked() || !Network->FindRoomOnLane(Car, ToCm(Zone->X, Zone->Y), Zone->RadiusM * 100.f, Ground, Yaw))
+	{
+		GTP_TRACE(LogGTPMission, TEXT("mission: NO WAY OUT at %s, the car stays where it is"), *ZoneId);
+		return;
+	}
+	const FVector From = Car.GetActorLocation();
+	Car.PlaceAt(Ground, Yaw);
+	MovedCar = &Car;
+	MovedTo = Ground;
+	PC->SetControlRotation(FRotator(-10.0, Yaw, 0.0));
+	GTP_TRACE(LogGTPMission, TEXT("mission: the car comes out at %s, %s heading %.0f, %.0f m from where it went in"), *ZoneId, *Ground.ToCompactString(), Yaw, FVector::Dist2D(From, Ground) / 100.0);
+}
+
+void UGTPMissionSubsystem::TendMovedCar()
+{
+	AGTPVehicle* Car = MovedCar.Get();
+	if (!Car)
+	{
+		return;
+	}
+	if (TActorIterator<AGTPTrafficNetwork> Network(GetWorld()); Network)
+	{
+		Network->SendFarCarsAway(MovedTo);
+	}
+	if (!Car->StepLaunchHold())
+	{
+		MovedCar.Reset();
 	}
 }
 
@@ -621,6 +663,7 @@ void UGTPMissionSubsystem::Tick(float DeltaTime)
 		ReportEvent(TEXT("dialogue.done"), Dialogue);
 	}
 	TendCurtain(DeltaTime);
+	TendMovedCar();
 	const GTPMission::FContext Ctx = BuildContext();
 	Runner->Tick(DeltaTime, Ctx);
 	Execute(Runner->TakeCommands());
@@ -830,7 +873,7 @@ void UGTPMissionSubsystem::Execute(const std::vector<GTPMission::FCommand>& Comm
 			}
 			else
 			{
-				FallCurtain(FName(*ToFString(Command.Key)));
+				FallCurtain(FName(*ToFString(Command.Key)), ToFString(Command.Extra));
 			}
 			break;
 		case ECommand::StartDialogue:

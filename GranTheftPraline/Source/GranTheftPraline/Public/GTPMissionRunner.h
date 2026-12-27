@@ -61,7 +61,7 @@ enum class ECommand
 	ClearWaypoint,
 	/** Make the player wanted: Amount stars at least (through the police API, ReportCrime). */
 	EnsureStars,
-	/** The police lose the player: he is hidden. Key: what is written over the dark picture meanwhile (hide_text), empty for none. */
+	/** The police lose the player: he is hidden. Key: what is written over the dark picture meanwhile (hide_text), empty for none. Extra: the zone he comes out in (hide_exit). */
 	LosePolice,
 	/** Make sure a vehicle tagged Key exists near zone Extra. */
 	SpawnVehicle,
@@ -271,7 +271,7 @@ public:
 		}
 		if (Hides(Objective, Ctx, Dt))
 		{
-			Emit(ECommand::LosePolice, Objective.ParamStr("hide_text"));
+			Emit(ECommand::LosePolice, Objective.ParamStr("hide_text"), Objective.ParamStr("hide_exit"));
 			Say(Objective, "done_hideout");
 			HideTime = 0.f;
 			if (Objective.Type == EObjectiveType::LoseWanted)
@@ -281,6 +281,11 @@ public:
 			return;
 		}
 		ShowWay(Objective, Ctx);
+		if (HidesAlways(Objective))
+		{
+			TellAlone(Objective, Ctx, Dt);
+			return;
+		}
 		if (Objective.Type == EObjectiveType::Talk)
 		{
 			TickTalk(Objective, Ctx, Dt);
@@ -288,7 +293,7 @@ public:
 		}
 		if (Satisfied(Objective, Ctx, Dt))
 		{
-			Say(Objective, "done_alone");
+			Say(Objective, bLeftNear ? "done_near" : "done_alone");
 			Advance();
 		}
 	}
@@ -468,11 +473,36 @@ private:
 		EmitWay(bHeld && !Hideout.empty() ? Hideout : Objective.WayZone());
 	}
 
-	/** The mission's vehicle stopped in the hideout for long enough, with the police after him. Being seen there does not count against him. */
+	/** The hideout is on his way whatever the police do (hide_always). */
+	static bool HidesAlways(const FObjective& Objective)
+	{
+		return Objective.Type == EObjectiveType::LoseWanted && Objective.Param("hide_always", 0.f) != 0.f;
+	}
+
+	/** He shook the police off by himself and has to go to the hideout all the same: told so, and told again when they are back. */
+	void TellAlone(const FObjective& Objective, const FContext& Ctx, float Dt)
+	{
+		HoldTime = Ctx.Stars == 0 ? HoldTime + Dt : 0.f;
+		const bool bNow = Ctx.Stars == 0 && (bAlone || HoldTime >= Objective.Param("hold_s", 0.f));
+		if (bNow == bAlone)
+		{
+			return;
+		}
+		bAlone = bNow;
+		const std::string Hint = Objective.ParamStr("alone_hint");
+		Emit(ECommand::ShowObjective, bAlone && !Hint.empty() ? Hint : Objective.HintKey, std::string(), ObjectiveIndex);
+		if (bAlone && !bToldAlone)
+		{
+			bToldAlone = true;
+			Say(Objective, "done_alone");
+		}
+	}
+
+	/** The mission's vehicle stopped in the hideout for long enough, with the police after him (or always: hide_always). Being seen there does not count against him. */
 	bool Hides(const FObjective& Objective, const FContext& Ctx, float Dt)
 	{
 		const std::string Hideout = Objective.ParamStr("hideout");
-		const bool bIn = !Hideout.empty() && Ctx.Stars > 0 && Ctx.bInVehicle && (BoundVehicle.empty() || Ctx.VehicleTag == BoundVehicle)
+		const bool bIn = !Hideout.empty() && (Ctx.Stars > 0 || HidesAlways(Objective)) && Ctx.bInVehicle && (BoundVehicle.empty() || Ctx.VehicleTag == BoundVehicle)
 			&& Ctx.SpeedKmh <= Objective.Param("hide_kmh", 12.f) && InZone(Hideout, Ctx);
 		HideTime = bIn ? HideTime + Dt : 0.f;
 		return bIn && HideTime >= Objective.Param("hide_s", 2.f);
@@ -508,6 +538,9 @@ private:
 		TalkTime = 0.f;
 		bTalking = false;
 		bWayToHideout = false;
+		bAlone = false;
+		bToldAlone = false;
+		bLeftNear = false;
 		if (Objective.bCheckpoint && ObjectiveIndex > CheckpointObjective)
 		{
 			CheckpointObjective = ObjectiveIndex;
@@ -538,6 +571,37 @@ private:
 		return DX * DX + DY * DY <= Zone->RadiusM * Zone->RadiusM;
 	}
 
+	/** In the zone at the wheel; or near enough (near_m), stopped in a queue he cannot leave, or gone on by foot. */
+	bool Delivered(const FObjective& Objective, const FContext& Ctx, float Dt)
+	{
+		const FZone* Zone = Tables->FindZone(Objective.Target);
+		const float Near = Objective.Param("near_m", 0.f);
+		if (!Zone || HeldByPolice(Objective, Ctx) || Ctx.VehicleHealth < Objective.Param("min_health", 0.f))
+		{
+			HoldTime = 0.f;
+			return false;
+		}
+		if (!Ctx.bInVehicle)
+		{
+			bLeftNear = Near > 0.f && Ctx.BoundVehicleDistM >= 0.f && Ctx.BoundVehicleDistM <= Near && InZone(Objective.Target, Ctx);
+			return bLeftNear;
+		}
+		if (Ctx.VehicleTag != BoundVehicle)
+		{
+			HoldTime = 0.f;
+			return false;
+		}
+		if (InZone(Objective.Target, Ctx))
+		{
+			return true;
+		}
+		const float DX = Ctx.X - Zone->X, DY = Ctx.Y - Zone->Y;
+		const bool bHeldUp = Near > 0.f && DX * DX + DY * DY <= Near * Near && Ctx.SpeedKmh <= 5.f;
+		HoldTime = bHeldUp ? HoldTime + Dt : 0.f;
+		bLeftNear = bHeldUp && HoldTime >= Objective.Param("near_s", 4.f);
+		return bLeftNear;
+	}
+
 	bool Satisfied(const FObjective& Objective, const FContext& Ctx, float Dt)
 	{
 		switch (Objective.Type)
@@ -560,7 +624,7 @@ private:
 			}
 			return false;
 		case EObjectiveType::DeliverVehicle:
-			return !HeldByPolice(Objective, Ctx) && Ctx.bInVehicle && Ctx.VehicleTag == BoundVehicle && Ctx.VehicleHealth >= Objective.Param("min_health", 0.f) && InZone(Objective.Target, Ctx);
+			return Delivered(Objective, Ctx, Dt);
 		case EObjectiveType::LoseWanted:
 			HoldTime = Ctx.Stars == 0 ? HoldTime + Dt : 0.f;
 			return Ctx.Stars == 0 && HoldTime >= Objective.Param("hold_s", 0.f);
@@ -622,6 +686,11 @@ private:
 	bool bTalking = false;
 	/** The way shown is the one to the hideout, the police being after him. */
 	bool bWayToHideout = false;
+	/** With hide_always: the police have lost him by themselves; and he has heard about it. */
+	bool bAlone = false;
+	bool bToldAlone = false;
+	/** Delivered from near and not in the zone. */
+	bool bLeftNear = false;
 	std::string BoundVehicle;
 	std::string FailReason;
 	std::map<std::string, int> Completions;

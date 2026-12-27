@@ -21,6 +21,7 @@
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -44,6 +45,10 @@ namespace
 	constexpr float BodyTurns = 110.f;
 	/** He who speaks further away than this is not seen to (cm). */
 	constexpr double HeardFrom = 5000.0;
+	/** Nearer than this the ground under him is looked at a last time; this near he comes even where none is found (cm). */
+	constexpr double GroundSure = 2500.0;
+	/** The wall a lamp hangs on is this near behind him (cm); further, in the open, there is its light and no lamp to be seen. */
+	constexpr double WallReach = 450.0;
 	constexpr float CapsuleRadius = 32.f;
 	constexpr float CapsuleHalf = 90.f;
 
@@ -64,7 +69,9 @@ namespace
 
 bool UGTPStorySubsystem::IsEnabled()
 {
-	int32 Value = 1;
+	// DefaultGame.ini says what a version offers, the command line wins.
+	int32 Value = 0;
+	GConfig->GetInt(TEXT("/Script/GranTheftPraline.GTPStorySubsystem"), TEXT("Story"), Value, GGameIni);
 	FParse::Value(FCommandLine::Get(), TEXT("Story="), Value);
 	return Value != 0;
 }
@@ -89,6 +96,12 @@ UGTPStorySubsystem* UGTPStorySubsystem::Get(const UObject* WorldContext)
 FGTPDressCharacter& UGTPStorySubsystem::Dresser()
 {
 	static FGTPDressCharacter Bound;
+	return Bound;
+}
+
+FGTPStreetGround& UGTPStorySubsystem::Ground()
+{
+	static FGTPStreetGround Bound;
 	return Bound;
 }
 
@@ -247,6 +260,10 @@ void UGTPStorySubsystem::TendPeople(const FVector& Player)
 		{
 			SendAway(Index);
 		}
+		else if (!Who.bFirm)
+		{
+			SetDown(Index, Away);
+		}
 	}
 	for (int32 Row = 0; Row < static_cast<int32>(Book.People.size()); ++Row)
 	{
@@ -283,7 +300,7 @@ void UGTPStorySubsystem::HangLamp(AActor& Stand, const FVector& Where, float Yaw
 	const FVector High = Where + FVector(0.0, 0.0, 380.0);
 	FHitResult Wall;
 	const FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPStoryLamp), false);
-	const bool bWall = World->LineTraceSingleByObjectType(Wall, High, High - Front * 700.0, FCollisionObjectQueryParams(ECC_WorldStatic), Params);
+	const bool bWall = World->LineTraceSingleByObjectType(Wall, High, High - Front * WallReach, FCollisionObjectQueryParams(ECC_WorldStatic), Params);
 	const FVector Globe = bWall ? FVector(Wall.ImpactPoint) + Front * 40.0 : High - Front * 150.0;
 	const auto Light = [&Stand, Environment](const FVector& At, float Power, float Reach)
 	{
@@ -347,7 +364,7 @@ bool UGTPStorySubsystem::PlaceAtCar(const AGTPVehicle& Car, FVector& OutWhere, f
 		const FVector Along = Car.GetActorForwardVector().GetSafeNormal2D();
 		for (const double Metres : {-1.0, 1.0, -3.0, 3.0})
 		{
-			const GTPWalk::FPoint On = GTPKerbSide::StandsOn(Pavement, static_cast<float>(Along.X * Metres * 100.0), static_cast<float>(Along.Y * Metres * 100.0));
+			const GTPWalk::FPoint On = GTPKerbSide::StandsOn(Pavement, static_cast<float>(Box.Max.Y), static_cast<float>(Along.X * Metres * 100.0), static_cast<float>(Along.Y * Metres * 100.0));
 			Places.Add(FVector(On.X, On.Y, At.GetLocation().Z));
 		}
 	}
@@ -406,6 +423,22 @@ void UGTPStorySubsystem::Bring(int32 Row, const FVector& Player)
 		return;
 	}
 	const FString Name = FromStd(Person.Id);
+	const double Far = FVector::Dist2D(Look.Where, Player);
+	float Street = 0.f;
+	if (Ground().IsBound())
+	{
+		if (!Ground().Execute(Look.Where, Street) && Far > GroundSure)
+		{
+			// Not the street, or not there yet: he comes a little later, when the player is nearer.
+			if (!NoStreet.Contains(Row))
+			{
+				NoStreet.Add(Row);
+				GTP_TRACE(LogGTPStory, TEXT("story: %s waits, no ground at %s within 1.5 m of the player's street (%.0f)"), *Name, *Look.Where.ToCompactString(), Street);
+			}
+			return;
+		}
+		NoStreet.Remove(Row);
+	}
 	if (!Dresser().IsBound())
 	{
 		// The crowd is off, or not there yet: the mission is played without them.
@@ -423,6 +456,10 @@ void UGTPStorySubsystem::Bring(int32 Row, const FVector& Player)
 			Actor->Destroy();
 		}
 		return;
+	}
+	if (Ground().IsBound())
+	{
+		Look.Where.Z = Street;
 	}
 	Actor->SetActorLocation(Look.Where);
 	Actor->PlayLoop(Look.Idle, 1.f);
@@ -453,6 +490,33 @@ void UGTPStorySubsystem::Bring(int32 Row, const FVector& Player)
 	Standing.Add(Who);
 	Actors.Add(Actor);
 	GTP_TRACE(LogGTPStory, TEXT("story: %s stands at %s, %.0f m from the player"), *Name, *Look.Where.ToCompactString(), FVector::Dist2D(Look.Where, Player) / 100.0);
+}
+
+void UGTPStorySubsystem::SetDown(int32 Index, double Away)
+{
+	AGTPPedestrian* Actor = Actors[Index];
+	const FVector At = Actor->GetActorLocation();
+	float Street = 0.f;
+	if (Away > PersonLeaves || !Ground().IsBound())
+	{
+		return;
+	}
+	Standing[Index].bFirm = Away < GroundSure;
+	if (!Ground().Execute(At, Street) || FMath::Abs(Street - At.Z) < 3.0)
+	{
+		return;
+	}
+	const FVector Lift(0.0, 0.0, Street - At.Z);
+	if (AActor* Stand = Actor->GetAttachParentActor())
+	{
+		Stand->AddActorWorldOffset(Lift);
+	}
+	else
+	{
+		Actor->AddActorWorldOffset(Lift);
+	}
+	GTP_TRACE(LogGTPStory, TEXT("story: %s set down again, %.0f cm %s, %.0f m from the player"), *FromStd(Book.People[static_cast<std::size_t>(Standing[Index].Row)].Id),
+		FMath::Abs(Lift.Z), Lift.Z > 0.0 ? TEXT("up") : TEXT("down"), Away / 100.0);
 }
 
 void UGTPStorySubsystem::SendAway(int32 Index)

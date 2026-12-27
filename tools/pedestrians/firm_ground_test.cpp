@@ -187,6 +187,15 @@ int main()
 	}
 	Check(GTPFirmGround::CountLower(People, 250.f, 22.f, Lowest, By) == 0, "nobody on a slope", By);
 
+	// Somebody placed while the player drives (27 December): the car's origin is on the road, a man's is 90 cm over it.
+	Check(GTPFirmGround::StreetUnder(-47.f, true) == -47.f && GTPFirmGround::StreetUnder(43.f, false) == -47.f, "the street under the player, at the wheel and on foot", 0.0);
+	{
+		const float Surfaces[2] = {-30.f, -669.f}; // the pavement, and the far landscape under the town
+		Check(GTPWalk::PickGround(Surfaces, 2, GTPFirmGround::StreetUnder(-47.f, true), 35.f) == 0, "placed on the pavement", 0.0);
+		Check(GTPWalk::PickGround(Surfaces, 2, -47.f - 90.f, 35.f) == 1, "with the street taken 90 cm too low, 6 m under it", 0.0);
+		Check(GTPFirmGround::IsStreet(-30.f, -47.f) && !GTPFirmGround::IsStreet(-669.f, -47.f), "the far landscape is not the street", 0.0);
+	}
+
 	std::printf("%s\n", Failures ? "FAILED" : "all good");
 	return Failures ? 1 : 0;
 }

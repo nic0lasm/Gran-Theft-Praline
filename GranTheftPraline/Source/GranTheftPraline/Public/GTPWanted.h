@@ -117,6 +117,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Wanted")
 	float GetWarningTime() const { return WarningLeft; }
 
+	/** At the wheel, stopped, the police on him: seconds he has left to drive on or to get out; 0 otherwise. */
+	float GetWheelArrestLeft() const { return WheelArrestLeft; }
+
 	/** Seconds left of the "arrested" banner, 0 when not shown. */
 	UFUNCTION(BlueprintPure, Category = "Wanted")
 	float GetBustedBannerTime() const { return BustedBannerLeft; }
@@ -304,6 +307,7 @@ private:
 	float NextWarningTime = 0.f;
 	bool bGivesUp = false;
 	float WarningLeft = 0.f;
+	float WheelArrestLeft = 0.f;
 	bool bDeadNow = false;
 };
 

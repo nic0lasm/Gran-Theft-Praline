@@ -7,9 +7,12 @@
 // - Police who see the player keep the level; once nobody has seen the
 //   player for the search time (longer at higher levels) the level is lost.
 // - Arrest: a police unit within ArrestRange, for ArrestSeconds, of a player
-//   who gives up: his car nearly stopped, or on foot standing still with no
-//   fight for a moment, or lying down. Where the police do not shoot, an
-//   officer who keeps right behind a runner arrests him too.
+//   who gives up: on foot standing still with no fight for a moment, or lying
+//   down. Where the police do not shoot, an officer who keeps right behind a
+//   runner arrests him too.
+// - At the wheel, his car stopped: longer, so that a driver held up in a queue
+//   has the time to drive on or to get out. WheelSeconds with an officer at the
+//   door, WheelCarSeconds with only a police car within ArrestRange.
 
 #include <algorithm>
 
@@ -58,6 +61,16 @@ struct FGTPWantedSettings
 
 	float ArrestRange = 7.f;
 	float ArrestSeconds = 3.f;
+	/** At the wheel: an officer at the door is this near (m) to the middle of the car; how long it then takes, and with a car alone (s). */
+	float DoorRange = 3.5f;
+	float WheelSeconds = 6.f;
+	float WheelCarSeconds = 20.f;
+	/** Faster than this he drives: at a crawl in a queue he is not told to drive on while he does. */
+	float WheelMaxSpeedKmh = 5.f;
+	/** Out of the car he keeps this much at most of what had filled. */
+	float KeptOnFoot = 0.25f;
+	/** False: at the wheel as on foot, ArrestSeconds within ArrestRange under ArrestMaxSpeedKmh (as until 27 December). */
+	bool bWheelTime = true;
 	float ArrestMaxSpeedKmh = 12.f;
 	/** On foot he gives up under this speed, when he has not aimed, fired nor struck for QuietSeconds. */
 	float StillKmh = 5.f;
@@ -86,6 +99,8 @@ struct FGTPArrestLook
 	bool bUnderFire = false;
 	/** The nearest officer with no round left (m), who can only seize him; negative: none. */
 	float NearestEmptyHandedMetres = -1.f;
+	/** The nearest officer on foot who can still act (m); negative: none. */
+	float NearestOfficerMetres = -1.f;
 };
 
 enum class EGTPWantedPhase
@@ -119,7 +134,8 @@ public:
 	EGTPWantedPhase GetPhase() const { return GetStars() == 0 ? EGTPWantedPhase::Clear : (SearchLeft < SearchTotal ? EGTPWantedPhase::Searching : EGTPWantedPhase::Pursuit); }
 	/** 0 = just lost sight, 1 = about to lose the level; 0 in pursuit. */
 	float GetSearchProgress() const { return SearchTotal > 0.f ? 1.f - SearchLeft / SearchTotal : 0.f; }
-	float GetArrestProgress() const { return Settings.ArrestSeconds > 0.f ? ArrestTime / Settings.ArrestSeconds : 0.f; }
+	/** 0 to 1: it does not fill at the same speed all along (SecondsToArrest). */
+	float GetArrestProgress() const { return std::min(Arrest, 1.f); }
 
 	/** Adds a crime at Time (s); returns true when the heat changed. */
 	bool AddCrime(EGTPCrimeKind Kind, float Time)
@@ -199,27 +215,46 @@ public:
 	{
 		if (!Look.bOnFoot)
 		{
-			return Look.PlayerSpeedKmh <= Settings.ArrestMaxSpeedKmh;
+			return Look.PlayerSpeedKmh <= (Settings.bWheelTime ? Settings.WheelMaxSpeedKmh : Settings.ArrestMaxSpeedKmh);
 		}
 		return !Settings.bMustGiveUp || Look.bDown || (Look.PlayerSpeedKmh < Settings.StillKmh && Look.SinceFight >= Settings.QuietSeconds);
 	}
 
-	/** Returns true when the player is arrested this step. What had filled goes down again while he runs or fights. */
+	/** How long the whole arrest takes as he is now (s). */
+	float SecondsToArrest(const FGTPArrestLook& Look) const
+	{
+		if (Look.bOnFoot || !Settings.bWheelTime)
+		{
+			return Settings.ArrestSeconds;
+		}
+		return Look.NearestOfficerMetres >= 0.f && Look.NearestOfficerMetres <= Settings.DoorRange ? Settings.WheelSeconds : Settings.WheelCarSeconds;
+	}
+
+	/** Seconds left before the arrest if nothing changes, for the warning on the screen. */
+	float GetArrestSecondsLeft(const FGTPArrestLook& Look) const { return (1.f - GetArrestProgress()) * SecondsToArrest(Look); }
+
+	/** Returns true when the player is arrested this step. What had filled goes down again while he drives, runs or fights. */
 	bool UpdateArrest(float DeltaSeconds, const FGTPArrestLook& Look)
 	{
+		if (Look.bOnFoot && !bWasOnFoot && Settings.bWheelTime)
+		{
+			// Getting out is an answer to the warning: he has the time to run.
+			Arrest = std::min(Arrest, Settings.KeptOnFoot);
+		}
+		bWasOnFoot = Look.bOnFoot;
 		// Seized though he runs: by anybody while the police do not shoot, by an officer with no round left at any level.
 		const bool bSeized = Look.NearestEmptyHandedMetres >= 0.f && Look.NearestEmptyHandedMetres <= Settings.TouchRange;
 		const bool bHeld = Look.bOnFoot && Look.SinceFight >= Settings.QuietSeconds
 			&& (bSeized || (!Look.bUnderFire && Look.NearestPoliceMetres <= Settings.TouchRange));
 		if (GetStars() > 0 && IsPoliceClose(Look) && (GivesUp(Look) || bHeld))
 		{
-			ArrestTime += DeltaSeconds;
+			Arrest += DeltaSeconds / std::max(0.01f, SecondsToArrest(Look));
 		}
 		else
 		{
-			ArrestTime = std::max(0.f, ArrestTime - 2.f * DeltaSeconds);
+			Arrest = std::max(0.f, Arrest - 2.f * DeltaSeconds / std::max(0.01f, Settings.ArrestSeconds));
 		}
-		return ArrestTime >= Settings.ArrestSeconds;
+		return Arrest >= 1.f;
 	}
 
 	/** Sets the level directly (tests, video): Stars 0 to 5. */
@@ -227,7 +262,7 @@ public:
 	{
 		Stars = Stars < 0 ? 0 : (Stars > 5 ? 5 : Stars);
 		Heat = Stars == 0 ? 0.f : Settings.StarHeat[Stars - 1];
-		ArrestTime = 0.f;
+		Arrest = 0.f;
 		if (Stars > 0)
 		{
 			RestartSearch();
@@ -238,11 +273,12 @@ public:
 	{
 		Heat = 0.f;
 		SearchLeft = SearchTotal = 0.f;
-		ArrestTime = 0.f;
+		Arrest = 0.f;
 	}
 
 	const FGTPWantedSettings& GetSettings() const { return Settings; }
 	void SetMustGiveUp(bool bMust) { Settings.bMustGiveUp = bMust; }
+	void SetWheelTime(bool bTime) { Settings.bWheelTime = bTime; }
 	void SetForgetSeconds(float Seconds) { Settings.ForgetSeconds = Seconds; }
 
 private:
@@ -256,7 +292,9 @@ private:
 	float Heat = 0.f;
 	float SearchLeft = 0.f;
 	float SearchTotal = 0.f;
-	float ArrestTime = 0.f;
+	/** How much of the arrest is done, 0 to 1. */
+	float Arrest = 0.f;
+	bool bWasOnFoot = true;
 	float LastAnyTime = -1000.f;
 	float LastCrimeTime[GTPCrimeKindCount] = {-1000.f, -1000.f, -1000.f, -1000.f, -1000.f, -1000.f, -1000.f, -1000.f, -1000.f};
 };

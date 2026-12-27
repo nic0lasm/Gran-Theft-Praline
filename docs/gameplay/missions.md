@@ -57,16 +57,24 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
   Édouard-Herriot. The delivery man is on the telephone on the pavement. Nono swaps the plates in rue Grolée. Lulu pays in
   rue de la Barre and speaks of the Baron, who sells fake Pralus pralines. The shop in rue de Brest is not in the finished
   streets yet, so it is the van that is stolen.
-- **Objectives**: 1. talk to Lulu. 2. go to rue Édouard-Herriot (checkpoint). 3. steal the van. 4. lose the police, two
-  stars. 5. deliver in rue de la Barre, with no star. 6. get out and talk to Lulu. 1,200 €, paid once a run.
+- **Objectives**: 1. talk to Lulu. 2. go to rue Édouard-Herriot (checkpoint). 3. steal the van. 4. go to Nono's with
+  two stars after him. 5. deliver in rue de la Barre, with no star. 6. get out and talk to Lulu. 1,200 €, paid once a run.
 - **Losing the police**: stop the van at Nono's, within 10 m of the point and under 12 km/h for 2 s. The picture goes dark
-  for 5 s ("Nono pulls down his shutter and swaps the plates. A quarter of an hour later...", `hide_text`); in the dark the stars
-  fall and the police leave, whether they saw him or not. Or hide out of their sight, as everywhere. The rule is written on the screen. A star earned during the delivery
+  for 5 s ("Nono pulls down his shutter and swaps the plates...", `hide_text`); in the dark the stars
+  fall and the police leave, whether they saw him or not, and the van comes out in rue Childebert (`hide_exit`), 400 m from
+  the delivery instead of 900 by the quays. Who shakes the police off by himself goes to Nono's all the same, for the plates
+  (`hide_always`, `alone_hint`). The rule is written on the screen. With no room in rue Childebert the van stays where it is.
+  Log: `mission: the car comes out at ...` or `NO WAY OUT`. A star earned during the delivery
   leads back to Nono.
-- **The van**: parked in the middle of rue Édouard-Herriot, between rue des Archers and the square, then brought against the
+- **The van**: parked in rue Édouard-Herriot, just past the junction of rue des Archers, where a queue blocked the way out, then brought against the
   kerb (`GTPKerbSide.h`, by the walkways of the passers-by) when nothing is in the way; the delivery man stands on that
   pavement. Log: `mission: the car goes against the kerb` and `story: beside the car, on the pavement`.
-- **Night at Nono's**: a lamp on the wall behind him and a little light before him (`lamp` in `people.csv`, in lumens), lit
+- **Delivered from a queue**: stopped for 4 s within 60 m of the end, or come on foot with the van left within 60 m, it is
+  delivered (`near_m`, `near_s`, `done_near`): Lulu says to leave it there. One night test never ended, 36 m away.
+- **The ground under people**: looked for within 1.5 m of the player's street, else the person waits for him to come nearer;
+  looked at again until he is 25 m away. At the wheel the street was taken 90 cm too low: Lulu was put 6 m under rue de la
+  Barre (first game played). Log: `story: ... waits`, `story: ... set down again`.
+- **Night**: by Lulu, at the foot of the statue, some light and no lamp to be seen (no wall within 4.5 m). At Nono's, a lamp on the wall behind him and a little light before him (`lamp` in `people.csv`, in lumens), lit
   with the street lamps. Log: `story: a lamp of ...`.
 - **Failure**: arrested, dead, van destroyed, under 20 % health or left over 150 m away for 25 s. Retry takes up the theft
   again, with a van in its place. No clock. A game left in the middle offers it again from Lulu.
@@ -75,9 +83,11 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
   the pad, during a talk) passes to the next. With nobody to speak the mission goes on by itself.
 - **People** (`GTPStory.h`): dressed by the crowd, always the same for the same number, there within 120 m only; bullets,
   blows and cars do not touch them. No logo: the name Pralus is in the texts only.
-- **Switch**: `-Story=0` takes the mission and its people away. Log: `story: ...`.
+- **Switch**: `Story` in `DefaultGame.ini`, section `GTPStorySubsystem`, at 0 (not offered) until the test is won three times out of three;
+  `-Story=1` offers it, `-Story=0` takes it and its people away. Log: `story: ...`.
 - **Criterion**: played from start to end in under ten minutes, three times out of three, never stuck; taken up again after a
-  death and after an arrest; won at least once by a slow driver (`-MissionTestKmh=25`). Not compiled nor played when written.
+  death and after an arrest; won at least once by a slow driver (`-MissionTestKmh=25`). First played on 27/12: one out of three, in 639 s; two
+  arrests at the wheel in queues. Corrected since, not compiled nor played again when written.
 
 ## Activity 1: rob the shop (`act_holdup_shop`)
 
@@ -130,10 +140,14 @@ on foot or at the wheel. It then gives one up with the keys, and dies in the mid
 `mission test: <id> 3/3 done` and `mission test: over, 12/12 plays done, give up ok, death ok`.
 Criterion: three out of three, or the activity goes into `HeldBack`.
 
-The story mission is played with the others (12 plays then), another way each round: 1. straight through; 2. he dies in the
+With `-Story=1` the story mission is played with the others (12 plays then, 9 without it), another way each round: 1. straight through; 2. he dies in the
 chase, tries again with Enter, and passes the lines with the key; 3. he stops, is arrested, and tries again.
 `-MissionTestTrips=0`: straight through each time. `-MissionTestKmh=<n>`: how fast he drives (45), 25 for somebody slow. By
-itself: `-MissionTestOnly=story_pralus_van`. Log: `mission test: lost in the chase (...)`, `taken up again at objective 1`,
+itself: `-Story=1 -MissionTestOnly=story_pralus_van`. 60 m from Nono's the police are put after him again when he had lost
+them, so that the hideout is seen with them there. Chased, he passes a queue by the lane or the pavement that is free instead
+of waiting in it (`-MissionTestPass=0`: he stays; log `he passes it on the left`, `past the queue`). He waits for the end of
+an arrest before the next play. The time said at the end sets apart that of the failure asked for. Log: `mission test: lost in
+the chase (...)`, `taken up again at objective 1`,
 `heard out in N s, N person(s) there`.
 
 **The car of a mission is not left in a dead end** (25/12). The third time trial was lost against walls: its car had been

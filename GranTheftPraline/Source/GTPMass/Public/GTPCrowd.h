@@ -675,6 +675,8 @@ private:
 	bool DressFromCitySample(AGTPPedestrian* Actor);
 	/** Somebody of the story (GTPStory.h): the same person each time for the same number, and the crowd's own dice as they were. */
 	bool DressCharacter(AGTPPedestrian* Actor, FGTPCharacterLook& Look);
+	/** For who stands in the story: the ground there. False when what is found is not the street the player is on: the height of that one. */
+	bool StreetAt(const FVector& Where, float& OutZ) const;
 	void UpdateNear(float DeltaTime);
 	void SpreadPanic();
 	void LookAtCars();

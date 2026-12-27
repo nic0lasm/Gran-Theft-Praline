@@ -113,6 +113,22 @@ EFound Settle(float X, float Y, const float* Heights, int Pick, float Reference,
 	return EFound::Picked;
 }
 
+/**
+ * The height of the street under the player from that of what he moves: on foot the middle of his capsule, 90 cm over it; at
+ * the wheel the car's own origin, which is on the road. Taken 90 cm lower there, everything about him was higher than a step,
+ * and who was placed while he drove was put on the next surface down: under the pavement, or 6 m lower on the far landscape.
+ */
+inline float StreetUnder(float PlayerZ, bool bAtWheel)
+{
+	return bAtWheel ? PlayerZ : PlayerZ - 90.f;
+}
+
+/** Is a height found for somebody the street's, the player being on it at Reference? The town is flat about him. */
+inline bool IsStreet(float Height, float Reference, float Most = 150.f)
+{
+	return std::fabs(Height - Reference) <= Most;
+}
+
 /** Somebody's place and the height of the ground he stands on. */
 struct FStander
 {
