@@ -189,6 +189,15 @@ blancs, dont un à 3 m de la caméra.
   plus hautes qu'un pas (une rampe montée en courant), la moins haute. Quelqu'un qui vient d'être placé prend la surface
   la plus proche du sol du joueur, cherchée depuis 4 m au-dessus. Vérifié hors moteur (`check_walk_logic.py`) : 12 cas
   sur 12 (arbre, poteau de feu, banc, bordure, rampe, cave, parasol au-dessus d'une table).
+- **Dans le sol** (`CrowdFirmGround`, 1 ; film du quai Jean Moulin du 27/12 : une femme marche dans le trottoir jusqu'à mi-mollet). Une
+  deuxième surface se trouve sous les trottoirs, une quarantaine de centimètres plus bas. Un seul regard à la verticale, par un joint
+  entre deux maillages ou dans la fosse d'un arbre, la posait dessus ; le trottoir était alors plus haut qu'un pas, donc laissé de
+  côté comme un objet, à chaque regard suivant. Maintenant (`GTPFirmGround.h`, huit regards à 2 m autour, seulement en cas de doute) une
+  descente de plus d'un pas est un trou quand le sol continue autour, et elle reste à sa hauteur ; et une surface au-dessus d'elle,
+  jusqu'à 1,5 m, est le sol quand elle continue autour, et elle y est remontée. Un banc, une jardinière ou une voiture s'arrêtent avant
+  2 m ; au bord d'un quai le sol ne continue pas ; un escalier descend de moins d'un pas à la fois. Essai :
+  `tools/pedestrians/firm_ground_test.cpp`. `CrowdFirmGround=0` : comme avant. Journal toutes les 10 s : `crowd: firm ground: ...`, combien de
+  gens sont plus bas que ceux qui les entourent (0 attendu, sauf dans un escalier) et où, les trous non suivis, les gens remontés et où.
 - **Mannequins blancs.** Ce ne sont pas des passants restés sans habits : c'est le maillage de la foule lointaine
   (`CrowdMesh`, un seul maillage figé tiré du mannequin). Les personnages complets vont aux gens les plus proches, 24
   jusqu'au candidat 65 ; quand plus de gens fuient autour du joueur, les autres étaient dessinés avec ce maillage, si
