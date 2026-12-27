@@ -26,14 +26,14 @@ public class GranTheftPraline : ModuleRules
 			"SlateCore",
 			"EngineSettings",
 			"ImageWrapper",
+			"MeshDescription",
+			"StaticMeshDescription",
 			"RHI",
 			"RenderCore",
 			"AudioExtensions",
 			"DeveloperSettings",
 			"AssetRegistry",
-			"AudioMixer",
-			"MeshDescription",
-			"StaticMeshDescription"
+			"AudioMixer"
 		});
 
 		// Editor-only tools called from the editor's Python (GTPAnimGraphTools: the player's upper-body layer).
