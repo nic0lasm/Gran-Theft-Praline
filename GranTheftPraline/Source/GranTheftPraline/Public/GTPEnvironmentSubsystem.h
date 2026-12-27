@@ -44,6 +44,16 @@ struct FGTPWeatherPreset
 	UPROPERTY()
 	float SkyScale = 1.f;
 
+	/**
+	 * By day only (Daylight()), on top of the two above: the light of a rainy day over the street. The sun's gain also lights
+	 * the clouds, the sky seen and its reflection on wet ground; the sky's one only what the sky lights. Night keeps its level.
+	 */
+	UPROPERTY()
+	float DaySunGain = 1.f;
+
+	UPROPERTY()
+	float DaySkyGain = 1.f;
+
 	/** Sun disc angle in degrees: larger gives softer shadows under thin cloud. */
 	UPROPERTY()
 	float SunSourceAngle = 0.5357f;
@@ -228,6 +238,7 @@ struct FGTPLightBudget
  * -Sky=volumetric|lightfunction|cheap (A/B test of the sky: volumetric clouds and their
  *  shadow map; volumetric clouds with light function shadows; 2D dome with light function shadows)
  * -CloudShadowLF=0|1 (cheap light function cloud shadows)
+ * -RainSun=X -RainSky=X (DaySunGain and DaySkyGain of the weathers with rain; 1 and 1: as before 27 December)
  * -CloudShadows=0 (no cloud shadows, exposure compensated by NoCloudShadowExposureOffset)
  * -CloudDome=1 (2D cloud dome instead of the volumetric clouds, 0 = never)
  * -DayNight=0 or -NoEnvironment (leave the map lighting untouched)
@@ -253,6 +264,12 @@ public:
 	/** Local Lyon time of day in hours, 0..24. */
 	void SetTimeOfDay(double Hours);
 	double GetTimeOfDay() const { return LocalHours; }
+
+	/**
+	 * Emissive colour that gives a lamp the same look at any hour, Greys times the middle grey of the picture: for a
+	 * material whose emissive is multiplied by EmissiveScale (M_City_Kit).
+	 */
+	float GetLampGlow(float Greys) const;
 
 	/** Local date (time of day is kept). */
 	void SetDate(const FDateTime& Date);
@@ -318,6 +335,8 @@ private:
 	FGTPWeatherPreset BlendedWeather() const;
 	FDateTime LocalDateTime() const;
 	float ExposureForElevation(float ElevationDeg) const;
+	/** 0 at night (sun 6 degrees under the horizon), 1 by day (6 degrees over it). */
+	float Daylight() const;
 	float MorningMist() const;
 
 	// ---- configuration (DefaultGame.ini) ----

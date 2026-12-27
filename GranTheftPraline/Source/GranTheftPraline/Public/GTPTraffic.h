@@ -830,6 +830,9 @@ public:
 	 */
 	bool IsWalkAllowed(const FVector& Location, const FVector& WalkDirection, float JunctionRadiusCm = 2500.f) const;
 
+	/** Seconds the cars crossed by that walk still have a red light; 0 when they do not, negative away from any signalled junction. */
+	float SecondsOfRedAcross(const FVector& Location, const FVector& WalkDirection, float JunctionRadiusCm = 2500.f) const;
+
 	/**
 	 * Free distance (m) along the lanes from Driver to the next AI car on its
 	 * current or next lane, negative if none within MaxMetres. Sees queues on
@@ -1036,6 +1039,14 @@ protected:
 	UPROPERTY(Config, EditAnywhere, Category = "Traffic|Lights")
 	float SignalLensSize = 20.f;
 
+	/** What the discs are painted with, to shine: the colours BaseColor and Emissive. Without it, a plain colour that does not. */
+	UPROPERTY(Config, EditAnywhere, Category = "Traffic|Lights")
+	FSoftObjectPath SignalLampMaterial = FSoftObjectPath(TEXT("/Game/Environment/City/PresquIle/Materials/M_City_Kit.M_City_Kit"));
+
+	/** Brightness of a lit disc, in middle greys of the picture. */
+	UPROPERTY(Config, EditAnywhere, Category = "Traffic|Lights")
+	float SignalLampGreys = 3.f;
+
 	/** Signal heads farther than this from the camera are hidden (cm). */
 	UPROPERTY(Config, EditAnywhere, Category = "Traffic|Lights")
 	float SignalDrawDistance = 6000.f;
@@ -1187,6 +1198,8 @@ private:
 	TSubclassOf<ACharacter> LoadedDriverClass;
 
 	void BuildLights();
+	/** The signalled junction nearest to Location within RadiusCm, and the light group of the cars crossed by walking that way there. */
+	bool FindCrossedCars(const FVector& Location, const FVector& WalkDirection, float RadiusCm, int32& OutJunction, int32& OutGroup) const;
 	void UpdateSignalHeads();
 
 	struct FSignalHead
@@ -1195,11 +1208,14 @@ private:
 		FVector Location = FVector::ZeroVector;
 		EGTPLight Shown = EGTPLight::None;
 		TWeakObjectPtr<UStaticMeshComponent> Lamp;
+		/** The same light on the other head of the mesh, that has one on each side of its pole (GTPCarSignal.h). */
+		TWeakObjectPtr<UStaticMeshComponent> Twin;
 		TWeakObjectPtr<UStaticMeshComponent> Pole;
 		TWeakObjectPtr<UMaterialInstanceDynamic> Material;
 		/** From Location: the pole or mesh, and the lens for red (and no light), amber, green. */
 		FVector BodyOffset = FVector::ZeroVector;
 		FVector LensOffset[3] = {FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector};
+		FVector TwinOffset[3] = {FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector};
 		/** Foot found on the ground; false while its streamed cell is not loaded yet (retried when seen). */
 		bool bGrounded = false;
 		/** Yaw of its mesh's +X, its front (degrees). */
@@ -1212,7 +1228,17 @@ private:
 	 * facing the same cars and no other head took it: Head's lenses go on its front, Pole draws nothing. Lens: the lens
 	 * the head shows now (0 red, 1 amber, 2 green).
 	 */
-	void BorrowStreetLight(FSignalHead& Head, UStaticMeshComponent& Lamp, UStaticMeshComponent& Pole, int32 Lens);
+	void BorrowStreetLight(FSignalHead& Head, UStaticMeshComponent& Pole, int32 Lens);
+	/** Head's discs in the lenses of the mesh that stands at At, or on its front if it is not the measured one. */
+	void SetLenses(FSignalHead& Head, const FTransform& At, const FBox& Bounds) const;
+	/** Moves Head's discs to a lens (0 red, 1 amber, 2 green). */
+	static void PutDiscs(const FSignalHead& Head, int32 Lens);
+	/** Colours Head's discs as the light it shows. */
+	void PaintDiscs(const FSignalHead& Head) const;
+	/** -SignalLenses=0: one plain disc on the axis of the mesh, as before. */
+	bool bSignalLenses = true;
+	bool bSignalLampsShine = false;
+	float SignalGlow = 0.f;
 	/** Package folder of the signal head mesh (empty with the stand-in): a street light in it is the same light. */
 	FString SignalHeadFolder;
 	/** Street lights a head took (component unique id << 32 | instance), and how many heads did, or stood by one facing elsewhere. */

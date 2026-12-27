@@ -74,6 +74,24 @@ Calculé à partir des captures du jeu, pas encore vu dedans : 52 à 60 sur les 
 brûlés ; avec 2,5 EV, 62 à 71 et 51. Pour essayer d'autres valeurs sur une même version (pas en Shipping) :
 `-ini:Game:[/Script/GranTheftPraline.GTPEnvironmentSubsystem]:ExposureShadeRange=2.5`.
 
+### Une rue sous la pluie en plein jour
+
+`DaySunGain` et `DaySkyGain` d'une météo multiplient le soleil et la lumière du ciel, de jour seulement (fondu entre 6 degrés
+au-dessus et 6 au-dessous de l'horizon) : Rain 2,5 et 1,4, Storm 1,6 et 1,4, les autres 1. `-RainSun=X -RainSky=X` essaient d'autres
+valeurs pour les deux sur n'importe quelle version, Shipping comprise ; 1 et 1 rendent l'image d'avant.
+
+Pourquoi (27 décembre) : à 14 h sous la pluie, les rues autour de la rue Émile-Zola étaient plus sombres qu'à 22 h, gris médian de
+28 à 30 sur 255 contre 46 à 86, murs et passants presque noirs, seules les vitrines à 210. Le soleil à 0,1 assombrit aussi le ciel, et
+la lumière du ciel en prenait 0,7 : 7 % de la lumière du beau temps. L'œil ne pouvait pas compenser, la cible de Rain étant tenue
+1,3 EV au-dessus de celle d'Overcast par la fourchette de la bible. Le peu de soleil diffus restant avait été divisé par six le 25
+décembre avec l'ombre des nuages. La lumière est remontée plutôt que l'œil ouvert, ce qui brûlerait les vitrines : elles gardent leur
+niveau.
+
+Le gain du soleil blanchit aussi le ciel vu dans la rue et son reflet sur les pavés mouillés ; celui du ciel ne touche pas le ciel vu,
+mais ses reflets. Critère, 14 h, pluie : gris médian de l'image à 70 ou plus et au-dessus de la même vue à 22 h sous la pluie, vitrines
+pas plus claires qu'avant, beau temps et nuit inchangés. Calculé sur les captures : médianes de 82 à 88. Ni compilé ni vu en jeu à
+l'écriture.
+
 ### Objectif de l'image
 
 Le même composant de post-traitement porte l'objectif de la bible artistique (section 9, un

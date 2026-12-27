@@ -1,8 +1,10 @@
 #include "GTPTraffic.h"
 #include "GTPCarDetail.h"
+#include "GTPCarSignal.h"
 #include "GTPCityMap.h"
 
 #include "GTPDeterminism.h"
+#include "GTPEnvironmentSubsystem.h"
 #include "GTPFlightCircuit.h"
 #include "GTPLaneRoute.h"
 #include "GTPLooseThings.h"
@@ -4596,6 +4598,11 @@ void AGTPTrafficNetwork::BuildLights()
 		GTP_TRACE(LogGTPTraffic, TEXT("traffic lights: engine basic shapes missing, no signal heads"));
 		return;
 	}
+	int32 LensesFlag = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("SignalLenses="), LensesFlag);
+	bSignalLenses = LensesFlag != 0;
+	UMaterialInterface* Shining = bSignalLenses ? Cast<UMaterialInterface>(SignalLampMaterial.TryLoad()) : nullptr;
+	bSignalLampsShine = Shining != nullptr;
 	// The project's traffic light, unless the stand-in is asked for (-SignalHeads=2) or it does not load.
 	UStaticMesh* Body = nullptr;
 	if (HeadsFlag != 2 && SignalHeadMesh.IsValid())
@@ -4611,6 +4618,9 @@ void AGTPTrafficNetwork::BuildLights()
 		GTP_TRACE(LogGTPTraffic, TEXT("traffic lights: signal heads are %s, %.0f x %.0f x %.0f cm (front at X=%.0f, top at Z=%.0f), its +X turned %.0f deg from facing the incoming cars, red lens %.0f cm below the top, then %.0f cm steps"),
 			*SignalHeadMesh.ToString(), BodySize.X, BodySize.Y, BodySize.Z, BodyBounds.Max.X, BodyBounds.Max.Z, YawOffset,
 			SignalLensBelowTop, SignalLensStep);
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic lights: %s; painted with %s"), !bSignalLenses ? TEXT("one disc on the axis of each light (-SignalLenses=0)")
+			: GTPCarSignal::IsMeasured(BodyBounds.Max.X, BodyBounds.Max.Y, BodyBounds.Min.Z, BodyBounds.Max.Z) ? TEXT("a disc in the lens of each of its two heads")
+			: TEXT("NOT AS MEASURED, one disc on the axis of each light"), Shining ? *Shining->GetName() : TEXT("a plain colour that does not shine"));
 	}
 	else
 	{
@@ -4722,6 +4732,7 @@ void AGTPTrafficNetwork::BuildLights()
 		Head.FacingYaw = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(-Dir.Y, -Dir.X))) + YawOffset;
 		UStaticMeshComponent* Pole = NewObject<UStaticMeshComponent>(this);
 		UStaticMeshComponent* Lamp = NewObject<UStaticMeshComponent>(this);
+		UStaticMeshComponent* Twin = nullptr;
 		if (Body)
 		{
 			// Faces the incoming cars: its +X points back up the lane.
@@ -4729,17 +4740,15 @@ void AGTPTrafficNetwork::BuildLights()
 			Pole->SetStaticMesh(Body);
 			Pole->SetWorldRotation(Facing);
 			Head.BodyOffset = FVector::ZeroVector;
-			for (int32 LensStep = 0; LensStep < 3; ++LensStep)
-			{
-				// Red, amber, green from the top down, 2 cm in front of the mesh's front face.
-				const FVector Local(BodyBounds.Max.X + 2.f, BodyBounds.GetCenter().Y,
-					BodyBounds.Max.Z - SignalLensBelowTop - SignalLensStep * static_cast<float>(LensStep));
-				Head.LensOffset[LensStep] = Facing.RotateVector(Local);
-			}
-			// The cylinder's axis laid along the facing: a flat disc seen from the road.
 			Lamp->SetStaticMesh(Cylinder);
-			Lamp->SetWorldRotation(FRotator(90.f, Facing.Yaw, 0.f));
-			Lamp->SetWorldScale3D(FVector(SignalLensSize / 100.f, SignalLensSize / 100.f, 0.03f));
+			Head.Lamp = Lamp;
+			if (bSignalLenses)
+			{
+				Twin = NewObject<UStaticMeshComponent>(this);
+				Twin->SetStaticMesh(Cylinder);
+				Head.Twin = Twin;
+			}
+			SetLenses(Head, FTransform(Facing, Foot), BodyBounds);
 		}
 		else
 		{
@@ -4756,16 +4765,28 @@ void AGTPTrafficNetwork::BuildLights()
 		}
 		Pole->SetWorldLocation(Foot + Head.BodyOffset);
 		Lamp->SetWorldLocation(Foot + Head.LensOffset[0]);
-		for (UStaticMeshComponent* Part : {Pole, Lamp})
+		if (Twin)
 		{
+			Twin->SetWorldLocation(Foot + Head.TwinOffset[0]);
+		}
+		for (UStaticMeshComponent* Part : {Pole, Lamp, Twin})
+		{
+			if (!Part)
+			{
+				continue;
+			}
 			Part->SetMobility(EComponentMobility::Movable);
 			Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			Part->SetCastShadow(false);
 			Part->SetGenerateOverlapEvents(false);
 			Part->RegisterComponent();
 		}
-		UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(Base, this);
+		UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(Shining ? Shining : Base, this);
 		Lamp->SetMaterial(0, Material);
+		if (Twin)
+		{
+			Twin->SetMaterial(0, Material);
+		}
 		Head.Lamp = Lamp;
 		Head.Pole = Pole;
 		Head.Material = Material;
@@ -4775,7 +4796,80 @@ void AGTPTrafficNetwork::BuildLights()
 		SignalHeads.Num(), Merged, MovedRight, LeftOut);
 }
 
-void AGTPTrafficNetwork::BorrowStreetLight(FSignalHead& Head, UStaticMeshComponent& Lamp, UStaticMeshComponent& Pole, int32 Lens)
+void AGTPTrafficNetwork::SetLenses(FSignalHead& Head, const FTransform& At, const FBox& Bounds) const
+{
+	const bool bKnown = bSignalLenses && GTPCarSignal::IsMeasured(Bounds.Max.X, Bounds.Max.Y, Bounds.Min.Z, Bounds.Max.Z);
+	const double Yaw = At.Rotator().Yaw;
+	const double Scale = bKnown ? At.GetScale3D().X : 1.0;
+	double Turn = 0.0;
+	for (int32 Step = 0; Step < 3; ++Step)
+	{
+		// Red, amber, green from the top down: in the lenses, or 2 cm in front of the mesh's front face.
+		FVector Local(Bounds.Max.X + 2.f, Bounds.GetCenter().Y, Bounds.Max.Z - SignalLensBelowTop - SignalLensStep * static_cast<float>(Step));
+		if (bKnown)
+		{
+			const GTPCarSignal::FLens Near = GTPCarSignal::LensAt(0, Step);
+			const GTPCarSignal::FLens Other = GTPCarSignal::LensAt(1, Step);
+			Local = FVector(Near.X, Near.Y, Near.Z);
+			Turn = Near.Yaw;
+			Head.TwinOffset[Step] = At.TransformPosition(FVector(Other.X, Other.Y, Other.Z)) - At.GetLocation();
+		}
+		Head.LensOffset[Step] = At.TransformPosition(Local) - At.GetLocation();
+	}
+	// The cylinder's axis laid along the facing: a flat disc seen from the road.
+	const double Wide = Scale * (bKnown ? GTPCarSignal::DiscDiameter : static_cast<double>(SignalLensSize)) / 100.0;
+	const double Thick = Scale * (bKnown ? GTPCarSignal::DiscThick : 3.0) / 100.0;
+	if (UStaticMeshComponent* Lamp = Head.Lamp.Get())
+	{
+		Lamp->SetWorldRotation(FRotator(90.0, Yaw + Turn, 0.0));
+		Lamp->SetWorldScale3D(FVector(Wide, Wide, Thick));
+	}
+	if (UStaticMeshComponent* Twin = Head.Twin.Get())
+	{
+		Twin->SetWorldRotation(FRotator(90.0, Yaw - Turn, 0.0));
+		Twin->SetWorldScale3D(FVector(Wide, Wide, Thick));
+		if (!bKnown)
+		{
+			Twin->SetVisibility(false);
+			Head.Twin.Reset();
+		}
+	}
+}
+
+void AGTPTrafficNetwork::PutDiscs(const FSignalHead& Head, int32 Lens)
+{
+	const int32 Which = FMath::Clamp(Lens, 0, 2);
+	if (UStaticMeshComponent* Lamp = Head.Lamp.Get())
+	{
+		Lamp->SetWorldLocation(Head.Location + Head.LensOffset[Which]);
+	}
+	if (UStaticMeshComponent* Twin = Head.Twin.Get())
+	{
+		Twin->SetWorldLocation(Head.Location + Head.TwinOffset[Which]);
+	}
+}
+
+void AGTPTrafficNetwork::PaintDiscs(const FSignalHead& Head) const
+{
+	UMaterialInstanceDynamic* Material = Head.Material.Get();
+	if (!Material)
+	{
+		return;
+	}
+	const FLinearColor Colour = Head.Shown == EGTPLight::Green ? FLinearColor(0.f, 1.f, 0.25f)
+		: Head.Shown == EGTPLight::Amber ? FLinearColor(1.f, 0.55f, 0.f) : FLinearColor(1.f, 0.02f, 0.f);
+	if (bSignalLampsShine)
+	{
+		Material->SetVectorParameterValue(TEXT("BaseColor"), Colour * 0.05f);
+		Material->SetVectorParameterValue(TEXT("Emissive"), Colour * SignalGlow);
+	}
+	else
+	{
+		Material->SetVectorParameterValue(TEXT("Color"), Colour);
+	}
+}
+
+void AGTPTrafficNetwork::BorrowStreetLight(FSignalHead& Head, UStaticMeshComponent& Pole, int32 Lens)
 {
 	if (SignalHeadFolder.IsEmpty() || SignalBorrowRadius <= 0.f)
 	{
@@ -4827,14 +4921,9 @@ void AGTPTrafficNetwork::BorrowStreetLight(FSignalHead& Head, UStaticMeshCompone
 	const FVector Was = Head.Location;
 	Head.Location = BestAt.GetLocation();
 	Head.FacingYaw = static_cast<float>(BestAt.Rotator().Yaw);
-	for (int32 Step = 0; Step < 3; ++Step)
-	{
-		// As BuildLights puts them on the head's own mesh, in the street light's frame (its yaw and scale).
-		const FVector Local(Bounds.Max.X + 2.f, Bounds.GetCenter().Y, Bounds.Max.Z - SignalLensBelowTop - SignalLensStep * static_cast<float>(Step));
-		Head.LensOffset[Step] = BestAt.TransformPosition(Local) - Head.Location;
-	}
-	Lamp.SetWorldRotation(FRotator(90.f, Head.FacingYaw, 0.f));
-	Lamp.SetWorldLocation(Head.Location + Head.LensOffset[FMath::Clamp(Lens, 0, 2)]);
+	// As BuildLights puts them on the head's own mesh, in the street light's frame (its yaw and scale).
+	SetLenses(Head, BestAt, Bounds);
+	PutDiscs(Head, Lens);
 	Pole.SetStaticMesh(nullptr);
 	GTP_TRACE(LogGTPTraffic, TEXT("traffic lights: the head of lane %d drawn on the street light %s %d, %.1f m from its own spot (%d so far, %d beside a light facing other cars)"),
 		Head.Lane, *GetNameSafe(Best->GetOwner()), static_cast<int32>(BestKey & 0xffffffffull), FVector::Dist2D(Was, Head.Location) / 100.0, SignalHeadsBorrowed,
@@ -4852,6 +4941,13 @@ void AGTPTrafficNetwork::UpdateSignalHeads()
 	const float Now = GetLightTime();
 	// Lens of each light on the head: red (and no light) at the top, amber, green at the bottom.
 	auto LensOf = [](EGTPLight State) { return State == EGTPLight::Green ? 2 : State == EGTPLight::Amber ? 1 : 0; };
+	const UGTPEnvironmentSubsystem* Hour = bSignalLampsShine ? GetWorld()->GetSubsystem<UGTPEnvironmentSubsystem>() : nullptr;
+	const float Glow = Hour ? Hour->GetLampGlow(SignalLampGreys) : 0.f;
+	const bool bGlowMoved = FMath::Abs(Glow - SignalGlow) > 0.05f * Glow;
+	if (bGlowMoved)
+	{
+		SignalGlow = Glow;
+	}
 	for (FSignalHead& Head : SignalHeads)
 	{
 		UStaticMeshComponent* Lamp = Head.Lamp.Get();
@@ -4873,7 +4969,7 @@ void AGTPTrafficNetwork::UpdateSignalHeads()
 				Head.bGrounded = true;
 				Head.Location = Ground.ImpactPoint;
 				Pole->SetWorldLocation(Head.Location + Head.BodyOffset);
-				Lamp->SetWorldLocation(Head.Location + Head.LensOffset[LensOf(Head.Shown)]);
+				PutDiscs(Head, LensOf(Head.Shown));
 			}
 		}
 		// Hidden until grounded: no lamp floating or buried while its cell streams in. And hidden while the view stands
@@ -4886,36 +4982,35 @@ void AGTPTrafficNetwork::UpdateSignalHeads()
 		{
 			// Once, now that the cells around it are loaded: the details layer's light there, if any, carries its lenses.
 			Head.bLookedForStreetLight = true;
-			BorrowStreetLight(Head, *Lamp, *Pole, LensOf(Head.Shown));
+			BorrowStreetLight(Head, *Pole, LensOf(Head.Shown));
 		}
 		if (Lamp->IsVisible() != bDrawn)
 		{
 			Lamp->SetVisibility(bDrawn);
 			Pole->SetVisibility(bDrawn);
+			if (UStaticMeshComponent* Twin = Head.Twin.Get())
+			{
+				Twin->SetVisibility(bDrawn);
+			}
 		}
 		const EGTPLight Light = Lights.LightFor(Head.Lane, Now);
 		if (Light != Head.Shown)
 		{
 			Head.Shown = Light;
-			Lamp->SetWorldLocation(Head.Location + Head.LensOffset[LensOf(Light)]);
-			if (UMaterialInstanceDynamic* Material = Head.Material.Get())
-			{
-				const FLinearColor Colour = Light == EGTPLight::Green ? FLinearColor(0.f, 1.f, 0.25f)
-					: Light == EGTPLight::Amber ? FLinearColor(1.f, 0.55f, 0.f) : FLinearColor(1.f, 0.02f, 0.f);
-				Material->SetVectorParameterValue(TEXT("Color"), Colour);
-			}
+			PutDiscs(Head, LensOf(Light));
+			PaintDiscs(Head);
+		}
+		else if (bGlowMoved)
+		{
+			PaintDiscs(Head);
 		}
 	}
 }
 
-bool AGTPTrafficNetwork::IsWalkAllowed(const FVector& Location, const FVector& WalkDirection, float JunctionRadiusCm) const
+bool AGTPTrafficNetwork::FindCrossedCars(const FVector& Location, const FVector& WalkDirection, float RadiusCm, int32& OutJunction, int32& OutGroup) const
 {
-	if (!bTrafficLights)
-	{
-		return true;
-	}
 	const int32* Nearest = nullptr;
-	double Best = FMath::Square(static_cast<double>(JunctionRadiusCm));
+	double Best = FMath::Square(static_cast<double>(RadiusCm));
 	for (const TPair<int32, FVector>& Centre : JunctionCentres)
 	{
 		const double D = FVector::DistSquared2D(Centre.Value, Location);
@@ -4925,19 +5020,30 @@ bool AGTPTrafficNetwork::IsWalkAllowed(const FVector& Location, const FVector& W
 			Nearest = &Centre.Key;
 		}
 	}
-	if (!Nearest)
-	{
-		return true;
-	}
-	const float* Axis = JunctionAxis.Find(*Nearest);
+	const float* Axis = Nearest ? JunctionAxis.Find(*Nearest) : nullptr;
 	if (!Axis)
 	{
-		return true;
+		return false;
 	}
 	// Walking along group 0's axis crosses group 1's roads, and the other way round.
 	const float Walk = FMath::Atan2(static_cast<float>(WalkDirection.Y), static_cast<float>(WalkDirection.X));
-	const int32 Crossed = FMath::Abs(FMath::Cos(Walk - *Axis)) >= 0.7071f ? 1 : 0;
-	return Lights.WalkAllowed(*Nearest, Crossed, GetLightTime());
+	OutJunction = *Nearest;
+	OutGroup = FMath::Abs(FMath::Cos(Walk - *Axis)) >= 0.7071f ? 1 : 0;
+	return true;
+}
+
+bool AGTPTrafficNetwork::IsWalkAllowed(const FVector& Location, const FVector& WalkDirection, float JunctionRadiusCm) const
+{
+	int32 Junction = INDEX_NONE;
+	int32 Crossed = 0;
+	return !bTrafficLights || !FindCrossedCars(Location, WalkDirection, JunctionRadiusCm, Junction, Crossed) || Lights.WalkAllowed(Junction, Crossed, GetLightTime());
+}
+
+float AGTPTrafficNetwork::SecondsOfRedAcross(const FVector& Location, const FVector& WalkDirection, float JunctionRadiusCm) const
+{
+	int32 Junction = INDEX_NONE;
+	int32 Crossed = 0;
+	return bTrafficLights && FindCrossedCars(Location, WalkDirection, JunctionRadiusCm, Junction, Crossed) ? Lights.SecondsOfRed(Junction, Crossed, GetLightTime()) : -1.f;
 }
 
 float AGTPTrafficNetwork::GapAlongLanes(const UGTPAIDriverComponent* Driver, float MaxMetres, const AActor** OutWho) const

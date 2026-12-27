@@ -142,6 +142,23 @@ public:
 		return GroupLight(Junction, Group, Time) == EGTPLight::Red;
 	}
 
+	/** Seconds the cars of Group at Junction still have a red light; 0 when they do not, negative without lights there. */
+	float SecondsOfRed(int Junction, int Group, float Time) const
+	{
+		const auto Found = JunctionOffset.find(Junction);
+		if (Found == JunctionOffset.end() || Group < 0)
+		{
+			return -1.f;
+		}
+		if (GroupLight(Junction, Group, Time) != EGTPLight::Red)
+		{
+			return 0.f;
+		}
+		float T = std::fmod(Time + Found->second + (Group == 1 ? 0.5f * Timings.Cycle() : 0.f), Timings.Cycle());
+		T += T < 0.f ? Timings.Cycle() : 0.f;
+		return Timings.Cycle() - T;
+	}
+
 	/**
 	 * Distance to stop at for a car on Lane (metres), or a negative value to go on.
 	 * Red: stop at the line. Amber: stop only if the car can do it at ComfortDecel,
