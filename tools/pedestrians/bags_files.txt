@@ -1,0 +1,27 @@
+# What City Sample's people carry: a backpack for each body, two handbags, a briefcase, a phone, and the pictures they need
+# (Epic content, out of Git), 143 MB. Editor closed:
+#   python tools/vehicles/copy_citysample_content.py --src <CitySample>/Content --dst GranTheftPraline/Content --list tools/pedestrians/bags_files.txt --dry-run
+# Then once, always: tools/pedestrians/make_bag_materials.py, which gives them their material. The pack's own is left where it is.
+Crowd/Character/Accessories/briefcaseA.uasset
+Crowd/Character/Accessories/f_nrw_backpackB.uasset
+Crowd/Character/Accessories/f_ovw_backpackB.uasset
+Crowd/Character/Accessories/f_unw_backpackB.uasset
+Crowd/Character/Accessories/m_nrw_backpackB.uasset
+Crowd/Character/Accessories/m_ovw_backpackB.uasset
+Crowd/Character/Accessories/m_uvw_backpackB.uasset
+Crowd/Character/Accessories/phoneA.uasset
+Crowd/Character/Accessories/purseA.uasset
+Crowd/Character/Accessories/purseC.uasset
+Crowd/Character/Accessories/Textures/backpackB/T_BackpackB_N.uasset
+Crowd/Character/Accessories/Textures/backpackB/T_BackpackB_PackedA.uasset
+Crowd/Character/Accessories/Textures/backpackB/T_BackpackB_PackedB.uasset
+Crowd/Character/Accessories/Textures/briefcaseA/T_BriefcaseA_packedA.uasset
+Crowd/Character/Accessories/Textures/briefcaseA/T_BriefcaseA_packedB.uasset
+Crowd/Character/Accessories/Textures/phone/T_Phone_N.uasset
+Crowd/Character/Accessories/Textures/phone/T_Phone_PackedA.uasset
+Crowd/Character/Accessories/Textures/phone/T_phoneScreen_PackedA.uasset
+Crowd/Character/Accessories/Textures/purseA/T_PurseA_N.uasset
+Crowd/Character/Accessories/Textures/purseA/T_PurseA_PackedA.uasset
+Crowd/Character/Accessories/Textures/purseA/T_PurseA_PackedB.uasset
+Crowd/Character/Accessories/Textures/purseC/T_purseC_lod0_mesh_N.uasset
+Crowd/Character/Accessories/Textures/purseC/T_purseC_lod0_mesh_PackedA.uasset

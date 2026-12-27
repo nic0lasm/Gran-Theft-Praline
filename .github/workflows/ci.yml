@@ -257,6 +257,13 @@ jobs:
           /tmp/body_kinds_test
           printf '#include "GTPBodyKinds.h"\nint main() { return 0; }\n' > /tmp/hdr_body_kinds.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_body_kinds.cpp
+      - name: What people carry, the bag beside the leg and the paper bag as it is drawn
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/carry_test.cpp -o /tmp/carry_test
+          /tmp/carry_test
+          python3 tools/pedestrians/make_bag_materials.py
+          printf '#include "GTPCarry.h"\nint main() { return 0; }\n' > /tmp/hdr_carry.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_carry.cpp
       - name: Hair hung from the head bone is on the head, narrow or broad
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/bone_hang_test.cpp -o /tmp/bone_hang_test
@@ -293,6 +300,8 @@ jobs:
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/sidestep_test.cpp -o /tmp/sidestep_test
           /tmp/sidestep_test
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/roadway_test.cpp -o /tmp/roadway_test
+          /tmp/roadway_test
           printf '#include "GTPSidestep.h"\nint main() { return 0; }\n' > /tmp/hdr_sidestep.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_sidestep.cpp
       - name: The road under a lane, not the cornices and signs above it

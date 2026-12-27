@@ -21,9 +21,11 @@ public:
 
 	/**
 	 * Drops copies of Pieces from where they are; the first one is the thing, the others go with it. GroundZ: the ground
-	 * under it. Drift: the speed it had with him. Away: the side it topples to. False when the street has enough of them.
+	 * under it. Drift: the speed it had with him. Away: the side it topples to. Middle: the middle of the thing in the
+	 * first piece's own space, X down along it and Z its thin side. False when the street has enough of them.
 	 */
-	static bool Drop(UWorld* World, const TArray<UStaticMeshComponent*>& Pieces, const GTPLetGo::FThing& Thing, float GroundZ, const FVector& Drift, const FVector& Away);
+	static bool Drop(UWorld* World, const TArray<UStaticMeshComponent*>& Pieces, const GTPLetGo::FThing& Thing, float GroundZ, const FVector& Drift, const FVector& Away,
+		const FTransform& Middle = FTransform::Identity);
 
 	virtual void Tick(float DeltaTime) override;
 

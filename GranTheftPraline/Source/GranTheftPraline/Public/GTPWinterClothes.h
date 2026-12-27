@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 #include "GTPPersonColours.h"
@@ -117,8 +118,58 @@ inline GTPPersonColours::FColour Shade(const GTPPersonColours::FColour& Of, floa
 	return {std::min(Of.R * By, 0.6f), std::min(Of.G * By, 0.6f), std::min(Of.B * By, 0.6f)};
 }
 
-/** What person number Who wears, always the same. */
-inline FOutfit OutfitOf(std::uint32_t Who, bool bWoman)
+inline float Light(const GTPPersonColours::FColour& Of) { return 0.2126f * Of.R + 0.7152f * Of.G + 0.0722f * Of.B; }
+
+/**
+ * Black cloth gives back three or four hundredths of the light, not one: under that the picture has nothing left, 0 to 5 of
+ * 255 in full daylight, no fold and no seam (film of 26 December). Dark cloth is lifted, its hue kept; pale cloth hardly moves.
+ */
+constexpr float DarkestCloth = 0.034f;
+
+inline GTPPersonColours::FColour Readable(const GTPPersonColours::FColour& Of)
+{
+	const float Was = std::max(Light(Of), 0.001f);
+	const float By = std::sqrt(Was * Was + DarkestCloth * DarkestCloth) / Was;
+	return {Of.R * By, Of.G * By, Of.B * By};
+}
+
+/** Of a hundred who would wear a dark top, so many have another; and under a dark top, so many of the dark trousers are others. */
+constexpr float PalerTops = 0.3f;
+constexpr float PalerBottoms = 0.45f;
+
+/** Draws again until the cloth is not dark; a vivid one is not asked for more often than before. */
+template <int Count>
+inline int PickPaler(const FCloth (&From)[Count], bool bWoman, std::uint32_t& State, int Else)
+{
+	for (int Try = 0; Try < 24; ++Try)
+	{
+		const int I = Pick(From, bWoman, Next(State));
+		if (From[I].Kind == EKind::Neutral)
+		{
+			return I;
+		}
+	}
+	return Else;
+}
+
+/** Two who look dressed alike in passing: the same colour above and below, or near enough. */
+inline bool AreAlike(const FOutfit& A, const FOutfit& B)
+{
+	const auto Off = [](const GTPPersonColours::FColour& C, const GTPPersonColours::FColour& D)
+	{
+		return std::fabs(std::sqrt(C.R) - std::sqrt(D.R)) + std::fabs(std::sqrt(C.G) - std::sqrt(D.G)) + std::fabs(std::sqrt(C.B) - std::sqrt(D.B));
+	};
+	return Off(A.Top, B.Top) < 0.15f && Off(A.Bottom, B.Bottom) < 0.2f;
+}
+
+/** Dark from head to foot. */
+inline bool IsAllDark(const FOutfit& Of)
+{
+	return Tops[Of.TopIs].Kind == EKind::Dark && Bottoms[Of.BottomIs].Kind == EKind::Dark;
+}
+
+/** What person number Who wears, always the same. bLessBlack off: the first list, more than half of it black, navy and charcoal. */
+inline FOutfit OutfitOf(std::uint32_t Who, bool bWoman, bool bLessBlack = true)
 {
 	std::uint32_t State = Who * 7919u + 25u;
 	FOutfit Out;
@@ -131,6 +182,27 @@ inline FOutfit OutfitOf(std::uint32_t Who, bool bWoman)
 	Out.BottomIs = static_cast<std::uint8_t>(Below);
 	Out.Top = Shade(Tops[Out.TopIs].Colour, Next(State));
 	Out.Bottom = Shade(Bottoms[Below].Colour, Next(State));
+	if (bLessBlack)
+	{
+		const float NewTop = Next(State), NewBottom = Next(State);
+		if (Tops[Out.TopIs].Kind == EKind::Dark && NewTop < PalerTops)
+		{
+			Out.TopIs = static_cast<std::uint8_t>(PickPaler(Tops, bWoman, State, Out.TopIs));
+		}
+		if (Tops[Out.TopIs].Kind == EKind::Dark && Bottoms[Out.BottomIs].Kind == EKind::Dark && NewBottom < PalerBottoms)
+		{
+			Out.BottomIs = static_cast<std::uint8_t>(PickPaler(Bottoms, bWoman, State, Out.BottomIs));
+		}
+		if (Tops[Out.TopIs].bEarth && Bottoms[Out.BottomIs].bEarth)
+		{
+			Out.BottomIs = 0;
+		}
+		Out.Top = Readable(Shade(Tops[Out.TopIs].Colour, Next(State)));
+		Out.Bottom = Readable(Shade(Bottoms[Out.BottomIs].Colour, Next(State)));
+	}
 	return Out;
 }
+
+/** Tries of an outfit for somebody new in a street where others are, before the one with the fewest look-alikes is kept. */
+constexpr int OutfitTries = 8;
 } // namespace GTPWinterClothes

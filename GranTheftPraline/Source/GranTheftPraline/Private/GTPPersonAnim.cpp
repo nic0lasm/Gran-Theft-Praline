@@ -386,6 +386,36 @@ private:
 		Mix(Output, UpperBone, Above.IsValid() ? PlaceOf(Output, Above).GetRotation() : FQuat::Identity, UpperNow, Part);
 		Mix(Output, LowerBone, UpperNow, LowerNow, Part);
 		Mix(Output, HandBone, LowerNow, HandNow, Part);
+		if (Arm.Curl > 0.f)
+		{
+			Close(Output, Side, Frame.Of(Arm.Fingers).GetSafeNormal(), Frame.Of(Arm.Palm), Arm.Curl * Part);
+		}
+	}
+
+	/** Closes the four fingers of a hand towards its palm, joint after joint, on top of what the loop does with them. */
+	static void Close(FPoseContext& Output, int32 Side, const FVector& Fingers, const FVector& Palm, float Curl)
+	{
+		static const FName Joints[2][3][4] = {
+			{{FName(TEXT("index_01_l")), FName(TEXT("middle_01_l")), FName(TEXT("ring_01_l")), FName(TEXT("pinky_01_l"))},
+				{FName(TEXT("index_02_l")), FName(TEXT("middle_02_l")), FName(TEXT("ring_02_l")), FName(TEXT("pinky_02_l"))},
+				{FName(TEXT("index_03_l")), FName(TEXT("middle_03_l")), FName(TEXT("ring_03_l")), FName(TEXT("pinky_03_l"))}},
+			{{FName(TEXT("index_01_r")), FName(TEXT("middle_01_r")), FName(TEXT("ring_01_r")), FName(TEXT("pinky_01_r"))},
+				{FName(TEXT("index_02_r")), FName(TEXT("middle_02_r")), FName(TEXT("ring_02_r")), FName(TEXT("pinky_02_r"))},
+				{FName(TEXT("index_03_r")), FName(TEXT("middle_03_r")), FName(TEXT("ring_03_r")), FName(TEXT("pinky_03_r"))}}};
+		static constexpr float Degrees[3] = {50.f, 60.f, 35.f};
+		const FVector Axis = FVector::CrossProduct(Fingers, Palm).GetSafeNormal();
+		if (Axis.IsNearlyZero())
+		{
+			return;
+		}
+		for (int32 Joint = 0; Joint < 3; ++Joint)
+		{
+			const FQuat Bends(Axis, FMath::DegreesToRadians(static_cast<double>(Degrees[Joint] * Curl)));
+			for (int32 Finger = 0; Finger < 4; ++Finger)
+			{
+				Turn(Output, Joints[Side][Joint][Finger], Bends);
+			}
+		}
 	}
 
 	/** Takes the hips back and down onto a seat (GTPSeat::HipsAt) and bends the legs to the feet, which stay on the ground. */

@@ -43,7 +43,11 @@ enum class EGesture : int
 	Protest = 7, // both hands out: what are you doing?
 	Easy = 8,    // both hands before him, palms out: calm down
 	Fists = 9,   // fists up before his face, and one goes out (Blow)
-	HandsUp = 10 // held at gunpoint: elbows at the height of the shoulders, hands open beside the head
+	HandsUp = 10, // held at gunpoint: elbows at the height of the shoulders, hands open beside the head
+	Crossed = 11, // the arms crossed: one hand on the other arm, the other hand under it
+	Clasped = 12, // one hand holds the other, low before him
+	Behind = 13,  // the same behind his back
+	Strap = 14    // the right hand on the strap of his backpack
 };
 
 /** Where a wrist is counted from. */
@@ -64,6 +68,8 @@ struct FArm
 	FVec Elbow{-0.4f, 0.3f, -1.f};
 	FVec Fingers{0.f, 0.f, -1.f};
 	FVec Palm{0.f, -1.f, 0.f};
+	/** How far the fingers close on something: 0 as the loop has them, 1 round a handle. */
+	float Curl = 0.f;
 };
 
 struct FPose
@@ -86,16 +92,18 @@ inline FArm Mirror(FArm Arm)
 }
 
 /**
- * A bag hangs from the left hand, whatever the right one does.
+ * A bag hangs from the left hand, whatever the right one does. The arm is held a little away from him: along his side,
+ * the bag went through his leg (tools/pedestrians/carry_test.cpp has the width of the hips).
  */
 inline FArm BagArm()
 {
 	FArm Arm;
 	Arm.bUsed = true;
-	Arm.Wrist = {1.f, -7.f, -50.f};
-	Arm.Elbow = {-1.f, -0.2f, 0.f};
-	Arm.Fingers = {0.05f, 0.05f, -1.f};
+	Arm.Wrist = {1.f, -14.f, -48.5f};
+	Arm.Elbow = {-1.f, -0.4f, 0.f};
+	Arm.Fingers = {0.05f, -0.03f, -1.f};
 	Arm.Palm = {0.f, 1.f, 0.f};
+	Arm.Curl = 1.f;
 	return Arm;
 }
 
@@ -121,6 +129,9 @@ inline FArm LapArm(int Side, float Own, float Forearms = 0.f)
 	return Side == 0 ? Mirror(Arm) : Arm;
 }
 
+/** The ways to stand of who waits: he takes them up and leaves them without haste. */
+inline bool IsRest(EGesture Gesture) { return Gesture == EGesture::Crossed || Gesture == EGesture::Clasped || Gesture == EGesture::Behind; }
+
 /**
  * A gesture at a time. Own: a number between 0 and 1 that is the person's, so that no two do it in step or quite alike.
  * bSpeaks: of those who talk, the one who has the word; the others listen and nod. Blow: how far a fist is out, from 0 to 1
@@ -144,11 +155,12 @@ inline FPose PoseOf(EGesture Gesture, float Time, float Own, bool bSpeaks = fals
 	case EGesture::Call:
 		Right.bUsed = true;
 		Right.From = EFrom::Head;
-		// By the corner of the jaw, the hand up along the ear (the ear is 5 cm over the bone of the head, 1 before it).
-		Right.Wrist = {1.5f, 14.f, -9.f + 0.4f * std::sin(0.9f * T)};
-		Right.Elbow = {0.25f, 0.55f, -1.f};
-		Right.Fingers = {-0.26f, -0.25f, 0.95f};
-		Right.Palm = {0.f, -1.f, -0.26f};
+		// Before the corner of the jaw, the hand back along the cheek to the ear (it is 5 cm over the bone of the head, 1
+		// before it): with the wrist under the ear the elbow stood out at the height of the shoulder.
+		Right.Wrist = {8.7f, 13.5f, -11.3f + 0.4f * std::sin(0.9f * T)};
+		Right.Elbow = {0.68f, 0.28f, -1.f};
+		Right.Fingers = {-0.56f, -0.12f, 0.82f};
+		Right.Palm = {0.05f, -0.86f, -0.51f};
 		Pose.HeadAside = 6.f;
 		Pose.HeadDown = 4.f + 4.f * std::sin(0.37f * T);
 		break;
@@ -162,6 +174,60 @@ inline FPose PoseOf(EGesture Gesture, float Time, float Own, bool bSpeaks = fals
 		Right.Fingers = {0.35f, -0.1f, -0.93f};
 		Right.Palm = {0.f, -1.f, 0.f};
 		break;
+	case EGesture::Strap:
+		// Before the shoulder, where the strap comes down over the chest.
+		Right.bUsed = true;
+		Right.Wrist = {13.f, 0.5f, -21.f + 4.f * Own + 0.3f * std::sin(1.5f * T)};
+		Right.Elbow = {-0.35f, 0.7f, -1.f};
+		Right.Fingers = {0.35f, -0.55f, 0.75f};
+		Right.Palm = {-0.85f, -0.5f, 0.f};
+		Right.Curl = 0.7f;
+		break;
+	case EGesture::Crossed:
+	case EGesture::Clasped:
+	case EGesture::Behind:
+	{
+		// The arm over the other one, then the other; which is which is his own. Hardly moving: he breathes.
+		const float Breath = 0.3f * std::sin(1.5f * T);
+		FArm Over, Below;
+		Over.bUsed = Below.bUsed = true;
+		if (Gesture == EGesture::Crossed)
+		{
+			Over.Wrist = {22.f + Breath, -28.3f, -17.9f + Breath};
+			Over.Elbow = {0.55f, 0.45f, -0.7f};
+			Over.Fingers = {-0.37f, -0.92f, 0.15f};
+			Over.Palm = {-0.93f, 0.36f, -0.1f};
+			Below.Wrist = {14.9f + Breath, -21.7f, -29.7f + Breath};
+			Below.Elbow = {0.45f, 0.69f, -0.57f};
+			Below.Fingers = {-0.33f, -0.92f, 0.21f};
+			Below.Palm = {-0.93f, 0.35f, 0.07f};
+			Pose.HeadDown = 2.f;
+		}
+		else if (Gesture == EGesture::Clasped)
+		{
+			Over.From = Below.From = EFrom::Hips;
+			Over.Wrist = {21.f, 6.f, 3.f + Breath};
+			Below.Wrist = {16.5f, 6.f, 1.f + Breath};
+			Over.Elbow = Below.Elbow = {-0.7f, 0.7f, 0.f};
+			Over.Fingers = Below.Fingers = {0.1f, -0.65f, -0.75f};
+			Over.Palm = Below.Palm = {-0.95f, -0.3f, 0.1f};
+			Pose.HeadDown = 3.f;
+		}
+		else
+		{
+			Over.From = Below.From = EFrom::Hips;
+			Over.Wrist = {-19.f, 7.f, 4.f + Breath};
+			Below.Wrist = {-15.f, 7.f, 2.f + Breath};
+			Over.Elbow = Below.Elbow = {-0.5f, 1.f, 0.f};
+			Over.Fingers = Below.Fingers = {-0.1f, -0.7f, -0.7f};
+			Over.Palm = Below.Palm = {-0.95f, 0.2f, -0.1f};
+			Pose.HeadDown = -1.f;
+		}
+		const bool bLeftOver = Own < 0.4f;
+		Pose.Arms[1] = bLeftOver ? Below : Over;
+		Pose.Arms[0] = Mirror(bLeftOver ? Over : Below);
+		return Pose;
+	}
 	case EGesture::Film:
 		Right.bUsed = true;
 		Right.Wrist = {33.f + 2.f * Own, -9.f, 9.f + 4.f * Own + 0.8f * std::sin(0.8f * T)};
@@ -288,7 +354,7 @@ struct FHeld
 /** The phone lies in the hand; at the ear, it stands out before the fingers and goes down to the mouth. */
 inline FHeld PhoneIn(bool bAtEar)
 {
-	return bAtEar ? FHeld{10.5f, -4.2f, 2.2f, 18.f} : FHeld{9.5f, 0.f, 2.4f, 0.f};
+	return bAtEar ? FHeld{11.9f, -4.5f, 2.2f, 17.f} : FHeld{9.5f, 0.f, 2.4f, 0.f};
 }
 
 /** The head does not turn further than this towards the phone at that ear (degrees, to his right). */
@@ -364,7 +430,7 @@ public:
 	void Advance(float Dt)
 	{
 		const bool bSame = Now == Asked && bNowSpeaks == bAskedSpeaks;
-		Part = Fade(Part, bSame && Now != EGesture::None, Dt);
+		Part = Fade(Part, bSame && Now != EGesture::None, Dt, IsRest(Now) ? 0.9f : 0.45f);
 		// The hands leave the knees before they do anything else.
 		if (!bSame && Part <= 0.f && LapPart[0] <= 0.f && LapPart[1] <= 0.f)
 		{

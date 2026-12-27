@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "GTPArms.h"
+#include "GTPBodyKinds.h"
+#include "GTPCarry.h"
 #include "GTPFaceLife.h"
 #include "GTPFlinch.h"
 #include "GTPWalkLogic.h"
@@ -83,6 +85,12 @@ public:
 	/** His body gives way to a blow that pushes him Towards (in the world) and comes back (GTPFlinch.h). No effect without BlendsLoops. */
 	void Flinch(const FVector& Towards, const GTPFlinch::FPush& How);
 
+	/**
+	 * What he carries (GTPCarry.h, GTPCarriedThings.h): which bag SetGesture shows in his left hand, and the backpack on
+	 * his back, there from now on. For the body of that sex and build. No effect with CrowdBags=0.
+	 */
+	void Carry(const GTPCarry::FLoad& Load, bool bWoman, GTPBodyKinds::EBuild Build);
+
 	/** Has he his phone, or his bag, in his hand to be seen? */
 	bool ShowsPhone() const { return bPhoneShown; }
 	bool ShowsBag() const { return bBagShown; }
@@ -122,6 +130,10 @@ public:
 	static bool FacesLive();
 	/** All a living face needs is made with the body, its first pose on the animation threads (CrowdFacesReady=0: all when it wakes). */
 	static bool FacesReady();
+	/** A face asleep is drawn where the body has the head, even one put to sleep out of sight (CrowdHeadsKept=0: as before). */
+	static bool HeadsKept();
+	/** His face is asleep and drawn in an old pose: the head may be beside the neck. For the log. */
+	bool IsHeadLeftBehind() const;
 	/** What the last first pose of his face cost (ms), once: of the game thread, and until it was there. */
 	bool TakeFaceCost(double& Game, double& Whole);
 	/** What a living face is made of at its level, for the log. */
@@ -278,7 +290,20 @@ private:
 	TArray<TObjectPtr<UStaticMeshComponent>> Held;
 	UStaticMeshComponent* Hold(const TCHAR* Name, bool bRightHand, const FVector& Along, const FVector& Size, const FLinearColor& Colour);
 	bool bHeldLooked = false;
+	/** The bag of who has the body now, given its mesh and its colour. */
+	void DressBag();
+	/** The backpack on his shoulders, whatever the size of the body. */
+	void PlacePack();
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> PackComponent;
+	GTPCarry::FLoad Carried;
+	bool bCarriedWoman = false;
+	GTPBodyKinds::EBuild CarriedBuild = GTPBodyKinds::EBuild::Normal;
+	/** How the left hand lies on its bone: X along the fingers, Z out of the palm. */
+	FQuat BagHand = FQuat::Identity;
 	bool bPhoneShown = false;
+	/** The pack's phone, which lies another way than the slab it replaces. */
+	bool bPhoneMesh = false;
 	/** Dropped while his hand still comes down from it: not shown again before the next time he takes one out. */
 	bool bPhoneGone = false;
 	bool bPhoneAtEar = false;

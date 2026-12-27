@@ -9,6 +9,7 @@
 // hand in his pocket as he walks.
 
 #include "GTPArms.h"
+#include "GTPCarry.h"
 #include "GTPSeat.h"
 #include "GTPStreetThings.h"
 #include "GTPWalkLogic.h"
@@ -233,13 +234,16 @@ struct FWays
 {
 	GTPArms::EGesture Walking = GTPArms::EGesture::None;
 	bool bBag = false;
+	/** On his back (GTPCarry::LoadOf; shown when the bags are on). */
+	bool bPack = false;
 };
 
 inline FWays WaysOf(float Own)
 {
 	// Out of a hundred who walk 24 carry a bag. And 10 read their phone, 6 call, 18 have a hand or both in their pockets.
 	FWays W;
-	W.bBag = Own * 100.f < 24.f;
+	W.bBag = Own * 100.f < GTPCarry::InHand;
+	W.bPack = !W.bBag && Own * 100.f < GTPCarry::InHand + GTPCarry::OnBack;
 	const float P = 100.f * (Own * 41.f - std::floor(Own * 41.f));
 	W.Walking = P < 10.f ? GTPArms::EGesture::ReadPhone
 		: P < 16.f ? GTPArms::EGesture::Call
@@ -273,6 +277,47 @@ inline GTPArms::EGesture GestureAt(EKind Kind, float Own)
 	default:
 		return GTPArms::EGesture::None;
 	}
+}
+
+/** Somebody with a bag in his left hand does with the other one what can be done with one. */
+inline GTPArms::EGesture OneHanded(GTPArms::EGesture Gesture)
+{
+	return Gesture == GTPArms::EGesture::Crossed ? GTPArms::EGesture::None
+		: GTPArms::IsRest(Gesture) || Gesture == GTPArms::EGesture::Pockets ? GTPArms::EGesture::Pocket
+																			 : Gesture;
+}
+
+/** Somebody with a backpack: no hands behind his back; walking with nothing to do, two in five hold a strap. */
+inline GTPArms::EGesture WithPack(GTPArms::EGesture Gesture, float Own, bool bWalks)
+{
+	return Gesture == GTPArms::EGesture::Behind ? GTPArms::EGesture::Pocket
+		: Gesture == GTPArms::EGesture::None && bWalks && GTPCarry::Part(Own, 43.f) < 0.4f ? GTPArms::EGesture::Strap
+																						   : Gesture;
+}
+
+constexpr int WaysToWait = 7;
+
+/**
+ * What somebody who waits at a crossing does with his hands, when he had nothing to do with them on his way. By his
+ * place in the group (FWalker::WaitSlot, up to four side by side) and not by lot: nobody has the way of who stands
+ * beside, before or behind him.
+ */
+inline GTPArms::EGesture WaitsWith(int End, int Slot, bool bBag)
+{
+	constexpr GTPArms::EGesture Ways[WaysToWait] = {GTPArms::EGesture::Crossed, GTPArms::EGesture::None, GTPArms::EGesture::Pockets, GTPArms::EGesture::Clasped,
+		GTPArms::EGesture::ReadPhone, GTPArms::EGesture::Behind, GTPArms::EGesture::Pocket};
+	const GTPArms::EGesture Way = Ways[static_cast<std::size_t>((std::max(0, End) + std::max(0, Slot)) % WaysToWait)];
+	return bBag ? OneHanded(Way) : Way;
+}
+
+/** The same before a window, and of those who listen: who had his arms along his body there has them otherwise, half of the time. */
+inline GTPArms::EGesture StandsWith(EKind Kind, float Own, bool bBag)
+{
+	const float P = Own * 31.f - std::floor(Own * 31.f);
+	const GTPArms::EGesture Way = Kind == EKind::Window ? (P < 0.3f ? GTPArms::EGesture::Behind : P < 0.5f ? GTPArms::EGesture::Crossed : GTPArms::EGesture::None)
+		: Kind == EKind::Talk ? (P < 0.35f ? GTPArms::EGesture::Crossed : P < 0.5f ? GTPArms::EGesture::Clasped : GTPArms::EGesture::None)
+							  : GTPArms::EGesture::None;
+	return bBag ? OneHanded(Way) : Way;
 }
 
 /** Nobody stops here: a crossing, or too near the end of the walkway, where the others turn and wait. */
@@ -415,6 +460,9 @@ using FFindWindow = std::function<bool(const GTPWalk::FPoint& From, const GTPWal
 /** May somebody be put on this place at once? Not before the eyes of the player. */
 using FIsUnseen = std::function<bool(const GTPWalk::FPoint& Where)>;
 
+/** Is this a place to stand at? Not the road (GTPRoadway.h). */
+using FMayStand = std::function<bool(const GTPWalk::FPoint& Where)>;
+
 /** Will he get up in time to go when his errand is over? Before that he sits, once he has turned his back to the bench. */
 inline bool Sits(const FErrand& E) { return E.Kind == EKind::Bench && E.Phase == EPhase::There && E.Left > GTPSeat::UpSeconds + 0.1f; }
 
@@ -423,7 +471,8 @@ inline bool Sits(const FErrand& E) { return E.Kind == EKind::Bench && E.Phase ==
  * the pavement around and who stands there already; those who begin are added.
  */
 inline void Decide(const GTPWalk::FGraph& G, std::vector<FSomebody>& People, std::vector<FGroup>& Groups, std::vector<GTPStreetThings::FThing>& Things, double Now, float Seconds,
-	GTPWalk::FRng& Rng, const FSettings& S, const FFindWindow& FindWindow, FTally& Tally, const std::vector<GTPSeat::FBench>* Benches = nullptr, const FIsUnseen& IsUnseen = nullptr)
+	GTPWalk::FRng& Rng, const FSettings& S, const FFindWindow& FindWindow, FTally& Tally, const std::vector<GTPSeat::FBench>* Benches = nullptr, const FIsUnseen& IsUnseen = nullptr,
+	const FMayStand& MayStand = nullptr)
 {
 	for (FGroup& Each : Groups)
 	{
@@ -475,7 +524,10 @@ inline void Decide(const GTPWalk::FGraph& G, std::vector<FSomebody>& People, std
 		Things.push_back(AsThing(Spot));
 		return true;
 	};
-	const auto MayAppear = [&IsUnseen](bool bAtOnce, const GTPWalk::FPoint& Spot) { return !bAtOnce || !IsUnseen || IsUnseen(Spot); };
+	const auto MayAppear = [&IsUnseen, &MayStand](bool bAtOnce, const GTPWalk::FPoint& Spot)
+	{
+		return (!MayStand || MayStand(Spot)) && (!bAtOnce || !IsUnseen || IsUnseen(Spot));
+	};
 	for (std::size_t Index = 0; Index < People.size(); ++Index)
 	{
 		FSomebody& P = People[Index];

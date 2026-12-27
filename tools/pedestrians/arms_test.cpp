@@ -23,7 +23,7 @@ int main()
 	const FVec Head{3.f, 0.f, 160.f}, Hips{0.f, 0.f, 95.f};
 	float Bend = 0.f, LengthOff = 0.f, Missed = 0.f, Jump = 0.f, InBody = 0.f, Backwards = 0.f;
 	int Same = 0;
-	for (const EGesture Gesture : {EGesture::ReadPhone, EGesture::Call, EGesture::Pocket, EGesture::Pockets, EGesture::Talk, EGesture::Film, EGesture::Protest, EGesture::Easy, EGesture::Fists, EGesture::HandsUp, EGesture::None})
+	for (const EGesture Gesture : {EGesture::ReadPhone, EGesture::Call, EGesture::Pocket, EGesture::Pockets, EGesture::Talk, EGesture::Film, EGesture::Protest, EGesture::Easy, EGesture::Fists, EGesture::HandsUp, EGesture::Crossed, EGesture::Clasped, EGesture::Behind, EGesture::Strap, EGesture::None})
 	{
 		for (const bool bSpeaks : {false, true})
 		{
@@ -57,7 +57,7 @@ int main()
 						const bool bChest = Bent.Wrist.A < 11.f && std::fabs(Bent.Wrist.R) < 15.f && Bent.Wrist.U > 100.f && Bent.Wrist.U < 145.f;
 						InBody += bChest ? 1.f : 0.f;
 						// An elbow bent the wrong way is before the line from the shoulder to the wrist, above it.
-						Backwards += Gesture != EGesture::Call && Gesture != EGesture::HandsUp && Bent.Elbow.U > Shoulder.U ? 1.f : 0.f;
+						Backwards += Gesture != EGesture::HandsUp && Bent.Elbow.U > Shoulder.U ? 1.f : 0.f;
 						Was[Side] = Bent.Wrist;
 					}
 				}
@@ -161,8 +161,64 @@ int main()
 		Check(Foot.A > 4.f && Foot.U < -2.f && Foot.U > -8.f, "...its foot towards the mouth (cm before the bone of the head)", Foot.A);
 		Check(Top.R > 7.f && Foot.R > 7.f, "...beside the head, not in it (cm)", std::min(Top.R, Foot.R));
 		Check(-Held.Aside + 3.6f > 4.f + 2.5f, "...seen before the fingers (cm)", -Held.Aside + 3.6f - 4.f);
+		const FVec Shoulder{0.f, 17.f, 142.f};
+		const float Under = Shoulder.U - Reach(Shoulder, Head + Arm.Wrist, Upper, Fore, Arm.Elbow).Elbow.U;
+		Check(Under > 10.f, "...the elbow hangs under the shoulder by (cm)", Under);
 		const FVec Tips = Arm.Wrist + X * 17.f;
 		Check(Tips.A < 2.f && Tips.U < 10.f, "...no finger on the eye (cm before the bone of the head)", Tips.A);
+	}
+
+	// The ways to stand of who waits: sleeves (some 4 cm round the bone) and hands do not go through each other nor into the
+	// chest (13 cm to the front, 18 to each side), and crossed, a hand does lie on the other arm.
+	{
+		const auto Between = [](const FVec& A, const FVec& B, const FVec& C, const FVec& D) {
+			float Least = 1.e9f;
+			for (int I = 0; I <= 40; ++I)
+			{
+				for (int J = 0; J <= 40; ++J)
+				{
+					Least = std::min(Least, Length(A + (B - A) * (static_cast<float>(I) / 40.f) - C - (D - C) * (static_cast<float>(J) / 40.f)));
+				}
+			}
+			return Least;
+		};
+		float Sleeves = 1.e9f, Hands = 1.e9f, Chest = 1.e9f, Rests = 0.f, Together = 0.f;
+		for (const EGesture Gesture : {EGesture::Crossed, EGesture::Clasped, EGesture::Behind})
+		{
+			for (const float Own : {0.1f, 0.8f})
+			{
+				const FPose Pose = PoseOf(Gesture, 1.f, Own);
+				FBent Bent[2];
+				FVec Tip[2], From[2];
+				for (int Side = 0; Side < 2; ++Side)
+				{
+					const FArm& Arm = Pose.Arms[Side];
+					From[Side] = {0.f, Side == 0 ? -17.f : 17.f, 142.f};
+					Bent[Side] = Reach(From[Side], (Arm.From == EFrom::Hips ? Hips : From[Side]) + Arm.Wrist, Upper, Fore, Arm.Elbow);
+					Tip[Side] = Bent[Side].Wrist + Unit(Arm.Fingers) * 17.f;
+					for (int I = 0; I <= 20; ++I)
+					{
+						const FVec At = Bent[Side].Wrist + (Tip[Side] - Bent[Side].Wrist) * (static_cast<float>(I) / 20.f);
+						Chest = std::min(Chest, std::sqrt(At.A * At.A / 169.f + At.R * At.R / 324.f));
+					}
+				}
+				Sleeves = std::min(Sleeves, Between(Bent[0].Elbow, Bent[0].Wrist, Bent[1].Elbow, Bent[1].Wrist));
+				if (Gesture == EGesture::Crossed)
+				{
+					Hands = std::min(Hands, std::min(Between(Bent[0].Wrist, Tip[0], Bent[1].Elbow, Bent[1].Wrist), Between(Bent[1].Wrist, Tip[1], Bent[0].Elbow, Bent[0].Wrist)));
+					Rests = std::max(Rests, std::min(Between(Bent[0].Wrist, Tip[0], From[1], Bent[1].Elbow), Between(Bent[1].Wrist, Tip[1], From[0], Bent[0].Elbow)));
+				}
+				else
+				{
+					Together = std::max(Together, Between(Bent[0].Wrist, Tip[0], Bent[1].Wrist, Tip[1]));
+				}
+			}
+		}
+		Check(Sleeves > 8.f, "arms crossed or hands clasped: the forearms are apart by (cm)", Sleeves);
+		Check(Hands > 7.f, "...no hand in the other forearm (cm)", Hands);
+		Check(Chest > 1.f, "...none in the chest (1: at its skin)", Chest);
+		Check(Rests < 8.f, "...crossed, a hand lies on the other arm (cm from its bone)", Rests);
+		Check(Together > 3.f && Together < 6.f, "...clasped, one hand is in the other (cm)", Together);
 	}
 
 	for (float T = 0.f; T < 10.f; T += 0.1f)

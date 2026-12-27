@@ -43,6 +43,8 @@ public:
 	void LetGo();
 	/** Back behind Body, now. */
 	void Follow(USkinnedMeshComponent* Body);
+	/** Behind the body, but the pose it is drawn in is not sent any more: the engine takes it for unseen, and nothing will tell it otherwise. */
+	bool IsLeftBehind() const;
 
 	/** What a first pose cost (ms): of the game thread, and from the start of it until the pose was there. */
 	struct FCost

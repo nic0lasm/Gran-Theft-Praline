@@ -518,6 +518,28 @@ threads (`UGTPFaceMesh`). One wakes at a time, every half second at most, the ne
 `crowd: faces waking: ...`, with the time of a first pose and how many of the frames that made one were slow.
 `CrowdFacesReady=0`: as before.
 
+**A head stays on its neck** (`CrowdHeadsKept`, 1). Seen once in the pictures of a tour of the square: a man standing with
+his head beside his shoulder. A face that lives was made to spare its pose while nobody sees it, and the engine asks the
+part's own tick whether it was seen. Put to sleep it has no tick any more: the answer stays what it was, and a face put to
+sleep out of sight (all of them at the start, but those in the picture) was drawn in the pose of that moment from then on,
+whatever the body did; a few centimetres on somebody who walks, a head beside the neck on somebody who stands another way. A
+face always sends its pose now, as the garments do. Log: `crowd: heads kept: ...`, with how many faces asleep are drawn in
+an old pose: 0. `CrowdHeadsKept=0`: as before.
+
+**Nobody stops on the road** (`CrowdOffRoad`, 1). A man read his phone for 20 s in the middle of a junction, cars all round him
+(film of 27/12). A crossing was no place to stop, but the joins between two walkways go over a junction too, some for 15 m, and
+some walkways end on the axis of the next street: one stop in thirteen of the real map was on a lane. The crowd now reads the
+lanes of the traffic (`<Map>.lanes.csv`, `GTPRoadway.h`), and nobody stops for a phone, a window or a talk on one, nor within
+40 cm of it. `CrowdOffRoad=0`: as before.
+
+**Round a car that stands on the crossing** (`CrowdRoundCars`, 1). A crossing is 2 m wide and a car 4.4 m long: before one that
+stood across it there was no way, so people waited 4 s, turned back, waited 4 s before the next car, and so on (a woman between
+two cars and the player for 14 s, same film). After 0.7 s they now look for a way over the road, from corner to corner of the cars
+and round the player on foot, never through a car, and come back to their line behind it (`GTPRoundCar.h`); with no way at all
+they turn back after 2 s, and later each time more. In the model, a car across the crossing in 36 ways: 726 of 864 people were
+not over after 25 s, now all are. `CrowdRoundCars=0`: as before. Log for both: `crowd: the road: ...` at the start and `crowd: off
+the road: ...`. Test: `tools/pedestrians/roadway_test.cpp`, which takes the walkways and the lanes of a map.
+
 **The foot that is down stays where it landed (`GTPFootHold.h`, tested by `tools/pedestrians/foot_hold_test.cpp`).** A foot slipped 4
 to 5 cm a step on average in the films of 26/12, three quarters of it across the way he goes, hardly less with the walks of
 their own: most steps were clean and one in eight slipped by over 10 cm. Those belong to whoever is moved while his loop
@@ -780,6 +802,42 @@ jeans stay as City Sample made them. The copy is Epic content, out of Git: `tool
 it in `/Game/MetaHumans/GTP/FarClothes` and never changes the original. Without it the game says "crowd: winter clothes: OFF" and dresses
 people as before. Log: "crowd: winter clothes: on, coats dark N, neutral N, vivid N". Checked by `winter_clothes_test.cpp`; neither
 compiled nor seen in the game when written.
+
+**Less black, and folds in it (`CrowdLessBlack`, 1; 0: the first list).** On the films of 26 December nearly everybody is dark on dark, and that dark is
+empty: 0 to 5 of 255 in full daylight, no fold, no seam, a silhouette at night. The list had black at 1.2 % of the light where cotton gives back 3 or 4.
+Dark cloth is now lifted to 3.4 % at least, its hue kept, near and far alike, and the trousers of the pack that hardly shine get the sheen of its
+jeans. Three dark tops in ten are drawn again among the others, and a dark top goes less often over dark trousers: 15 % of the people are dark from
+head to foot instead of 40. Whoever is put in the street is dressed after those within 25 m of him (`UGTPCrowdSubsystem::DressApart`), and a body with
+the top of somebody close by, in the same colours, is not the first one given: in the model 1.2 % of the pairs are alike instead of 6.5. Log: "crowd:
+outfits: N full characters, N dark from head to foot, N pairs dressed alike within 8 m". Criterion on film: black cloth between 15 and 45 of 255 in the
+sun, no pair alike within 8 m on three films of 60 s. Checked by `winter_clothes_test.cpp`. Not compiled nor seen when written.
+
+**Everybody stands his own way (`CrowdOwnStands`, 1; 0: as before).** On the films, people who wait stand in rows with the same legs apart, arms along
+the body, and half of them play the same loop. City Sample has ways to stand recorded for each sex and build, seven to forty seconds long, in which one
+shifts his weight and looks about: four for each of the six bodies (`GTPBodyKinds::Stands`, files listed in `tools/pedestrians/more_stands_files.txt`;
+missing ones fall back to the loops of before). The one he will take is chosen while he walks at his pace, other than that of the nearest person of his
+sex and build, and his walk is slowed down with it, so that he stops into the pose he keeps. Three more things to do with the hands (`GTPArms.h`): arms
+crossed, hands clasped before him, hands behind his back. Who waits at a crossing takes one of seven ways by his place in the group, never the way of who
+stands beside or behind him; before a window and among those who listen, half of those who did nothing do one of them; who has a bag uses his free hand.
+And who calls has his elbow 15 cm under his shoulder: it was level with it, the arm straight out before him. Log: `crowd: own ways to stand: ...` at the
+start, `crowd: ways to stand: N people stand within 30 m, in N ways (N with the hands), N pairs alike within 3 m` (five ways at least for ten people).
+Tests: `arms_test.cpp`, `body_kinds_test.cpp`, `errand_test.cpp`.
+
+**What people carry (`CrowdBags`, 1; 0: the boxes of before).** The bags were boxes of the engine in one plain colour, which went through the leg, and
+nobody had anything on his back. City Sample has backpacks made for each of the six bodies, two handbags and a briefcase (143 MB of files, listed in
+`tools/pedestrians/bags_files.txt`). Of a hundred people 24 have something in the hand (women a handbag of two kinds or a paper bag, men a briefcase or a
+paper bag) and 13 a backpack (`GTPCarry.h`); backpacks come in eight cloths, handbags and briefcases in seven leathers, paper in five colours. A backpack
+hangs from `spine_05`, where its straps lie on the shoulders: read by laying each mesh over the bodies and a sweater of the pack, not by eye in the game.
+The paper bag is made at the start from `GTPCarry::PaperBag`: folded gussets, open at the top, two cords, 290 triangles. The arm is held a little away
+from the body, so that the bag hangs beside the thigh, and the fingers close on the handle (`GTPArms::FArm::Curl`). With a backpack nobody puts his hands
+behind his back, two walkers in five hold a strap, and nobody sits on a bench. The phone is City Sample's too. What is dropped falls as it is.
+
+The pack's own material lays pictures of cloth of 4K and 8K over a bag: 350 MB more on the disk for something seen for a few seconds. After the copy,
+`tools/pedestrians/make_bag_materials.py` (editor script, once) gives the meshes a light material of ours and has their pictures cooked at 1024, 512 for
+the phone: 15 MB of video memory for the 13 pictures all seen at once, about 25 with the meshes (worked out, not measured). A mesh that has not been
+through it is not worn: a paper bag instead, no backpack, the slab for the phone. Rays meet none of them, as for the bodies. Log: `crowd: bags: on; N of
+10 meshes of the pack in the project`, `crowd: carried: of N people within 30 m, N have a bag in the hand and N a backpack`. Tests: `carry_test.cpp`,
+`python3 tools/pedestrians/make_bag_materials.py`.
 
 **They notice the player** (`GTPGaze.h`, `-CrowdNotice=0` as before): on the film he ran past people at less than a metre and
 nobody looked nor moved. Whoever sees him run up steps off his line about a second before (`GTPBodySpace::FromRunner`, 95 cm)

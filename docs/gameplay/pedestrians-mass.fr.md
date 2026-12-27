@@ -565,6 +565,30 @@ prêt ; et un visage qui s'éveille calcule sa première pose dans son propre to
 Journal : `crowd: faces waking: ...`, avec le temps d'une première pose et le nombre d'images lentes parmi celles qui en ont
 fait une. `CrowdFacesReady=0` : comme avant.
 
+**Une tête reste sur son cou** (`CrowdHeadsKept`, 1). Vu une fois sur les images d'un tour de la place : un homme debout, la
+tête à côté de l'épaule. Un visage qui vit était réglé pour s'épargner sa pose quand personne ne le voit, et le moteur
+demande au tour de la pièce elle-même si elle a été vue. Endormi, il n'a plus de tour : la réponse reste celle d'avant, et
+un visage endormi hors de vue (tous au démarrage, sauf ceux qui sont dans l'image) était dessiné dans la pose de ce
+moment-là, quoi que fasse le corps ; quelques centimètres sur quelqu'un qui marche, une tête à côté du cou sur quelqu'un qui
+se tient autrement. Un visage envoie maintenant toujours sa pose, comme les habits. Journal : `crowd: heads kept: ...`, avec
+le nombre de visages endormis dessinés dans une vieille pose : 0. `CrowdHeadsKept=0` : comme avant.
+
+**Personne ne s'arrête sur la chaussée** (`CrowdOffRoad`, 1). Un homme a lu son téléphone 20 s au milieu d'un carrefour, des
+voitures tout autour (film du 27/12). On ne s'arrêtait déjà pas sur un passage piéton, mais les liaisons entre deux trottoirs
+traversent aussi un carrefour, parfois sur 15 m, et certains trottoirs finissent dans l'axe de la rue suivante : un arrêt sur
+treize, sur la vraie carte, était sur une voie. La foule lit maintenant les voies de la circulation (`<Carte>.lanes.csv`,
+`GTPRoadway.h`), et personne ne s'arrête pour un téléphone, une vitrine ou une discussion sur l'une d'elles, ni à moins de 40 cm.
+`CrowdOffRoad=0` : comme avant.
+
+**Autour d'une voiture arrêtée sur le passage** (`CrowdRoundCars`, 1). Un passage fait 2 m de large et une voiture 4,4 m de long :
+devant celle qui le barrait il n'y avait pas de place, donc les gens attendaient 4 s, faisaient demi-tour, attendaient 4 s devant
+la voiture suivante, et ainsi de suite (une femme entre deux voitures et le joueur pendant 14 s, même film). Après 0,7 s ils
+cherchent maintenant un chemin sur la chaussée, de coin en coin des voitures et autour du joueur à pied, jamais à travers une
+voiture, et reprennent leur ligne derrière (`GTPRoundCar.h`) ; sans aucun chemin ils font demi-tour après 2 s, et plus tard à
+chaque nouvelle fois. Dans le modèle, une voiture en travers de 36 façons : 726 personnes sur 864 n'avaient pas traversé après
+25 s, maintenant toutes y sont. `CrowdRoundCars=0` : comme avant. Journal pour les deux : `crowd: the road: ...` au démarrage et
+`crowd: off the road: ...`. Essai : `tools/pedestrians/roadway_test.cpp`, qui accepte les trottoirs et les voies d'une carte.
+
 **Le pied posé reste où il s'est posé (`GTPFootHold.h`, vérifié par `tools/pedestrians/foot_hold_test.cpp`).** Un pied glissait de 4 à
 5 cm par pas en moyenne dans les films du 26/12, dont les trois quarts en travers de sa marche, et à peine moins avec les
 marches propres à chacun : la plupart des pas étaient nets et un sur huit glissait de plus de 10 cm. Ce sont ceux de
@@ -854,6 +878,45 @@ est un contenu d'Epic, hors de Git : `tools/pedestrians/make_far_clothes.py`, un
 `/Game/MetaHumans/GTP/FarClothes` sans jamais changer l'original. Sans elle, le jeu dit « crowd: winter clothes: OFF » et habille les gens
 comme avant. Journal : « crowd: winter clothes: on, coats dark N, neutral N, vivid N ». Vérifié par `winter_clothes_test.cpp` ; ni compilé ni
 vu en jeu à l'écriture.
+
+**Moins de noir, et des plis dedans (`CrowdLessBlack`, 1 ; 0 : la première liste).** Sur les films du 26 décembre, presque tout le monde est sombre sur
+sombre, et ce sombre est vide : 0 à 5 sur 255 en plein jour, ni pli ni couture, une silhouette la nuit. La liste avait un noir à 1,2 % de la lumière là
+où le coton en rend 3 ou 4. Le tissu sombre est maintenant relevé à 3,4 % au moins, sa teinte gardée, de près comme de loin, et les pantalons du pack qui
+ne luisent presque pas prennent le reflet de ses jeans. Trois hauts sombres sur dix sont retirés parmi les autres, et un haut sombre va moins souvent
+sur un pantalon sombre : 15 % des gens sont sombres de la tête aux pieds au lieu de 40. Qui est posé dans la rue est habillé d'après ceux qui sont à moins
+de 25 m de lui (`UGTPCrowdSubsystem::DressApart`), et un corps qui porte le même haut que quelqu'un tout près, dans les mêmes couleurs, n'est pas le premier
+donné : dans le modèle, 1,2 % des paires se ressemblent au lieu de 6,5. Journal : « crowd: outfits: N full characters, N dark from head to foot, N pairs
+dressed alike within 8 m ». Critère sur film : un tissu noir entre 15 et 45 sur 255 au soleil, aucune paire semblable à moins de 8 m sur trois films de
+60 s. Vérifié par `winter_clothes_test.cpp`. Ni compilé ni vu à l'écriture.
+
+**Chacun se tient à sa façon (`CrowdOwnStands`, 1 ; 0 : comme avant).** Sur les films, ceux qui attendent sont en rangs, les jambes écartées de la même
+façon, les bras le long du corps, et la moitié joue la même boucle. City Sample a des façons de se tenir enregistrées pour chaque sexe et chaque
+corpulence, longues de sept à quarante secondes, où l'on change d'appui et regarde autour de soi : quatre pour chacun des six corps
+(`GTPBodyKinds::Stands`, fichiers dans `tools/pedestrians/more_stands_files.txt` ; sans eux, les boucles d'avant). Celle qu'il prendra est choisie
+pendant qu'il marche à son allure, autre que celle de la personne la plus proche du même sexe et de la même corpulence, et sa marche ralentit avec elle :
+il s'arrête dans la pose qu'il garde. Trois gestes de plus (`GTPArms.h`) : bras croisés, mains jointes devant soi, mains dans le dos. Qui attend à un
+passage prend une de sept façons selon sa place dans le groupe, jamais celle de son voisin de côté ou de derrière ; devant une vitrine et parmi ceux qui
+écoutent, la moitié de ceux qui ne faisaient rien en prend une ; qui porte un sac se sert de sa main libre. Et qui téléphone a le coude 15 cm sous
+l'épaule : il était à sa hauteur, le bras tendu devant lui. Journal : `crowd: own ways to stand: ...` au démarrage, `crowd: ways to stand: N people stand
+within 30 m, in N ways (N with the hands), N pairs alike within 3 m` (au moins cinq façons pour dix personnes). Essais : `arms_test.cpp`,
+`body_kinds_test.cpp`, `errand_test.cpp`.
+
+**Ce que les gens portent (`CrowdBags`, 1 ; 0 : les boîtes d'avant).** Les sacs étaient des boîtes du moteur d'une seule couleur, qui traversaient la
+jambe, et personne n'avait rien sur le dos. City Sample a des sacs à dos faits pour chacun des six corps, deux sacs à main et une mallette (143 Mo de
+fichiers, dans `tools/pedestrians/bags_files.txt`). Sur cent personnes, 24 ont quelque chose à la main (les femmes un sac à main de deux sortes ou un sac
+en papier, les hommes une mallette ou un sac en papier) et 13 un sac à dos (`GTPCarry.h`) ; les sacs à dos existent en huit toiles, les sacs à main et
+mallettes en sept cuirs, le papier en cinq couleurs. Le sac à dos pend de `spine_05`, là où ses bretelles reposent sur les épaules : lu en posant chaque
+maillage sur les corps et un pull du pack, pas à l'œil dans le jeu. Le sac en papier est fait au démarrage par `GTPCarry::PaperBag` : soufflets pliés,
+ouvert en haut, deux cordelettes, 290 triangles. Le bras est tenu un peu écarté du corps, pour que le sac pende à côté de la cuisse, et les doigts se
+ferment sur la poignée (`GTPArms::FArm::Curl`). Avec un sac à dos, personne ne met les mains dans le dos, deux marcheurs sur cinq tiennent une bretelle,
+et personne ne s'assoit sur un banc. Le téléphone aussi est celui de City Sample. Ce qui est lâché tombe tel quel.
+
+La matière du pack pose sur un sac des images de tissu en 4K et 8K : 350 Mo de plus sur le disque pour un objet vu quelques secondes. Après la copie,
+`tools/pedestrians/make_bag_materials.py` (script d'éditeur, une fois) donne aux maillages une matière légère à nous et fait préparer leurs images en
+1024, 512 pour le téléphone : 15 Mo de mémoire vidéo pour les 13 images toutes vues à la fois, environ 25 avec les maillages (calculé, pas mesuré). Un
+maillage qui n'y est pas passé n'est pas porté : un sac en papier à la place, pas de sac à dos, la plaque pour le téléphone. Les rayons n'en rencontrent
+aucun, comme les corps. Journal : `crowd: bags: on; N of 10 meshes of the pack in the project`, `crowd: carried: of N people within 30 m, N have a bag in
+the hand and N a backpack`. Essais : `carry_test.cpp`, `python3 tools/pedestrians/make_bag_materials.py`.
 
 **Ils remarquent le joueur** (`GTPGaze.h`, `-CrowdNotice=0` comme avant) : sur le film il courait à moins d'un mètre des gens et
 personne ne regardait ni ne bougeait. Qui le voit arriver en courant s'écarte de sa ligne environ une seconde avant

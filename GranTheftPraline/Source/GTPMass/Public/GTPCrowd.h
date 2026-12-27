@@ -9,6 +9,8 @@
 #include "GTPFarPeople.h"
 #include "GTPBodySpace.h"
 #include "GTPErrand.h"
+#include "GTPRoadway.h"
+#include "GTPRoundCar.h"
 #include "GTPFaceLife.h"
 #include "GTPGaze.h"
 #include "GTPNature.h"
@@ -57,8 +59,12 @@ struct GTPMASS_API FGTPCrowdWalkerFragment : public FMassFragment
 	GTPStreetThings::FAside Aside;
 	/** What he is at besides walking (GTPErrand.h): a window, his phone, a talk. */
 	GTPErrand::FErrand Errand;
+	/** On his way round a car that stands on the crossing he is on (GTPRoundCar.h). */
+	GTPRoundCar::FRound Round;
 	/** A number between 0 and 1 that is his: what he carries, how he holds his hands. */
 	float Own = 0.f;
+	/** Goes up each time he is put somewhere else: he is somebody new, and is dressed anew (UGTPCrowdSubsystem::DressApart). */
+	uint8 Visits = 0;
 	/** Just put in the street: he may be at something at once. */
 	bool bNewHere = true;
 	/** He let go of it (GTPLetGo.h): he has none until he is somebody new. */
@@ -92,6 +98,8 @@ struct GTPMASS_API FGTPCrowdLookFragment : public FMassFragment
 	uint8 Wardrobe = 0;
 	/** Or, with the winter clothes, his coat and his trousers (GTPWinterClothes.h), told to his far mesh and his near body. */
 	GTPWinterClothes::FOutfit Outfit;
+	/** The visit (FGTPCrowdWalkerFragment::Visits) he was dressed for. */
+	uint8 DressedFor = 0;
 	/** The number his far mesh takes its colours from (GTPPersonColours.h). */
 	float Colours = 0.5f;
 	/** What his far mesh is shown doing (GTPFarPeople), and whether it was ever told. */
@@ -197,6 +205,9 @@ public:
 	float GetFarFrameRate() const { return FarFrameRate; }
 	/** The far material is told the colours of the clothes, after what the person does. */
 	bool TellsClothes() const { return bWinter; }
+	/** New clothes for somebody just put in the street, other than those of the people round there. */
+	bool DressesApart() const { return bWinter && bLessBlack; }
+	void DressApart(FGTPCrowdLookFragment& Look, const FVector& Where);
 	float GetFarWalkSpeed() const { return FarWalkSpeed; }
 
 	/** From the representation processor, once a frame: distant people drawn walking and standing, and those whose loop was changed. */
@@ -282,6 +293,20 @@ public:
 
 	/** Walkers are held out of the standing cars whatever moves them (GTPWalk::HoldOutOfCar). */
 	bool KeepsOutOfCars() const { return bCarBody; }
+
+	/** On the road they leave their line to go round a standing car (GTPRoundCar.h; CrowdRoundCars=0: they wait and turn back). */
+	bool GoesRoundCars() const { return bRoundCars; }
+	/** Where the driving lanes are; empty without a lanes file or with CrowdOffRoad=0 and CrowdRoundCars=0. */
+	const GTPRoadway::FLanes& GetRoadway() const { return Roadway; }
+	/** From the move processor, once a frame: ways round a car looked for, taken, and turned back for want of one; the time of it (ms). */
+	void ReportRounds(const GTPRoundCar::FTally& Tally, int32 Now, double Milliseconds)
+	{
+		RoundTally.Looks += Tally.Looks;
+		RoundTally.Round += Tally.Round;
+		RoundTally.Back += Tally.Back;
+		RoundNow = Now;
+		SlowestRounds = FMath::Max(SlowestRounds, Milliseconds);
+	}
 
 	/** From the move processor, once a frame: how many were held back from a car. */
 	void ReportHeldOut(int32 Held)
@@ -674,6 +699,21 @@ private:
 	float HairWasOff = 0.f;
 	/** Who had each near body last: whoever comes back finds his own face again, if nobody took it meanwhile. */
 	TArray<int32> NearLast;
+	/** And in which clothes. */
+	TArray<GTPWinterClothes::FOutfit> NearOutfit;
+	/** The top he was dressed with, by its mesh: two bodies in the same one do not stand next to each other in the same colours. */
+	TArray<FName> NearTop;
+	FName LastTop;
+	/** Would this body be the double of another near by? */
+	bool WouldBeDouble(int32 Slot, const FVector& Where, const GTPWinterClothes::FOutfit& Outfit) const;
+	/** CrowdLessBlack=0: the first list of clothes, and nobody is dressed after his neighbours. */
+	bool bLessBlack = true;
+	uint32 DressedAnew = 0;
+	int32 AlikeAvoided = 0;
+	/** Does this body still wear what the person wears? */
+	bool WearsHis(int32 Slot, const GTPWinterClothes::FOutfit& Outfit) const;
+	/** The criterion, every 10 s: full characters dark from head to foot, and pairs dressed alike within 8 m of each other. */
+	void SayClothes() const;
 	TArray<double> NearFreeSince;
 
 	/** Passers-by's hair is lit by the sun and the sky only: lamps cast no shadow and shone through heads. CrowdHairLamps=1: by lamps too. */
@@ -793,6 +833,12 @@ private:
 		float Speed = 0.f;
 		bool bPlaced = false;
 		bool bWalks = false;
+		/** Which of OwnStands he takes when he stops, chosen while he walks (his walk is slowed down with it), and how often he stopped. */
+		int32 Stand = INDEX_NONE;
+		int32 Stops = 0;
+		bool bStood = false;
+		/** He comes to a place among those who wait at a crossing, or has it. */
+		bool bComes = false;
 		bool bFeet = false;
 		float Ahead[2] = {0.f, 0.f};
 		float Height[2] = {0.f, 0.f};
@@ -951,8 +997,8 @@ private:
 	GTPArms::EGesture GestureOf(const FGTPCrowdWalkerFragment& W, bool& bOutSpeaks) const;
 	/** The same before one asks whether he still has his phone. */
 	GTPArms::EGesture GestureWanted(const FGTPCrowdWalkerFragment& W, bool& bOutSpeaks) const;
-	/** The loop of somebody who stands: now and then another than the common one, when the project has them. */
-	UAnimSequenceBase* StillOf(const FGTPCrowdWalkerFragment& W) const;
+	/** The loop of somebody who stands: his own (FLegs::Stand), else now and then another than the common one, when the project has them. */
+	UAnimSequenceBase* StillOf(const FGTPCrowdWalkerFragment& W, int32 Stand) const;
 	void TellErrands();
 	bool bLife = true;
 	/** They stop over a step and turn on their feet (GTPWalk::FSettings::bBrake, GTPGait::TurnTo, -CrowdEase=0: at once). */
@@ -1056,6 +1102,20 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UAnimSequenceBase>> OwnWalks;
 	TArray<GTPGait::FFootSpeed> OwnWalkFeet;
+	/** The same for its ways to stand, one entry for each of GTPBodyKinds::Stands (CrowdOwnStands=0: none). */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UAnimSequenceBase>> OwnStands;
+	bool StandThere[GTPBodyKinds::NumStands] = {};
+	/** Who waits crosses his arms, clasps his hands before or behind him; nobody as his neighbour does. */
+	bool bOwnStands = true;
+	/** How he stands this time (FLegs::Stand), other than who stands near him. */
+	int32 PickStand(int32 Slot, const FGTPCrowdWalkerFragment& W) const;
+	void SayStands();
+	/** The meshes of what people carry (GTPCarriedThings.h), kept here. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UObject>> CarriedMeshes;
+	/** Has he a backpack? */
+	static bool HasPack(const FGTPCrowdWalkerFragment& W);
 	/** Of each slot, his walk among them; INDEX_NONE: one of the two of everybody. */
 	TArray<int32> NearOwnWalk;
 	UPROPERTY(Transient)
@@ -1134,6 +1194,14 @@ private:
 	int32 DrawnInCar = 0;
 	int32 MostDrawnInCar = 0;
 	int32 HeldOutOfCar = 0;
+	/** The driving lanes: nobody stops there (CrowdOffRoad), and round a car people stay on them (CrowdRoundCars). */
+	void LoadRoadway(const FString& MapName);
+	GTPRoadway::FLanes Roadway;
+	bool bOffRoad = true;
+	bool bRoundCars = true;
+	GTPRoundCar::FTally RoundTally;
+	int32 RoundNow = 0;
+	double SlowestRounds = 0.0;
 	int32 MostHeldOutOfCar = 0;
 	int32 GoingRoundCar = 0;
 	int32 StandingAtCar = 0;

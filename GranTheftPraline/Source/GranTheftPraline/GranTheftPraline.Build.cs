@@ -26,6 +26,8 @@ public class GranTheftPraline : ModuleRules
 			"SlateCore",
 			"EngineSettings",
 			"ImageWrapper",
+			"MeshDescription",
+			"StaticMeshDescription",
 			"RHI",
 			"RenderCore",
 			"AudioExtensions",
