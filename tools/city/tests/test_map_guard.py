@@ -58,6 +58,39 @@ class MapGuard(unittest.TestCase):
         self.assertIn("load_level(target)", body)
         self.assertNotIn("load_level(MAP)", text)
 
+    def test_the_ground_of_the_far_view_is_no_ground_for_the_crowd(self):
+        with open(os.path.join(CITY, "unreal", "backdrop_collision.py"), encoding="utf-8") as f:
+            text = f.read()
+        rule = "def far_ground(" + text.split("def far_ground(")[1].split("def target_map():")[0]
+
+        class Thing:
+            profile = "BlockAll"
+
+            def __init__(self, label):
+                self.get_actor_label = lambda: label
+
+            def get_components_by_class(self, _):
+                return [self]
+
+            def get_actor_location(self):
+                return type("Vector", (), {"z": -668.8})
+
+            def get_collision_profile_name(self):
+                return self.profile
+
+            def set_collision_profile_name(self, name):
+                self.profile = name
+
+            def modify(self):
+                pass
+        space = {"FAR_GROUND": "Horizon_Ground", "FAR_PROFILE": "BlockAllDynamic", "unreal": type("unreal", (), {"StaticMeshComponent": None})}
+        exec(rule, space)
+        town = [Thing("Horizon_PlaceBellecour_Apron"), Thing("Horizon_Ground")]
+        self.assertEqual(space["far_ground"](town), {"was": "BlockAll", "z_cm": -668.8, "now": "BlockAllDynamic"})
+        self.assertEqual(town[0].profile, "BlockAll")
+        self.assertIsNone(space["far_ground"](town[:1]))
+        self.assertLess(text.index('report["far_ground"] = '), text.index("level_sub.save_current_level()"))
+
     def test_the_corrections_change_nothing_unless_asked(self):
         for script, variable in (("fix_blade_signs.py", "GTP_BLADE_FIX"), ("fix_perched_props.py", "GTP_PERCHED_FIX")):
             with open(os.path.join(CITY, "unreal", script), encoding="utf-8") as f:

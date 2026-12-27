@@ -14,7 +14,8 @@ with the sharper fronts taken from its street pictures (both Licence Ouverte 2.0
 4. `build.py … --seen <out>/seen.json` keeps those, without the torn pieces that hang apart and the windows whose wall is
    gone, packs what they show into one picture a block, and writes the
    package. A lit window of the survey is first put back on the window the photograph shows there (`lamps.py`): some spanned
-   two of them or a cornice, some hung on a bare wall and are dropped. Behind the photographs stand plain volumes, a metre back, that cast their shade, fill their holes and stop
+   two of them or a cornice, some hung on a bare wall and are dropped. Its light is then cut out of the wall itself, inside the
+   frame of the photograph and under its awning, if any. Behind the photographs stand plain volumes, a metre back, that cast their shade, fill their holes and stop
    whoever walks; they have roofs but no floors inside, which a car that slid in would climb one by one.
    `python3 ../over_lanes.py <map>.lanes.csv <out>/volumes.glb <out>/SM_Backdrop_*0.glb --known "COUR DES ARCHERS" "PL DE L'HOPITAL"`
    checks that nothing solid hangs over a lane less than 6 m up, and that no such stair is left beside one.
