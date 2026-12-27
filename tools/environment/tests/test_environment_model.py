@@ -53,6 +53,20 @@ def test_ambiences_and_presets_are_consistent():
         assert w["Weight"] > 0 and 0 <= w["Rain"] <= 1 and 0 <= w["CloudCoverage"] <= 1, w
 
 
+def test_a_street_in_the_rain_by_day_is_no_darker_than_in_the_shade_of_a_clear_day():
+    elev, _ = em.sun_position(CFG["Latitude"], CFG["Longitude"], em.local_to_utc(datetime.datetime(2026, 10, 15, 14)))
+    presets = {w["Name"]: w for w in CFG["WeatherPresets"]}
+    seen = {name: em.shaded_street(CFG, elev, w) for name, w in presets.items()}
+    for name in ("Rain", "Storm"):
+        assert 0.0 <= seen[name] <= seen["Overcast"], seen
+        before = dict(presets[name], DaySunGain=1.0, DaySkyGain=1.0)
+        assert em.shaded_street(CFG, elev, before) < -0.9, name  # the defect of 27 December
+        # The night keeps its light.
+        assert abs(em.shaded_street(CFG, -30.0, presets[name]) - em.shaded_street(CFG, -30.0, before)) < 1e-9
+    for name in ("Clear", "Cloudy", "Overcast", "Fog"):
+        assert "DaySunGain" not in presets[name] and "DaySkyGain" not in presets[name], name
+
+
 def test_light_budgets_follow_adr_0002():
     budgets = {b["Profile"]: b for b in CFG["LightBudgets"]}
     assert set(budgets) == {"m1", "fidelity", "ultra"}

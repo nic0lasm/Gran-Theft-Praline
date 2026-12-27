@@ -99,6 +99,21 @@ def exposure_target(cfg, elevation, weather):
     return base + weather.get("ExposureOffset", 0.0) * daylight
 
 
+def shaded_street(cfg, elevation, weather):
+    """How bright a street with no direct sun can get on the picture, in EV against the same street under Clear.
+
+    The sun's scale carries the whole sky and its clouds, the sky's scale what they light; the eye opens at most
+    ExposureShadeRange under its target by day. No clouds, no lamps, no shop windows here.
+    """
+    day = max(0.0, min(1.0, (elevation + 6.0) / 12.0))
+
+    def seen(w):
+        light = w["SunScale"] * (1 + (w.get("DaySunGain", 1.0) - 1) * day) * w["SkyScale"] * (1 + (w.get("DaySkyGain", 1.0) - 1) * day)
+        return math.log2(light) - exposure_target(cfg, elevation, w)
+    clear = next(w for w in cfg["WeatherPresets"] if w["Name"] == "Clear")
+    return seen(weather) - seen(clear)
+
+
 def ambience(cfg, name):
     """(elevation, EV100 target, weather preset) of a test ambience."""
     amb = next(a for a in cfg["Ambiences"] if a["Name"] == name)
