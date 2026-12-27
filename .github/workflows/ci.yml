@@ -403,9 +403,11 @@ jobs:
           /tmp/car_levels_test
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/car_trim_test/car_trim_test.cpp -o /tmp/car_trim_test
           /tmp/car_trim_test
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/walk_signal_test/walk_signal_test.cpp -o /tmp/walk_signal_test
+          /tmp/walk_signal_test
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/react_test/react_test.cpp -o /tmp/react_test
           /tmp/react_test
-          for h in GTPTrafficReactLogic GTPHornSynth GTPDemoHeld GTPGoRound GTPCarRest GTPCarLevels GTPCarTrim; do
+          for h in GTPTrafficReactLogic GTPHornSynth GTPDemoHeld GTPGoRound GTPCarRest GTPCarLevels GTPCarTrim GTPWalkSignal GTPCarSignal; do
             printf '#include "%s.h"\nint main() { return 0; }\n' "$h" > /tmp/hdr.cpp
             clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr.cpp
           done

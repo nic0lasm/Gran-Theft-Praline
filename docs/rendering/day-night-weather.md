@@ -74,6 +74,23 @@ Worked out from the captures of the game, not yet seen in it: 52 to 60 on the pa
 burnt pixels; with 2.5 EV, 62 to 71 and 51. To try other values on one build (not Shipping):
 `-ini:Game:[/Script/GranTheftPraline.GTPEnvironmentSubsystem]:ExposureShadeRange=2.5`.
 
+### A street in the rain by day
+
+`DaySunGain` and `DaySkyGain` of a weather multiply the sun and the sky light by day only (faded out with the sun between
+6 degrees over the horizon and 6 under): Rain 2.5 and 1.4, Storm 1.6 and 1.4, the others 1. `-RainSun=X -RainSky=X` try other values
+for both on any build, Shipping included; 1 and 1 give the picture from before.
+
+Why (27 December): at 2 pm in the rain the streets round rue Émile-Zola were darker than at 10 pm, median grey 28 to 30 of 255
+against 46 to 86, walls and passers-by nearly black, the shop windows alone at 210. The sun at 0.1 also dims the sky, and the sky
+light took 0.7 of that: 7 % of a clear day's light. The eye could not make up for it, Rain's target being held 1.3 EV above
+Overcast's by the bible's range. The soft sun that was left had been cut by six on 25 December with the clouds' shadow. The light is
+raised rather than the eye opened, which would burn the windows: they keep their level.
+
+The sun's gain also whitens the sky seen in the street and its reflection on wet paving; the sky's does not touch the sky seen, but
+its reflections. Criterion, 2 pm, rain: median grey of the picture 70 or more and above the same view at 10 pm in the rain, shop
+windows no brighter than before, clear weather and night unchanged. Worked out from the captures: medians 82 to 88. Not compiled nor
+seen in the game when written.
+
 ### Lens of the picture
 
 The same post-process component carries the lens of the art bible (section 9, a sober photo

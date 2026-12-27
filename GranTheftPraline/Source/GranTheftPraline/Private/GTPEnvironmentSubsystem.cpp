@@ -969,6 +969,19 @@ void UGTPEnvironmentSubsystem::ReadCommandLine()
 			UE_LOG(LogGTPEnvironment, Warning, TEXT("Unknown weather '%s' on the command line"), *Text);
 		}
 	}
+	float SunGain = -1.f;
+	float SkyGain = -1.f;
+	FParse::Value(Cmd, TEXT("RainSun="), SunGain);
+	FParse::Value(Cmd, TEXT("RainSky="), SkyGain);
+	for (FGTPWeatherPreset& Preset : WeatherPresets)
+	{
+		if (Preset.Rain > 0.f)
+		{
+			Preset.DaySunGain = SunGain >= 0.f ? SunGain : Preset.DaySunGain;
+			Preset.DaySkyGain = SkyGain >= 0.f ? SkyGain : Preset.DaySkyGain;
+			GTP_TRACE(LogGTPEnvironment, TEXT("daylight in the rain: %s, sun x%.2f, sky light x%.2f (-RainSun=X -RainSky=X)"), *Preset.Name.ToString(), Preset.DaySunGain, Preset.DaySkyGain);
+		}
+	}
 }
 
 // --------------------------------------------------------------------------- control
@@ -1032,6 +1045,8 @@ FGTPWeatherPreset UGTPEnvironmentSubsystem::BlendedWeather() const
 	Out.CloudCoverage = FMath::Lerp(A->CloudCoverage, B->CloudCoverage, T);
 	Out.SunScale = FMath::Lerp(A->SunScale, B->SunScale, T);
 	Out.SkyScale = FMath::Lerp(A->SkyScale, B->SkyScale, T);
+	Out.DaySunGain = FMath::Lerp(A->DaySunGain, B->DaySunGain, T);
+	Out.DaySkyGain = FMath::Lerp(A->DaySkyGain, B->DaySkyGain, T);
 	Out.SunSourceAngle = FMath::Lerp(A->SunSourceAngle, B->SunSourceAngle, T);
 	Out.FogDensity = FMath::Lerp(A->FogDensity, B->FogDensity, T);
 	Out.FogHeightFalloff = FMath::Lerp(A->FogHeightFalloff, B->FogHeightFalloff, T);
@@ -1269,7 +1284,7 @@ void UGTPEnvironmentSubsystem::ApplySunAndMoon(bool bForce)
 	{
 		Sun->SetCastShadows(bSunShadows);
 	}
-	Sun->SetIntensity(SunLux * Weather.SunScale);
+	Sun->SetIntensity(SunLux * Weather.SunScale * FMath::Lerp(1.f, Weather.DaySunGain, Daylight()));
 	Sun->SetLightSourceAngle(Weather.SunSourceAngle);
 
 	if (MoonLight.IsValid())
@@ -1302,7 +1317,7 @@ void UGTPEnvironmentSubsystem::ApplyAtmosphere()
 
 	if (SkyLight.IsValid())
 	{
-		SkyLight->SetIntensity(SkyLightBaseIntensity * Weather.SkyScale);
+		SkyLight->SetIntensity(SkyLightBaseIntensity * Weather.SkyScale * FMath::Lerp(1.f, Weather.DaySkyGain, Daylight()));
 	}
 	if (HeightFog.IsValid())
 	{
@@ -1368,6 +1383,18 @@ float UGTPEnvironmentSubsystem::ExposureForElevation(float ElevationDeg) const
 	return static_cast<float>(ExposureCurve.Last().Y);
 }
 
+float UGTPEnvironmentSubsystem::GetLampGlow(float Greys) const
+{
+	// Between the two ends the eye may adapt to (ApplyExposure). Middle grey: 0.125 x 2^EV100 nits.
+	const float Eye = PostProcess ? 0.5f * (PostProcess->Settings.AutoExposureMinBrightness + PostProcess->Settings.AutoExposureMaxBrightness) : ExposureTarget;
+	return Greys * 0.125f * FMath::Pow(2.f, Eye) / FMath::Max(1.f, FMath::Lerp(1.f, NightEmissiveScale, NightFactor));
+}
+
+float UGTPEnvironmentSubsystem::Daylight() const
+{
+	return Saturate((static_cast<float>(SunPosition.ElevationDeg) + 6.f) / 12.f);
+}
+
 void UGTPEnvironmentSubsystem::ApplyExposure()
 {
 	if (!PostProcess)
@@ -1377,19 +1404,19 @@ void UGTPEnvironmentSubsystem::ApplyExposure()
 	const FGTPWeatherPreset Weather = BlendedWeather();
 	const float Elevation = static_cast<float>(SunPosition.ElevationDeg);
 	// Cloud darkens the day; at night the street lights set the exposure.
-	const float Daylight = Saturate((Elevation + 6.f) / 12.f);
-	ExposureTarget = ExposureForElevation(Elevation) + Weather.ExposureOffset * Daylight;
+	const float Day = Daylight();
+	ExposureTarget = ExposureForElevation(Elevation) + Weather.ExposureOffset * Day;
 	if (!Budget.bCloudShadows)
 	{
-		ExposureTarget += Budget.NoCloudShadowExposureOffset * Daylight;
+		ExposureTarget += Budget.NoCloudShadowExposureOffset * Day;
 	}
 
 	FPostProcessSettings& S = PostProcess->Settings;
-	S.AutoExposureMinBrightness = ExposureTarget - FMath::Lerp(ExposureHalfRange, FMath::Max(ExposureShadeRange, ExposureHalfRange), Daylight);
+	S.AutoExposureMinBrightness = ExposureTarget - FMath::Lerp(ExposureHalfRange, FMath::Max(ExposureShadeRange, ExposureHalfRange), Day);
 	S.AutoExposureMaxBrightness = ExposureTarget + ExposureHalfRange;
 	constexpr float NightContrast = 0.8f;   // r.DefaultFeature.LocalExposure.* of DefaultEngine.ini
-	S.LocalExposureShadowContrastScale = FMath::Lerp(NightContrast, FMath::Clamp(DayShadowContrast, 0.f, 1.f), Daylight);
-	S.LocalExposureHighlightContrastScale = FMath::Lerp(NightContrast, FMath::Clamp(DayHighlightContrast, 0.f, 1.f), Daylight);
+	S.LocalExposureShadowContrastScale = FMath::Lerp(NightContrast, FMath::Clamp(DayShadowContrast, 0.f, 1.f), Day);
+	S.LocalExposureHighlightContrastScale = FMath::Lerp(NightContrast, FMath::Clamp(DayHighlightContrast, 0.f, 1.f), Day);
 	S.WhiteTemp = FMath::Lerp(DayWhiteTemp, NightWhiteTemp, NightFactor);
 	S.ColorSaturation = FVector4(Weather.Saturation, Weather.Saturation, Weather.Saturation, 1.f);
 }
