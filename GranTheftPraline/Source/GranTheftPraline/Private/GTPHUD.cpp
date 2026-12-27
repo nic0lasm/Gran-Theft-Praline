@@ -307,9 +307,13 @@ void AGTPHUD::DrawWanted(float Scale)
 	}
 
 	// The police warning while they close in: "Police! Don't move!" (no voice asset yet: a subtitle and a horn).
-	if (Wanted->GetWarningTime() > 0.f && Wanted->GetBustedBannerTime() <= 0.f)
+	// At the wheel it says how long he has to drive on or to get out, as long as they are on him.
+	const float WheelLeft = Wanted->GetWheelArrestLeft();
+	if ((Wanted->GetWarningTime() > 0.f || WheelLeft > 0.f) && Wanted->GetBustedBannerTime() <= 0.f)
 	{
-		const FText Warning = FText::FromString(TEXT("POLICE ! NE BOUGEZ PLUS !"));
+		const FText Warning = WheelLeft > 0.f
+			? FText::FromString(FString::Printf(TEXT("POLICE ! REPARTEZ OU DESCENDEZ : ARRESTATION DANS %d S"), FMath::CeilToInt(WheelLeft)))
+			: FText::FromString(TEXT("POLICE ! NE BOUGEZ PLUS !"));
 		const float FontHeight = FMath::Max(1.f, static_cast<float>(MeasureText(Font, FText::FromString(TEXT("Ag")), 1.f).Y));
 		const float TextScale = 36.f * Scale / FontHeight;
 		const FVector2D Size = MeasureText(Font, Warning, TextScale);

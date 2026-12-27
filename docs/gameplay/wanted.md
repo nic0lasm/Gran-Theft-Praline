@@ -48,7 +48,13 @@ See ADR-0004: level 1 one car at 70 km/h; 2 three cars at 90, one comes from in 
 
 ## Arrested
 
-A unit within 7 m, for three seconds, of a player who gives up: at the wheel under 12 km/h; on foot under 5 km/h with no aim, shot or blow of his for 2 s, or lying on the ground. As soon as they are on him the police shout (`OnArrestWarning`, for sound and subtitle). Then: banner, the weapon is holstered and the ammunition taken, the stars are cleared, and after `BustedSeconds` the player reappears at a TargetPoint tagged `GTPPoliceStation`, else at `ArrestReturnLocation`, else at the player start.
+A unit within 7 m, for three seconds, of a player on foot who gives up: under 5 km/h with no aim, shot or blow of his for 2 s, or lying on the ground. As soon as they are on him the police shout (`OnArrestWarning`, for sound and subtitle). Then: banner, the weapon is holstered and the ammunition taken, the stars are cleared, and after `BustedSeconds` the player reappears at a TargetPoint tagged `GTPPoliceStation`, else at `ArrestReturnLocation`, else at the player start.
+
+**At the wheel, the time to drive on or to get out** (27/12, `-WheelArrest=0`: three seconds under 12 km/h, as before). A
+player stopped in a queue, behind cars, was taken in three seconds. The bar now fills in 6 s with an officer on foot at the
+door (3.5 m), in 12 s with only a police car within 7 m, and under 5 km/h only: at a crawl in a queue he drives. The screen
+says "Police! Drive on or get out: arrest in N s". It empties as soon as he drives on; getting out he keeps a quarter of it at
+most. The arrests at the wheel of `-GTARun` before that date no longer compare.
 
 **A player who runs or fights is not arrested** (`-ArrestStill=0`: anybody on foot within 7 m is, as before). Measured in
 the game on 24/12: a player who ran in circles at three stars and more was arrested 3.7 to 6.2 s after the first officer

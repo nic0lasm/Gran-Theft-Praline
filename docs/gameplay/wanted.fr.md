@@ -49,7 +49,14 @@ Voir ADR-0004 : niveau 1 une voiture à 70 km/h ; 2 trois voitures à 90, une ar
 
 ## Arrestation
 
-Une unité à moins de 7 m, pendant trois secondes, d'un joueur qui se rend : au volant sous 12 km/h ; à pied sous 5 km/h sans avoir visé, tiré ni frappé depuis 2 s, ou à terre. Dès qu'ils sont sur lui, les policiers crient la sommation (`OnArrestWarning`, pour le son et le sous-titre). Ensuite : bandeau, arme rangée et munitions confisquées, étoiles effacées, puis après `BustedSeconds` le joueur réapparaît sur un TargetPoint étiqueté `GTPPoliceStation`, sinon à `ArrestReturnLocation`, sinon au point de départ.
+Une unité à moins de 7 m, pendant trois secondes, d'un joueur à pied qui se rend : sous 5 km/h sans avoir visé, tiré ni frappé depuis 2 s, ou à terre. Dès qu'ils sont sur lui, les policiers crient la sommation (`OnArrestWarning`, pour le son et le sous-titre). Ensuite : bandeau, arme rangée et munitions confisquées, étoiles effacées, puis après `BustedSeconds` le joueur réapparaît sur un TargetPoint étiqueté `GTPPoliceStation`, sinon à `ArrestReturnLocation`, sinon au point de départ.
+
+**Au volant, le temps de repartir ou de descendre** (27/12, `-WheelArrest=0` : trois secondes sous 12 km/h, comme avant).
+Un joueur arrêté dans une file, derrière des voitures, était pris en trois secondes. La barre se remplit maintenant en 6 s
+avec un policier à pied à la portière (3,5 m), en 12 s avec une simple voiture de police à moins de 7 m, sous 5 km/h
+seulement : au pas dans une file, il roule. L'écran dit « Police ! Repartez ou descendez : arrestation dans N s ». Elle se vide
+dès qu'il repart ; en descendant il n'en garde qu'un quart au plus. Les arrestations au volant de `-GTARun` d'avant cette
+date ne se comparent plus.
 
 **Un joueur qui court ou se bat n'est pas arrêté** (`-ArrestStill=0` : quiconque à pied à moins de 7 m l'est, comme
 avant). Mesuré en jeu le 24/12 : à trois étoiles et plus, un joueur qui courait en rond était arrêté 3,7 à 6,2 s après la

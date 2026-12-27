@@ -365,6 +365,9 @@ void UGTPWantedComponent::BeginPlay()
 	int32 ArrestStill = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("ArrestStill="), ArrestStill);
 	State.SetMustGiveUp(ArrestStill != 0);
+	int32 WheelArrest = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("WheelArrest="), WheelArrest);
+	State.SetWheelTime(WheelArrest != 0);
 	int32 CrashFault = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrashFault="), CrashFault);
 	if (CrashFault == 0)
@@ -372,6 +375,7 @@ void UGTPWantedComponent::BeginPlay()
 		State.SetForgetSeconds(0.f); // with the old rule of the touches (GTPCarCrash.h)
 	}
 	GTP_TRACE(LogGTPWanted, TEXT("wanted: on foot the police arrest %s"), ArrestStill != 0 ? TEXT("a player who stands still without a fight, or lies there") : TEXT("a player within 7 m whatever he does"));
+	GTP_TRACE(LogGTPWanted, TEXT("wanted: at the wheel the police arrest %s"), WheelArrest != 0 ? TEXT("a player stopped for 6 s with an officer at the door, 12 s with a car beside him") : TEXT("a player stopped for 3 s within 7 m"));
 	BindCombat();
 }
 
@@ -584,6 +588,7 @@ void UGTPWantedComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 		bSeenNow = false;
 		bArrestWarned = false;
 		bGivesUp = false;
+		WheelArrestLeft = 0.f;
 		LastPlayerPawn = Pawn;
 		NotifyIfChanged();
 		return;
@@ -666,6 +671,8 @@ void UGTPWantedComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	const bool bHiding = !bHold && Pawn->GetVelocity().Size() < HiddenSpeedCmS && (Nearest < 0.f || Nearest * 100.f > HiddenMinDistance);
 	State.Tick(DeltaTime, bHold, bHiding ? HiddenSearchRate : 1.f);
 	const bool bBusted = State.UpdateArrest(DeltaTime, Look);
+	// Said as long as it goes on: how long he has to drive on or to get out.
+	WheelArrestLeft = !Look.bOnFoot && State.GetSettings().bWheelTime && State.GetArrestProgress() > 0.f && bGivesUp && State.IsPoliceClose(Look) ? State.GetArrestSecondsLeft(Look) : 0.f;
 	// On foot he is told to stop as soon as they are on him, though he runs: standing still is then his to choose.
 	const bool bOnTopOfHim = State.GetArrestProgress() > 0.f || (Look.bOnFoot && State.IsPoliceClose(Look));
 	if (bOnTopOfHim && !bArrestWarned && Now >= NextWarningTime)
@@ -682,8 +689,8 @@ void UGTPWantedComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	}
 	if (bBusted)
 	{
-		GTP_TRACE(LogGTPWanted, TEXT("wanted: arrest: %s at %.0f km/h, police %.1f m away (with no round left: %.1f m, -1 = none), last aim, shot or blow %.0f s before, %d star(s)"),
-			!Look.bOnFoot ? TEXT("at the wheel") : Look.bDown ? TEXT("lying down") : TEXT("on foot"), Look.PlayerSpeedKmh, Nearest, Look.NearestEmptyHandedMetres, FMath::Min(Look.SinceFight, 999.f), StarsBefore);
+		GTP_TRACE(LogGTPWanted, TEXT("wanted: arrest: %s at %.0f km/h, police %.1f m away, officer on foot %.1f m (with no round left: %.1f m, -1 = none), last aim, shot or blow %.0f s before, %d star(s)"),
+			!Look.bOnFoot ? TEXT("at the wheel") : Look.bDown ? TEXT("lying down") : TEXT("on foot"), Look.PlayerSpeedKmh, Nearest, Look.NearestOfficerMetres, Look.NearestEmptyHandedMetres, FMath::Min(Look.SinceFight, 999.f), StarsBefore);
 		OnBusted();
 	}
 	else if (StarsBefore > 0 && State.GetStars() == 0)
@@ -717,10 +724,14 @@ FGTPArrestLook UGTPWantedComponent::LookAtArrest(APawn* Pawn, float NearestMetre
 	for (const TWeakObjectPtr<AActor>& Each : Officers)
 	{
 		const AGTPPoliceOfficer* Officer = Cast<AGTPPoliceOfficer>(Each.Get());
-		if (NearestMetres >= 0.f && Officer && Officer->IsEmptyHanded() && !Officer->IsOutOfAction())
+		if (NearestMetres >= 0.f && Officer && !Officer->IsOutOfAction())
 		{
 			const float Metres = static_cast<float>(FVector::Dist(Officer->GetActorLocation(), Pawn->GetActorLocation())) * WantedCmToM;
-			Look.NearestEmptyHandedMetres = Look.NearestEmptyHandedMetres < 0.f ? Metres : FMath::Min(Look.NearestEmptyHandedMetres, Metres);
+			Look.NearestOfficerMetres = Look.NearestOfficerMetres < 0.f ? Metres : FMath::Min(Look.NearestOfficerMetres, Metres);
+			if (Officer->IsEmptyHanded())
+			{
+				Look.NearestEmptyHandedMetres = Look.NearestEmptyHandedMetres < 0.f ? Metres : FMath::Min(Look.NearestEmptyHandedMetres, Metres);
+			}
 		}
 	}
 	Look.bUnderFire = GTPPoliceTactics::ShootsOnSight(GTPPoliceTactics::FSettings(), State.GetStars(), IsPlayerAggressive());
@@ -731,6 +742,7 @@ void UGTPWantedComponent::OnBusted()
 {
 	GTP_TRACE(LogGTPWanted, TEXT("wanted: busted"));
 	State.Clear();
+	WheelArrestLeft = 0.f;
 	bSeenNow = false;
 	BustedBannerLeft = BustedSeconds;
 	NotifyIfChanged();

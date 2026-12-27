@@ -123,10 +123,50 @@ int main()
 		bool Busted = false;
 		for (int I = 0; I < 100 && !Busted; ++I) Busted = S.UpdateArrest(0.1f, AtTheWheel(5.f, 60.f));
 		CHECK(!Busted); // fast car: no arrest
-		for (int I = 0; I < 100 && !Busted; ++I) Busted = S.UpdateArrest(0.1f, AtTheWheel(5.f, 3.f));
+		for (int I = 0; I < 130 && !Busted; ++I) Busted = S.UpdateArrest(0.1f, AtTheWheel(5.f, 3.f));
 		CHECK(Busted);
 		FGTPWantedState Free;
 		for (int I = 0; I < 100; ++I) CHECK(!Free.UpdateArrest(0.1f, OnFoot(2.f, 0.f))); // no stars: never
+	}
+	{
+		// At the wheel, in a queue at 0 km/h (27 December): the time to drive on or to get out, less with an officer at the door.
+		FGTPArrestLook Queue = AtTheWheel(2.6f, 0.f);
+		CHECK(ArrestedAfter(2, Queue) > 11.8f && ArrestedAfter(2, Queue) < 12.2f);
+		Queue.NearestOfficerMetres = 2.6f;
+		CHECK(ArrestedAfter(2, Queue) > 5.8f && ArrestedAfter(2, Queue) < 6.2f);
+		Queue.NearestOfficerMetres = 6.f; // on his way, not at the door
+		CHECK(ArrestedAfter(2, Queue) > 11.8f);
+		CHECK(ArrestedAfter(2, AtTheWheel(2.6f, 8.f)) < 0.f); // the queue moves at a crawl
+		CHECK(ArrestedAfter(2, AtTheWheel(8.f, 0.f)) < 0.f);  // nobody near enough
+		// The officer comes to the door half way: what had filled stays, the rest goes twice as fast.
+		FGTPWantedState S;
+		S.ForceStars(2);
+		for (int I = 0; I < 60; ++I) CHECK(!S.UpdateArrest(0.1f, AtTheWheel(5.f, 0.f)));
+		CHECK(S.GetArrestProgress() > 0.49f && S.GetArrestProgress() < 0.51f);
+		Queue.NearestOfficerMetres = 2.f;
+		CHECK(S.GetArrestSecondsLeft(Queue) > 2.9f && S.GetArrestSecondsLeft(Queue) < 3.1f);
+		for (int I = 0; I < 28; ++I) CHECK(!S.UpdateArrest(0.1f, Queue));
+		// He gets out: a quarter is left at most. Standing there he is arrested, running he is not.
+		CHECK(!S.UpdateArrest(0.01f, OnFoot(2.f, 0.f)) && S.GetArrestProgress() < 0.26f);
+		FGTPWantedState Runs = S;
+		for (int I = 0; I < 30; ++I) CHECK(!Runs.UpdateArrest(0.1f, OnFoot(5.f, 18.f)));
+		CHECK(Runs.GetArrestProgress() == 0.f);
+		bool Busted = false;
+		for (int I = 0; I < 25 && !Busted; ++I) Busted = S.UpdateArrest(0.1f, OnFoot(2.f, 0.f));
+		CHECK(Busted);
+		// He drives on: it empties.
+		FGTPWantedState Gone;
+		Gone.ForceStars(2);
+		for (int I = 0; I < 50; ++I) Gone.UpdateArrest(0.1f, Queue);
+		for (int I = 0; I < 15; ++I) CHECK(!Gone.UpdateArrest(0.1f, AtTheWheel(2.6f, 20.f)));
+		CHECK(Gone.GetArrestProgress() == 0.f);
+		// -WheelArrest=0: as before.
+		FGTPWantedState Old;
+		Old.SetWheelTime(false);
+		Old.ForceStars(2);
+		int Steps = 0;
+		while (Steps < 100 && !Old.UpdateArrest(0.1f, AtTheWheel(5.f, 10.f))) ++Steps;
+		CHECK(Steps >= 28 && Steps <= 31);
 	}
 	{
 		CHECK(GTPWanted::UnitsForStars(0, 3) == 0);
