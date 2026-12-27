@@ -188,6 +188,34 @@ int main()
 		There[11] = true;
 		Check(WalkOfBody(0, true, EBuild::Normal, There) == 11 && WalkOfBody(5, true, EBuild::Normal, There) == 11 && WalkOfBody(0, true, EBuild::Strong, There) == -1, "the only one there is for everybody of the kind, not for the others");
 	}
+	{
+		bool There[NumStands];
+		std::fill(std::begin(There), std::end(There), true);
+		bool bRight = true, bOther = true, bNext = true;
+		for (int Kind = 0; Kind < 2 * NumBuilds; ++Kind)
+		{
+			std::set<int> Seen;
+			for (int Nth = 0; Nth < 12; ++Nth)
+			{
+				const bool bWoman = Kind % 2 == 1;
+				const EBuild Build = static_cast<EBuild>(Kind / 2);
+				const int Is = StandOf(Nth, bWoman, Build, There);
+				bRight &= Is >= 0 && Stands[Is].bWoman == bWoman && Stands[Is].Build == Build;
+				bNext &= Is != StandOf(Nth + 1, bWoman, Build, There);
+				const int Beside = StandOf(Nth, bWoman, Build, There, Is);
+				bOther &= Beside >= 0 && Beside != Is && Stands[Beside].bWoman == bWoman && Stands[Beside].Build == Build;
+				Seen.insert(Is);
+			}
+			bRight &= Seen.size() == static_cast<std::size_t>(StandsEach);
+		}
+		Check(bRight, "a way to stand for his sex and his build, all four of them seen");
+		Check(bNext, "another one the next time he stops");
+		Check(bOther, "never the one of his neighbour");
+		std::fill(std::begin(There), std::end(There), false);
+		Check(StandOf(3, true, EBuild::Thin, There) == -1, "none in the project: he stands as before");
+		There[13] = true;
+		Check(StandOf(3, true, EBuild::Normal, There) == 13 && StandOf(3, true, EBuild::Normal, There, 13) == 13, "the only one there is: his neighbour's is better than none");
+	}
 	std::printf("%s\n", Failures == 0 ? "all good" : "FAILED");
 	return Failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

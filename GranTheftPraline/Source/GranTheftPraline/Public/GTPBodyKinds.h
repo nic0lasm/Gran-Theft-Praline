@@ -194,4 +194,64 @@ inline int WalkOfBody(int Nth, bool bWoman, EBuild Build, const bool (&There)[Nu
 	}
 	return -1;
 }
+
+/** A way to stand of the pack, recorded for a sex and a build: seven to forty seconds in which he shifts his weight and looks about. */
+struct FStand
+{
+	bool bWoman = false;
+	EBuild Build = EBuild::Normal;
+	/** Under the pack's Anims/Loco. */
+	const char* Clip = "";
+};
+
+/** tools/pedestrians/more_stands_files.txt copies them. As many for each sex and build, together. */
+constexpr int StandsEach = 4;
+constexpr int NumStands = 2 * NumBuilds * StandsEach;
+constexpr FStand Stands[NumStands] = {
+	{false, EBuild::Normal, "MTN_Set/MTN_N_Idle"},
+	{false, EBuild::Normal, "MTN_Set/MTN_N_Idle_B"},
+	{false, EBuild::Normal, "MTN_Set/MTN_N_Idle_C"},
+	{false, EBuild::Normal, "MTN_Set/MTN_N_Idle_D"},
+	{false, EBuild::Strong, "MTO_Set/MTO_N_Idle"},
+	{false, EBuild::Strong, "MTO_Set/MTO_N_Idle_B"},
+	{false, EBuild::Strong, "MTO_Set/MTO_N_Idle_C"},
+	{false, EBuild::Strong, "MTO_Set/MTO_N_Idle_D"},
+	{false, EBuild::Thin, "MTU_Set/MTU_N_Idle"},
+	{false, EBuild::Thin, "MTU_Set/MTU_N_Idle_B"},
+	{false, EBuild::Thin, "MTU_Set/MTU_N_Idle_C"},
+	{false, EBuild::Thin, "MTU_Set/MTU_N_Idle_D"},
+	{true, EBuild::Normal, "FTN_Set/FTN_N_Idle_Base"},
+	{true, EBuild::Normal, "FTN_Set/FTN_N_Idle_VarA"},
+	{true, EBuild::Normal, "FTN_Set/FTN_N_Idle_VarB"},
+	{true, EBuild::Normal, "FTN_Set/FTN_N_Idle_VarC"},
+	{true, EBuild::Strong, "FTO_Set/FTO_N_Idle_Base"},
+	{true, EBuild::Strong, "FTO_Set/FTO_N_Idle_VarA"},
+	{true, EBuild::Strong, "FTO_Set/FTO_N_Idle_VarB"},
+	{true, EBuild::Strong, "FTO_Set/FTO_N_Idle_VarC"},
+	{true, EBuild::Thin, "FTU_Set/FTU_N_Idle_Base"},
+	{true, EBuild::Thin, "FTU_Set/FTU_N_Idle_VarA"},
+	{true, EBuild::Thin, "FTU_Set/FTU_N_Idle_VarB"},
+	{true, EBuild::Thin, "FTU_Set/FTU_N_Idle_VarC"},
+};
+
+/**
+ * How he stands this time: the Nth of those of his sex and build that are There, another one the next time he stops;
+ * -1 when the project has none. Avoid: the one his neighbour has, left out as long as there is another.
+ */
+inline int StandOf(int Nth, bool bWoman, EBuild Build, const bool (&There)[NumStands], int Avoid = -1)
+{
+	int Can[StandsEach] = {};
+	int Count = 0;
+	bool bAvoided = false;
+	for (int I = 0; I < NumStands; ++I)
+	{
+		const bool bHis = There[I] && Stands[I].bWoman == bWoman && Stands[I].Build == Build;
+		bAvoided |= bHis && I == Avoid;
+		if (bHis && I != Avoid && Count < StandsEach)
+		{
+			Can[Count++] = I;
+		}
+	}
+	return Count > 0 && Nth >= 0 ? Can[Nth % Count] : (bAvoided ? Avoid : -1);
+}
 } // namespace GTPBodyKinds

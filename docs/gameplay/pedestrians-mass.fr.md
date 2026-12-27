@@ -814,6 +814,18 @@ donné : dans le modèle, 1,2 % des paires se ressemblent au lieu de 6,5. Journa
 dressed alike within 8 m ». Critère sur film : un tissu noir entre 15 et 45 sur 255 au soleil, aucune paire semblable à moins de 8 m sur trois films de
 60 s. Vérifié par `winter_clothes_test.cpp`. Ni compilé ni vu à l'écriture.
 
+**Chacun se tient à sa façon (`CrowdOwnStands`, 1 ; 0 : comme avant).** Sur les films, ceux qui attendent sont en rangs, les jambes écartées de la même
+façon, les bras le long du corps, et la moitié joue la même boucle. City Sample a des façons de se tenir enregistrées pour chaque sexe et chaque
+corpulence, longues de sept à quarante secondes, où l'on change d'appui et regarde autour de soi : quatre pour chacun des six corps
+(`GTPBodyKinds::Stands`, fichiers dans `tools/pedestrians/more_stands_files.txt` ; sans eux, les boucles d'avant). Celle qu'il prendra est choisie
+pendant qu'il marche à son allure, autre que celle de la personne la plus proche du même sexe et de la même corpulence, et sa marche ralentit avec elle :
+il s'arrête dans la pose qu'il garde. Trois gestes de plus (`GTPArms.h`) : bras croisés, mains jointes devant soi, mains dans le dos. Qui attend à un
+passage prend une de sept façons selon sa place dans le groupe, jamais celle de son voisin de côté ou de derrière ; devant une vitrine et parmi ceux qui
+écoutent, la moitié de ceux qui ne faisaient rien en prend une ; qui porte un sac se sert de sa main libre. Et qui téléphone a le coude 15 cm sous
+l'épaule : il était à sa hauteur, le bras tendu devant lui. Journal : `crowd: own ways to stand: ...` au démarrage, `crowd: ways to stand: N people stand
+within 30 m, in N ways (N with the hands), N pairs alike within 3 m` (au moins cinq façons pour dix personnes). Essais : `arms_test.cpp`,
+`body_kinds_test.cpp`, `errand_test.cpp`.
+
 **Ils remarquent le joueur** (`GTPGaze.h`, `-CrowdNotice=0` comme avant) : sur le film il courait à moins d'un mètre des gens et
 personne ne regardait ni ne bougeait. Qui le voit arriver en courant s'écarte de sa ligne environ une seconde avant
 (`GTPBodySpace::FromRunner`, 95 cm) et revient ensuite ; pas qui lui tourne le dos. Les têtes se tournent vers le joueur qui

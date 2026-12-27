@@ -808,6 +808,12 @@ private:
 		float Speed = 0.f;
 		bool bPlaced = false;
 		bool bWalks = false;
+		/** Which of OwnStands he takes when he stops, chosen while he walks (his walk is slowed down with it), and how often he stopped. */
+		int32 Stand = INDEX_NONE;
+		int32 Stops = 0;
+		bool bStood = false;
+		/** He comes to a place among those who wait at a crossing, or has it. */
+		bool bComes = false;
 		bool bFeet = false;
 		float Ahead[2] = {0.f, 0.f};
 		float Height[2] = {0.f, 0.f};
@@ -966,8 +972,8 @@ private:
 	GTPArms::EGesture GestureOf(const FGTPCrowdWalkerFragment& W, bool& bOutSpeaks) const;
 	/** The same before one asks whether he still has his phone. */
 	GTPArms::EGesture GestureWanted(const FGTPCrowdWalkerFragment& W, bool& bOutSpeaks) const;
-	/** The loop of somebody who stands: now and then another than the common one, when the project has them. */
-	UAnimSequenceBase* StillOf(const FGTPCrowdWalkerFragment& W) const;
+	/** The loop of somebody who stands: his own (FLegs::Stand), else now and then another than the common one, when the project has them. */
+	UAnimSequenceBase* StillOf(const FGTPCrowdWalkerFragment& W, int32 Stand) const;
 	void TellErrands();
 	bool bLife = true;
 	/** They stop over a step and turn on their feet (GTPWalk::FSettings::bBrake, GTPGait::TurnTo, -CrowdEase=0: at once). */
@@ -1070,6 +1076,15 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UAnimSequenceBase>> OwnWalks;
 	TArray<GTPGait::FFootSpeed> OwnWalkFeet;
+	/** The same for its ways to stand, one entry for each of GTPBodyKinds::Stands (CrowdOwnStands=0: none). */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UAnimSequenceBase>> OwnStands;
+	bool StandThere[GTPBodyKinds::NumStands] = {};
+	/** Who waits crosses his arms, clasps his hands before or behind him; nobody as his neighbour does. */
+	bool bOwnStands = true;
+	/** How he stands this time (FLegs::Stand), other than who stands near him. */
+	int32 PickStand(int32 Slot, const FGTPCrowdWalkerFragment& W) const;
+	void SayStands();
 	/** Of each slot, his walk among them; INDEX_NONE: one of the two of everybody. */
 	TArray<int32> NearOwnWalk;
 	UPROPERTY(Transient)

@@ -325,6 +325,34 @@ int main()
 	}
 	Check(Bags > 20.0 && Bags < 28.0, "bags (% of people)", Bags);
 	Check(Phones > 12.0 && Phones < 20.0, "phones while walking (% of people)", Phones);
+	// Who waits at a crossing: ten people in rows of any width have five ways at least, and nobody that of who stands by him.
+	int Fewest = WaysToWait, Beside = 0;
+	for (int End = 0; End < 30; ++End)
+	{
+		for (int Columns = 1; Columns <= 4; ++Columns)
+		{
+			std::vector<GTPArms::EGesture> Seen;
+			for (int Slot = 0; Slot < 10; ++Slot)
+			{
+				const GTPArms::EGesture Way = WaitsWith(End, Slot, false);
+				if (std::find(Seen.begin(), Seen.end(), Way) == Seen.end())
+				{
+					Seen.push_back(Way);
+				}
+				Beside += (Slot % Columns != Columns - 1 && WaitsWith(End, Slot + 1, false) == Way) || WaitsWith(End, Slot + Columns, false) == Way ? 1 : 0;
+			}
+			Fewest = std::min(Fewest, static_cast<int>(Seen.size()));
+		}
+	}
+	Check(Fewest >= 5, "ten who wait: ways to hold their hands", Fewest);
+	Check(Beside == 0, "...nobody that of who stands beside or behind him", Beside);
+	int TwoHanded = 0;
+	for (int Slot = 0; Slot < WaysToWait; ++Slot)
+	{
+		const GTPArms::EGesture Way = WaitsWith(0, Slot, true);
+		TwoHanded += GTPArms::IsRest(Way) || Way == GTPArms::EGesture::Pockets ? 1 : 0;
+	}
+	Check(TwoHanded == 0, "who carries a bag uses his other hand only", TwoHanded);
 	std::printf(Failures ? "%d FAILED\n" : "all good\n", Failures);
 	return Failures ? 1 : 0;
 }

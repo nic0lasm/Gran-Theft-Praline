@@ -748,6 +748,17 @@ the top of somebody close by, in the same colours, is not the first one given: i
 outfits: N full characters, N dark from head to foot, N pairs dressed alike within 8 m". Criterion on film: black cloth between 15 and 45 of 255 in the
 sun, no pair alike within 8 m on three films of 60 s. Checked by `winter_clothes_test.cpp`. Not compiled nor seen when written.
 
+**Everybody stands his own way (`CrowdOwnStands`, 1; 0: as before).** On the films, people who wait stand in rows with the same legs apart, arms along
+the body, and half of them play the same loop. City Sample has ways to stand recorded for each sex and build, seven to forty seconds long, in which one
+shifts his weight and looks about: four for each of the six bodies (`GTPBodyKinds::Stands`, files listed in `tools/pedestrians/more_stands_files.txt`;
+missing ones fall back to the loops of before). The one he will take is chosen while he walks at his pace, other than that of the nearest person of his
+sex and build, and his walk is slowed down with it, so that he stops into the pose he keeps. Three more things to do with the hands (`GTPArms.h`): arms
+crossed, hands clasped before him, hands behind his back. Who waits at a crossing takes one of seven ways by his place in the group, never the way of who
+stands beside or behind him; before a window and among those who listen, half of those who did nothing do one of them; who has a bag uses his free hand.
+And who calls has his elbow 15 cm under his shoulder: it was level with it, the arm straight out before him. Log: `crowd: own ways to stand: ...` at the
+start, `crowd: ways to stand: N people stand within 30 m, in N ways (N with the hands), N pairs alike within 3 m` (five ways at least for ten people).
+Tests: `arms_test.cpp`, `body_kinds_test.cpp`, `errand_test.cpp`.
+
 **They notice the player** (`GTPGaze.h`, `-CrowdNotice=0` as before): on the film he ran past people at less than a metre and
 nobody looked nor moved. Whoever sees him run up steps off his line about a second before (`GTPBodySpace::FromRunner`, 95 cm)
 and goes back afterwards; not who has his back to him. Heads turn to the player who runs within 7 m or stops within 2.2 m, 65

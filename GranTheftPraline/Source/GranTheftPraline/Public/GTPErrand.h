@@ -275,6 +275,39 @@ inline GTPArms::EGesture GestureAt(EKind Kind, float Own)
 	}
 }
 
+/** Somebody with a bag in his left hand does with the other one what can be done with one. */
+inline GTPArms::EGesture OneHanded(GTPArms::EGesture Gesture)
+{
+	return Gesture == GTPArms::EGesture::Crossed ? GTPArms::EGesture::None
+		: GTPArms::IsRest(Gesture) || Gesture == GTPArms::EGesture::Pockets ? GTPArms::EGesture::Pocket
+																			 : Gesture;
+}
+
+constexpr int WaysToWait = 7;
+
+/**
+ * What somebody who waits at a crossing does with his hands, when he had nothing to do with them on his way. By his
+ * place in the group (FWalker::WaitSlot, up to four side by side) and not by lot: nobody has the way of who stands
+ * beside, before or behind him.
+ */
+inline GTPArms::EGesture WaitsWith(int End, int Slot, bool bBag)
+{
+	constexpr GTPArms::EGesture Ways[WaysToWait] = {GTPArms::EGesture::Crossed, GTPArms::EGesture::None, GTPArms::EGesture::Pockets, GTPArms::EGesture::Clasped,
+		GTPArms::EGesture::ReadPhone, GTPArms::EGesture::Behind, GTPArms::EGesture::Pocket};
+	const GTPArms::EGesture Way = Ways[static_cast<std::size_t>((std::max(0, End) + std::max(0, Slot)) % WaysToWait)];
+	return bBag ? OneHanded(Way) : Way;
+}
+
+/** The same before a window, and of those who listen: who had his arms along his body there has them otherwise, half of the time. */
+inline GTPArms::EGesture StandsWith(EKind Kind, float Own, bool bBag)
+{
+	const float P = Own * 31.f - std::floor(Own * 31.f);
+	const GTPArms::EGesture Way = Kind == EKind::Window ? (P < 0.3f ? GTPArms::EGesture::Behind : P < 0.5f ? GTPArms::EGesture::Crossed : GTPArms::EGesture::None)
+		: Kind == EKind::Talk ? (P < 0.35f ? GTPArms::EGesture::Crossed : P < 0.5f ? GTPArms::EGesture::Clasped : GTPArms::EGesture::None)
+							  : GTPArms::EGesture::None;
+	return bBag ? OneHanded(Way) : Way;
+}
+
 /** Nobody stops here: a crossing, or too near the end of the walkway, where the others turn and wait. */
 inline bool MayStopAt(const GTPWalk::FGraph& G, const GTPWalk::FWalker& W, float Ends = 400.f)
 {
