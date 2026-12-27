@@ -24,9 +24,9 @@ try:
     import shapely
     from shapely import constrained_delaunay_triangles  # noqa: F401
     sys.path.insert(0, HERE)
-    solid, b = load("solid"), load("build")
+    solid, b, lamps = load("solid"), load("build"), load("lamps")
 except ImportError as e:             # the city tools are run by hand: their libraries are not all in the CI
-    solid, b, missing = None, None, str(e)
+    solid, b, lamps, missing = None, None, None, str(e)
 
 
 @unittest.skipIf(solid is None, "needs opencv, scipy and shapely 2.1")
@@ -109,6 +109,32 @@ class Photographs(unittest.TestCase):
         out = b.windows(points, np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6]]))
         self.assertEqual(out.shape, (1, 6, 3))
         self.assertEqual(out[0, 5].tolist(), points[3].tolist())
+
+    def test_a_lit_window_goes_to_the_opening_of_the_photograph(self):
+        # a wall of 8 m by 8 with one window, 1.2 m by 2, its bars, and the survey's rectangles beside it and far from it
+        picture = np.full((800, 800, 3), (150, 180, 200), np.uint8)
+        picture[300:500, 340:460] = (70, 60, 55)
+        picture[300:500, 396:404] = picture[355:361, 340:460] = 220
+        p = np.array([[(0, 0, 0), (8, 0, 0), (8, 8, 0)], [(0, 0, 0), (8, 8, 0), (0, 8, 0)]], float)
+        uv = p[:, :, :2] / 8
+        uv[:, :, 1] = 1 - uv[:, :, 1]
+
+        def pane(x0, y0, x1, y1):
+            a, e, c, d = (x0, y0, 0), (x1, y0, 0), (x1, y1, 0), (x0, y1, 0)
+            return [a, e, c, a, c, d]
+        found = lamps.fitted(np.array([pane(3.0, 2.2, 5.6, 5.4), pane(3.5, 3.4, 4.5, 5.2), pane(1.5, 5.5, 2.7, 7.0)], float), p, uv, picture)
+        self.assertEqual(len(found), 1)                     # two on the same window are one, a bare wall has none
+        np.testing.assert_allclose(found[0].min(0), (3.4, 3.0, 0), atol=0.16)
+        np.testing.assert_allclose(found[0].max(0), (4.6, 5.0, 0), atol=0.16)
+        self.assertAlmostEqual(found[0][0][1], found[0][1][1])                        # its first side lies along the wall
+        self.assertGreater(np.cross(found[0][1] - found[0][0], found[0][2] - found[0][0])[2], 0)
+
+    def test_a_front_beside_a_house_of_the_map_starts_on_a_straight_line(self):
+        wall = np.array([[(x, y, 0), (x + 0.4, y, 0), (x + 0.1, y + 0.4, 0)] for x in np.arange(-2, 3, 0.35) for y in range(4)], float)
+        on, q = b.beside(wall, (0, 0, 10, 0))
+        self.assertTrue(on.any() and not on.all())
+        self.assertGreaterEqual(q[on][:, :, 0].min(), -1e-9)
+        np.testing.assert_array_equal(q[~on], wall[~on])
 
     def test_cutting_small_keeps_the_surface_and_the_picture(self):
         p = np.array([[(0, 0, 0), (4, 0, 0), (0, 3, 0)]], float)
