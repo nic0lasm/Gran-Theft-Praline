@@ -1085,6 +1085,11 @@ private:
 	/** How he stands this time (FLegs::Stand), other than who stands near him. */
 	int32 PickStand(int32 Slot, const FGTPCrowdWalkerFragment& W) const;
 	void SayStands();
+	/** The meshes of what people carry (GTPCarriedThings.h), kept here. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UObject>> CarriedMeshes;
+	/** Has he a backpack? */
+	static bool HasPack(const FGTPCrowdWalkerFragment& W);
 	/** Of each slot, his walk among them; INDEX_NONE: one of the two of everybody. */
 	TArray<int32> NearOwnWalk;
 	UPROPERTY(Transient)

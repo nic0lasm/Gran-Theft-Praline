@@ -46,7 +46,8 @@ enum class EGesture : int
 	HandsUp = 10, // held at gunpoint: elbows at the height of the shoulders, hands open beside the head
 	Crossed = 11, // the arms crossed: one hand on the other arm, the other hand under it
 	Clasped = 12, // one hand holds the other, low before him
-	Behind = 13   // the same behind his back
+	Behind = 13,  // the same behind his back
+	Strap = 14    // the right hand on the strap of his backpack
 };
 
 /** Where a wrist is counted from. */
@@ -67,6 +68,8 @@ struct FArm
 	FVec Elbow{-0.4f, 0.3f, -1.f};
 	FVec Fingers{0.f, 0.f, -1.f};
 	FVec Palm{0.f, -1.f, 0.f};
+	/** How far the fingers close on something: 0 as the loop has them, 1 round a handle. */
+	float Curl = 0.f;
 };
 
 struct FPose
@@ -89,16 +92,18 @@ inline FArm Mirror(FArm Arm)
 }
 
 /**
- * A bag hangs from the left hand, whatever the right one does.
+ * A bag hangs from the left hand, whatever the right one does. The arm is held a little away from him: along his side,
+ * the bag went through his leg (tools/pedestrians/carry_test.cpp has the width of the hips).
  */
 inline FArm BagArm()
 {
 	FArm Arm;
 	Arm.bUsed = true;
-	Arm.Wrist = {1.f, -7.f, -50.f};
-	Arm.Elbow = {-1.f, -0.2f, 0.f};
-	Arm.Fingers = {0.05f, 0.05f, -1.f};
+	Arm.Wrist = {1.f, -14.f, -48.5f};
+	Arm.Elbow = {-1.f, -0.4f, 0.f};
+	Arm.Fingers = {0.05f, -0.03f, -1.f};
 	Arm.Palm = {0.f, 1.f, 0.f};
+	Arm.Curl = 1.f;
 	return Arm;
 }
 
@@ -168,6 +173,15 @@ inline FPose PoseOf(EGesture Gesture, float Time, float Own, bool bSpeaks = fals
 		Right.Elbow = {-1.f, 0.3f, -0.3f};
 		Right.Fingers = {0.35f, -0.1f, -0.93f};
 		Right.Palm = {0.f, -1.f, 0.f};
+		break;
+	case EGesture::Strap:
+		// Before the shoulder, where the strap comes down over the chest.
+		Right.bUsed = true;
+		Right.Wrist = {13.f, 0.5f, -21.f + 4.f * Own + 0.3f * std::sin(1.5f * T)};
+		Right.Elbow = {-0.35f, 0.7f, -1.f};
+		Right.Fingers = {0.35f, -0.55f, 0.75f};
+		Right.Palm = {-0.85f, -0.5f, 0.f};
+		Right.Curl = 0.7f;
 		break;
 	case EGesture::Crossed:
 	case EGesture::Clasped:

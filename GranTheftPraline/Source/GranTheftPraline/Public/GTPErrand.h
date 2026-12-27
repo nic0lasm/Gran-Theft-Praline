@@ -9,6 +9,7 @@
 // hand in his pocket as he walks.
 
 #include "GTPArms.h"
+#include "GTPCarry.h"
 #include "GTPSeat.h"
 #include "GTPStreetThings.h"
 #include "GTPWalkLogic.h"
@@ -233,13 +234,16 @@ struct FWays
 {
 	GTPArms::EGesture Walking = GTPArms::EGesture::None;
 	bool bBag = false;
+	/** On his back (GTPCarry::LoadOf; shown when the bags are on). */
+	bool bPack = false;
 };
 
 inline FWays WaysOf(float Own)
 {
 	// Out of a hundred who walk 24 carry a bag. And 10 read their phone, 6 call, 18 have a hand or both in their pockets.
 	FWays W;
-	W.bBag = Own * 100.f < 24.f;
+	W.bBag = Own * 100.f < GTPCarry::InHand;
+	W.bPack = !W.bBag && Own * 100.f < GTPCarry::InHand + GTPCarry::OnBack;
 	const float P = 100.f * (Own * 41.f - std::floor(Own * 41.f));
 	W.Walking = P < 10.f ? GTPArms::EGesture::ReadPhone
 		: P < 16.f ? GTPArms::EGesture::Call
@@ -281,6 +285,14 @@ inline GTPArms::EGesture OneHanded(GTPArms::EGesture Gesture)
 	return Gesture == GTPArms::EGesture::Crossed ? GTPArms::EGesture::None
 		: GTPArms::IsRest(Gesture) || Gesture == GTPArms::EGesture::Pockets ? GTPArms::EGesture::Pocket
 																			 : Gesture;
+}
+
+/** Somebody with a backpack: no hands behind his back; walking with nothing to do, two in five hold a strap. */
+inline GTPArms::EGesture WithPack(GTPArms::EGesture Gesture, float Own, bool bWalks)
+{
+	return Gesture == GTPArms::EGesture::Behind ? GTPArms::EGesture::Pocket
+		: Gesture == GTPArms::EGesture::None && bWalks && GTPCarry::Part(Own, 43.f) < 0.4f ? GTPArms::EGesture::Strap
+																						   : Gesture;
 }
 
 constexpr int WaysToWait = 7;

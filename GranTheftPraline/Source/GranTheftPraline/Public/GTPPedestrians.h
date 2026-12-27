@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "GTPArms.h"
+#include "GTPBodyKinds.h"
+#include "GTPCarry.h"
 #include "GTPFaceLife.h"
 #include "GTPFlinch.h"
 #include "GTPWalkLogic.h"
@@ -82,6 +84,12 @@ public:
 
 	/** His body gives way to a blow that pushes him Towards (in the world) and comes back (GTPFlinch.h). No effect without BlendsLoops. */
 	void Flinch(const FVector& Towards, const GTPFlinch::FPush& How);
+
+	/**
+	 * What he carries (GTPCarry.h, GTPCarriedThings.h): which bag SetGesture shows in his left hand, and the backpack on
+	 * his back, there from now on. For the body of that sex and build. No effect with CrowdBags=0.
+	 */
+	void Carry(const GTPCarry::FLoad& Load, bool bWoman, GTPBodyKinds::EBuild Build);
 
 	/** Has he his phone, or his bag, in his hand to be seen? */
 	bool ShowsPhone() const { return bPhoneShown; }
@@ -278,7 +286,20 @@ private:
 	TArray<TObjectPtr<UStaticMeshComponent>> Held;
 	UStaticMeshComponent* Hold(const TCHAR* Name, bool bRightHand, const FVector& Along, const FVector& Size, const FLinearColor& Colour);
 	bool bHeldLooked = false;
+	/** The bag of who has the body now, given its mesh and its colour. */
+	void DressBag();
+	/** The backpack on his shoulders, whatever the size of the body. */
+	void PlacePack();
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> PackComponent;
+	GTPCarry::FLoad Carried;
+	bool bCarriedWoman = false;
+	GTPBodyKinds::EBuild CarriedBuild = GTPBodyKinds::EBuild::Normal;
+	/** How the left hand lies on its bone: X along the fingers, Z out of the palm. */
+	FQuat BagHand = FQuat::Identity;
 	bool bPhoneShown = false;
+	/** The pack's phone, which lies another way than the slab it replaces. */
+	bool bPhoneMesh = false;
 	/** Dropped while his hand still comes down from it: not shown again before the next time he takes one out. */
 	bool bPhoneGone = false;
 	bool bPhoneAtEar = false;

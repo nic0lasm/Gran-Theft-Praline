@@ -1,5 +1,6 @@
 #include "GTPPedestrians.h"
 #include "GTPBoneHang.h"
+#include "GTPCarriedThings.h"
 #include "GTPCityMap.h"
 #include "GTPCombat.h"
 #include "GTPDroppedThing.h"
@@ -398,30 +399,34 @@ void AGTPPedestrian::SetLevels(int32 Least, int32 Face)
 namespace
 {
 	const FName GTPHeadBone(TEXT("head"));
+	/** Between the shoulders: a backpack goes along with them. */
+	const FName GTPPackBone(TEXT("spine_05"));
 
 	/**
-	 * Where the head bone is in the mesh's own space in the reference pose: hair was modelled around it there, so hair
+	 * Where a bone is in the mesh's own space in the reference pose. For the head, hair was modelled around it there, so hair
 	 * hung from the bone with the inverse of this sits on the head in any pose. False when the mesh has no such bone.
 	 */
-	bool GTPHeadInMesh(const USkeletalMesh* Mesh, FTransform& OutHead)
+	bool GTPBoneInMesh(const USkeletalMesh* Mesh, const FName& Name, FTransform& OutBone)
 	{
 		if (!Mesh)
 		{
 			return false;
 		}
 		const FReferenceSkeleton& Skeleton = Mesh->GetRefSkeleton();
-		const int32 Head = Skeleton.FindBoneIndex(GTPHeadBone);
-		if (Head == INDEX_NONE)
+		const int32 First = Skeleton.FindBoneIndex(Name);
+		if (First == INDEX_NONE)
 		{
 			return false;
 		}
-		OutHead = FTransform::Identity;
-		for (int32 Bone = Head; Bone != INDEX_NONE; Bone = Skeleton.GetParentIndex(Bone))
+		OutBone = FTransform::Identity;
+		for (int32 Bone = First; Bone != INDEX_NONE; Bone = Skeleton.GetParentIndex(Bone))
 		{
-			OutHead = OutHead * Skeleton.GetRefBonePose()[Bone];
+			OutBone = OutBone * Skeleton.GetRefBonePose()[Bone];
 		}
 		return true;
 	}
+
+	bool GTPHeadInMesh(const USkeletalMesh* Mesh, FTransform& OutHead) { return GTPBoneInMesh(Mesh, GTPHeadBone, OutHead); }
 }
 
 UMeshComponent* AGTPPedestrian::SetHair(UStaticMesh* Fixed, USkeletalMesh* Skinned)
@@ -477,6 +482,7 @@ UMeshComponent* AGTPPedestrian::SetHair(UStaticMesh* Fixed, USkeletalMesh* Skinn
 float AGTPPedestrian::SetSize(const FVector& Scale)
 {
 	SetActorScale3D(Scale);
+	PlacePack();
 	return PlaceHair();
 }
 
@@ -786,6 +792,78 @@ UStaticMeshComponent* AGTPPedestrian::Hold(const TCHAR* Name, bool bRightHand, c
 	return Thing;
 }
 
+void AGTPPedestrian::Carry(const GTPCarry::FLoad& Load, bool bWoman, GTPBodyKinds::EBuild Build)
+{
+	if (!GTPCarriedThings::IsOn() || (Load.Hand == Carried.Hand && Load.Pack == Carried.Pack && Load.Colour == Carried.Colour && bWoman == bCarriedWoman && Build == CarriedBuild))
+	{
+		return;
+	}
+	Carried = Load;
+	bCarriedWoman = bWoman;
+	CarriedBuild = Build;
+	DressBag();
+	UStaticMesh* Pack = GTPCarriedThings::PackOf(Load.Pack, bWoman, Build);
+	if (!Pack || Body->GetBoneIndex(GTPPackBone) == INDEX_NONE)
+	{
+		if (PackComponent)
+		{
+			PackComponent->SetVisibility(false, false);
+		}
+		return;
+	}
+	if (!PackComponent)
+	{
+		PackComponent = NewObject<UStaticMeshComponent>(this, TEXT("Backpack"));
+		PackComponent->SetStaticMesh(Pack);
+		PackComponent->SetMobility(EComponentMobility::Movable);
+		PackComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		PackComponent->SetGenerateOverlapEvents(false);
+		PackComponent->SetCanEverAffectNavigation(false);
+		PackComponent->bReceivesDecals = false;
+		PackComponent->bAffectDistanceFieldLighting = false;
+		PackComponent->PrimaryComponentTick.bCanEverTick = false;
+		PackComponent->SetCullDistance(6000.f);
+		PackComponent->ComponentTags.AddUnique(GTPCarriedThings::Tag);
+		PackComponent->AttachToComponent(Body, FAttachmentTransformRules::KeepRelativeTransform, GTPPackBone);
+		PackComponent->RegisterComponent();
+		GiveShadows();
+	}
+	PackComponent->SetStaticMesh(Pack);
+	PackComponent->SetVisibility(true, false);
+	PlacePack();
+}
+
+void AGTPPedestrian::PlacePack()
+{
+	FTransform BoneInMesh = FTransform::Identity;
+	if (!PackComponent || !GTPBoneInMesh(Body->GetSkeletalMeshAsset(), GTPPackBone, BoneInMesh))
+	{
+		return;
+	}
+	// In the space of the body it looks along Y; hung from the bone as hair is (GTPBoneHang.h), from where it goes.
+	const GTPCarry::FPackPlace Place = GTPCarry::PackPlace(bCarriedWoman, CarriedBuild);
+	const FQuat Q = BoneInMesh.GetRotation();
+	const FVector At = BoneInMesh.GetLocation() - FVector(0.0, -Place.Back, Place.Up);
+	const FVector Size = Body->GetComponentScale();
+	const GTPBoneHang::FVec Way = GTPBoneHang::Along({Q.X, Q.Y, Q.Z, Q.W}, {At.X, At.Y, At.Z}, {Size.X, Size.Y, Size.Z});
+	PackComponent->SetRelativeLocationAndRotation(FVector(Way.X, Way.Y, Way.Z), Q.Inverse() * FQuat(FVector::UpVector, UE_DOUBLE_PI));
+}
+
+void AGTPPedestrian::DressBag()
+{
+	UStaticMeshComponent* Bag = Held.IsValidIndex(1) ? Held[1].Get() : nullptr;
+	const GTPCarry::EHand Kind = GTPCarriedThings::Shown(Carried.Hand);
+	UStaticMesh* Mesh = Bag ? GTPCarriedThings::MeshOf(Kind) : nullptr;
+	if (!Mesh)
+	{
+		return;
+	}
+	Bag->SetStaticMesh(Mesh);
+	Bag->EmptyOverrideMaterials();
+	Bag->SetRelativeTransform(FTransform(BagHand * GTPCarriedThings::BagInHand(), BagHand.RotateVector(FVector(GTPCarry::GripAlong, 0.0, GTPCarry::GripOut))));
+	GTPCarriedThings::Dye(*Bag, Kind, Carried.Colour);
+}
+
 void AGTPPedestrian::SetSeat(bool bSits, float Back, float Height, bool bHurry, float Own)
 {
 	if (UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance()))
@@ -817,7 +895,17 @@ void AGTPPedestrian::LetGo(bool bPhone, bool bBag, float GroundZ, const FVector&
 	}
 	if (bBag && bBagShown && Held.Num() >= 4 && Held[1])
 	{
-		AGTPDroppedThing::Drop(GetWorld(), {Held[1].Get(), Held[2].Get(), Held[3].Get()}, GTPLetGo::FThing(), GroundZ, Drift, Held[1]->GetComponentLocation() - GetActorLocation());
+		const FVector Away = Held[1]->GetComponentLocation() - GetActorLocation();
+		if (GTPCarriedThings::IsOn())
+		{
+			const GTPCarry::FHandThing& Thing = GTPCarriedThings::ShapeOf(Carried.Hand);
+			AGTPDroppedThing::Drop(GetWorld(), {Held[1].Get()}, GTPLetGo::FThing{0.5f * Thing.Hangs, Thing.HalfThick, true}, GroundZ, Drift, Away,
+				FTransform(GTPCarriedThings::BagInHand().Inverse(), FVector(0.0, 0.0, -0.5 * Thing.Hangs)));
+		}
+		else
+		{
+			AGTPDroppedThing::Drop(GetWorld(), {Held[1].Get(), Held[2].Get(), Held[3].Get()}, GTPLetGo::FThing(), GroundZ, Drift, Away);
+		}
 		for (int32 Each = 1; Each < 4; ++Each)
 		{
 			if (Held[Each])
@@ -847,9 +935,38 @@ void AGTPPedestrian::SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpea
 			FLinearColor(0.05f, 0.12f, 0.09f), FLinearColor(0.3f, 0.03f, 0.04f)};
 		const FLinearColor Paper = Papers[FMath::Clamp(static_cast<int32>(FMath::Frac(Own * 17.f) * 5.f), 0, 4)];
 		Held.Add(Hold(TEXT("Phone"), true, FVector(GTPArms::PhoneIn(false).Along, GTPArms::PhoneIn(false).Aside, GTPArms::PhoneIn(false).Out), FVector(14.8, 7.2, 0.8), FLinearColor(0.012f, 0.012f, 0.014f)));
-		Held.Add(Hold(TEXT("Bag"), false, FVector(38.0, 0.0, 1.5), FVector(33.0, 27.0, 11.0), Paper));
-		Held.Add(Hold(TEXT("BagHandleA"), false, FVector(15.5, 5.0, 1.5), FVector(13.0, 0.6, 0.6), Paper * 0.6f));
-		Held.Add(Hold(TEXT("BagHandleB"), false, FVector(15.5, -5.0, 1.5), FVector(13.0, 0.6, 0.6), Paper * 0.6f));
+		if (GTPCarriedThings::IsOn())
+		{
+			// A phone and a bag as they are, the handles are the bag's own.
+			UStaticMesh* Phone = GTPCarriedThings::Phone();
+			if (Held[0] && Phone)
+			{
+				Held[0]->SetStaticMesh(Phone);
+				Held[0]->EmptyOverrideMaterials();
+				Held[0]->SetRelativeRotation(Held[0]->GetRelativeRotation().Quaternion() * GTPCarriedThings::PhoneInHand());
+				Held[0]->SetRelativeScale3D(FVector::OneVector);
+				bPhoneMesh = true;
+			}
+			Held.Add(Hold(TEXT("Bag"), false, FVector(GTPCarry::GripAlong, 0.0, GTPCarry::GripOut), FVector(100.0), Paper));
+			Held.Add(nullptr);
+			Held.Add(nullptr);
+			BagHand = Held[1] ? Held[1]->GetRelativeRotation().Quaternion() : FQuat::Identity;
+			for (const TObjectPtr<UStaticMeshComponent>& Thing : Held)
+			{
+				if (Thing)
+				{
+					Thing->ComponentTags.AddUnique(GTPCarriedThings::Tag);
+				}
+			}
+			DressBag();
+			GiveShadows();
+		}
+		else
+		{
+			Held.Add(Hold(TEXT("Bag"), false, FVector(38.0, 0.0, 1.5), FVector(33.0, 27.0, 11.0), Paper));
+			Held.Add(Hold(TEXT("BagHandleA"), false, FVector(15.5, 5.0, 1.5), FVector(13.0, 0.6, 0.6), Paper * 0.6f));
+			Held.Add(Hold(TEXT("BagHandleB"), false, FVector(15.5, -5.0, 1.5), FVector(13.0, 0.6, 0.6), Paper * 0.6f));
+		}
 		if (!Held[0] || !Held[1])
 		{
 			GTP_TRACE(LogGTPPedestrians, TEXT("pedestrian %s: nothing to hold in the hands (no hand, no knuckles in the rig, or no cube)"), *GetName());
@@ -871,10 +988,11 @@ void AGTPPedestrian::SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpea
 	if (Held[0] && bPhone && bAtEar != bPhoneAtEar)
 	{
 		// From the turn of the hand's own axes, whichever way it lay before.
-		const FQuat Hand = Held[0]->GetRelativeRotation().Quaternion() * FQuat(FVector::UpVector, FMath::DegreesToRadians(-GTPArms::PhoneIn(bPhoneAtEar).Turn));
+		const FQuat Lying = bPhoneMesh ? GTPCarriedThings::PhoneInHand() : FQuat::Identity;
+		const FQuat Hand = Held[0]->GetRelativeRotation().Quaternion() * Lying.Inverse() * FQuat(FVector::UpVector, FMath::DegreesToRadians(-GTPArms::PhoneIn(bPhoneAtEar).Turn));
 		const GTPArms::FHeld Lies = GTPArms::PhoneIn(bAtEar);
 		bPhoneAtEar = bAtEar;
-		Held[0]->SetRelativeLocationAndRotation(Hand.RotateVector(FVector(Lies.Along, Lies.Aside, Lies.Out)), Hand * FQuat(FVector::UpVector, FMath::DegreesToRadians(Lies.Turn)));
+		Held[0]->SetRelativeLocationAndRotation(Hand.RotateVector(FVector(Lies.Along, Lies.Aside, Lies.Out)), Hand * FQuat(FVector::UpVector, FMath::DegreesToRadians(Lies.Turn)) * Lying);
 	}
 	if (bBag != bBagShown)
 	{
@@ -1000,6 +1118,20 @@ void AGTPPedestrian::GiveShadows()
 		const USkeletalMesh* Mesh = Part->GetSkeletalMeshAsset();
 		const bool bWide = Part == FaceComponent || (Mesh && Mesh->GetName().Contains(TEXT("skirt")));
 		Part->SetCastShadow(bShadow && (bClothesShadow || bWide));
+	}
+	if (GTPCarriedThings::IsOn())
+	{
+		for (const TObjectPtr<UStaticMeshComponent>& Thing : Held)
+		{
+			if (Thing)
+			{
+				Thing->SetCastShadow(bShadow && bClothesShadow);
+			}
+		}
+		if (PackComponent)
+		{
+			PackComponent->SetCastShadow(bShadow && bClothesShadow);
+		}
 	}
 }
 

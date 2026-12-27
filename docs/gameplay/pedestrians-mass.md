@@ -759,6 +759,17 @@ And who calls has his elbow 15 cm under his shoulder: it was level with it, the 
 start, `crowd: ways to stand: N people stand within 30 m, in N ways (N with the hands), N pairs alike within 3 m` (five ways at least for ten people).
 Tests: `arms_test.cpp`, `body_kinds_test.cpp`, `errand_test.cpp`.
 
+**What people carry (`CrowdBags`, 1; 0: the boxes of before).** The bags were boxes of the engine in one plain colour, which went through the leg, and
+nobody had anything on his back. City Sample has backpacks made for each of the six bodies, handbags and a briefcase (files listed in
+`tools/pedestrians/bags_files.txt`; what is missing is replaced by a paper bag, a missing backpack by none). Of a hundred people 24 have something in the
+hand (women a handbag of two kinds or a paper bag, men a briefcase or a paper bag) and 13 a backpack (`GTPCarry.h`). A backpack hangs from `spine_05`,
+where its straps lie on the shoulders: read by laying each mesh over the bodies and a sweater of the pack, not by eye in the game. The paper bag is made
+at the start from `GTPCarry::PaperBag`: folded gussets, open at the top, two cords, 290 triangles. Handbags are dyed in seven leathers, paper in five
+colours. The arm is held a little away from the body, so that the bag hangs beside the thigh, and the fingers close on the handle
+(`GTPArms::FArm::Curl`). With a backpack nobody puts his hands behind his back, two walkers in five hold a strap, and nobody sits on a bench. The phone is
+City Sample's too. What is dropped falls as it is. Log: `crowd: bags: on; N of 16 meshes of the pack in the project`, `crowd: carried: of N people within
+30 m, N have a bag in the hand and N a backpack`. Test: `carry_test.cpp`.
+
 **They notice the player** (`GTPGaze.h`, `-CrowdNotice=0` as before): on the film he ran past people at less than a metre and
 nobody looked nor moved. Whoever sees him run up steps off his line about a second before (`GTPBodySpace::FromRunner`, 95 cm)
 and goes back afterwards; not who has his back to him. Heads turn to the player who runs within 7 m or stops within 2.2 m, 65

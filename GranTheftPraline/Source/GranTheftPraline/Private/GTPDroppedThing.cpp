@@ -16,7 +16,7 @@ AGTPDroppedThing::AGTPDroppedThing()
 	SetCanBeDamaged(false);
 }
 
-bool AGTPDroppedThing::Drop(UWorld* World, const TArray<UStaticMeshComponent*>& Pieces, const GTPLetGo::FThing& Thing, float GroundZ, const FVector& Drift, const FVector& Away)
+bool AGTPDroppedThing::Drop(UWorld* World, const TArray<UStaticMeshComponent*>& Pieces, const GTPLetGo::FThing& Thing, float GroundZ, const FVector& Drift, const FVector& Away, const FTransform& Middle)
 {
 	if (!World || Pieces.IsEmpty() || !Pieces[0])
 	{
@@ -34,7 +34,7 @@ bool AGTPDroppedThing::Drop(UWorld* World, const TArray<UStaticMeshComponent*>& 
 	FActorSpawnParameters Params;
 	Params.ObjectFlags |= RF_Transient;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	const FTransform Was(Pieces[0]->GetComponentQuat(), Pieces[0]->GetComponentLocation());
+	const FTransform Was(Pieces[0]->GetComponentQuat() * Middle.GetRotation(), Pieces[0]->GetComponentTransform().TransformPosition(Middle.GetLocation()));
 	AGTPDroppedThing* Dropped = World->SpawnActor<AGTPDroppedThing>(AGTPDroppedThing::StaticClass(), Was, Params);
 	if (!Dropped)
 	{
@@ -62,7 +62,10 @@ bool AGTPDroppedThing::Drop(UWorld* World, const TArray<UStaticMeshComponent*>& 
 		Beside.SetScale3D(Piece->GetComponentScale());
 		Copy->SetRelativeTransform(Beside);
 		Copy->RegisterComponent();
-		Copy->SetMaterial(0, Piece->GetMaterial(0));
+		for (int32 Slot = 0; Slot < Piece->GetNumMaterials(); ++Slot)
+		{
+			Copy->SetMaterial(Slot, Piece->GetMaterial(Slot));
+		}
 		Dropped->Copies.Add(Copy);
 	}
 	Dropped->Kind = Thing;

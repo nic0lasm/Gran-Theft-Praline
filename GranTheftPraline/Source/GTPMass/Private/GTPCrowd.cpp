@@ -27,6 +27,7 @@
 #include "GTPAudioWorld.h"
 #include "GTPBodyKinds.h"
 #include "GTPBodySpace.h"
+#include "GTPCarriedThings.h"
 #include "GTPCombat.h"
 #include "GTPCombatMelee.h"
 #include "GTPErrand.h"
@@ -1339,7 +1340,7 @@ void UGTPCrowdSubsystem::GiveErrands(float Seconds)
 		Somebody.bNew = W->bNewHere && New < NewAtOnce;
 		New += Somebody.bNew ? 1 : 0;
 		NewLeft += W->bNewHere && !Somebody.bNew ? 1 : 0;
-		Somebody.bLoaded = HasBag(*W);
+		Somebody.bLoaded = HasBag(*W) || HasPack(*W);
 		W->bNewHere = W->bNewHere && !Somebody.bNew;
 		Who.push_back(W);
 		if (W->Errand.IsOn())
@@ -1378,6 +1379,11 @@ bool UGTPCrowdSubsystem::HasBag(const FGTPCrowdWalkerFragment& W)
 	return GTPErrand::WaysOf(W.Own).bBag && !W.bBagGone;
 }
 
+bool UGTPCrowdSubsystem::HasPack(const FGTPCrowdWalkerFragment& W)
+{
+	return GTPCarriedThings::IsOn() && GTPErrand::WaysOf(W.Own).bPack;
+}
+
 void UGTPCrowdSubsystem::LetGo(AGTPPedestrian* Actor, FGTPCrowdWalkerFragment& W, GTPArms::EGesture Gesture)
 {
 	if (!bLetGo || (!Actor->ShowsBag() && !Actor->ShowsPhone()))
@@ -1405,7 +1411,12 @@ GTPArms::EGesture UGTPCrowdSubsystem::GestureOf(const FGTPCrowdWalkerFragment& W
 {
 	const GTPArms::EGesture Gesture = GestureWanted(W, bOutSpeaks);
 	const bool bNeedsPhone = Gesture == GTPArms::EGesture::ReadPhone || Gesture == GTPArms::EGesture::Call || Gesture == GTPArms::EGesture::Film;
-	return bNeedsPhone && W.bPhoneGone ? GTPArms::EGesture::None : Gesture;
+	if (bNeedsPhone && W.bPhoneGone)
+	{
+		return GTPArms::EGesture::None;
+	}
+	const bool bWalks = W.Speed > 60.f && W.Walker.Pause <= 0.f && W.Walker.FleeTimeLeft <= 0.f && W.Walker.DodgeTimeLeft <= 0.f && W.Walker.Down <= 0.f;
+	return HasPack(W) ? GTPErrand::WithPack(Gesture, W.Own, bWalks) : Gesture;
 }
 
 GTPArms::EGesture UGTPCrowdSubsystem::GestureWanted(const FGTPCrowdWalkerFragment& W, bool& bOutSpeaks) const
@@ -1493,13 +1504,20 @@ void UGTPCrowdSubsystem::SayStands()
 {
 	// Within thirty metres: how many stand, and in how many ways (the loop and what the hands do).
 	TSet<int32> Ways, Hands;
-	int32 Standing = 0, Alike = 0;
+	int32 Standing = 0, Alike = 0, People = 0, Bags = 0, Packs = 0;
 	TArray<TPair<FVector, int32>> Seen;
 	for (int32 Slot = 0; Slot < NearActors.Num(); ++Slot)
 	{
 		const FGTPCrowdWalkerFragment* W = NearEntity[Slot] != INDEX_NONE ? WalkerOf(NearEntity[Slot]) : nullptr;
 		const FLegs& Legs = NearLegs[Slot];
-		if (!W || !Legs.bPlaced || Legs.bWalks || W->Walker.Down > 0.f || GTPErrand::Sits(W->Errand) || FVector::Dist2D(Legs.Place, PlayerLocation) > 3000.0)
+		if (!W || !Legs.bPlaced || FVector::Dist2D(Legs.Place, PlayerLocation) > 3000.0)
+		{
+			continue;
+		}
+		++People;
+		Bags += HasBag(*W) ? 1 : 0;
+		Packs += HasPack(*W) ? 1 : 0;
+		if (Legs.bWalks || W->Walker.Down > 0.f || GTPErrand::Sits(W->Errand))
 		{
 			continue;
 		}
@@ -1517,6 +1535,7 @@ void UGTPCrowdSubsystem::SayStands()
 	}
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: ways to stand: %s; %d people stand within 30 m, in %d ways (%d with the hands), %d pairs alike within 3 m"),
 		bOwnStands ? TEXT("each his own") : TEXT("off (CrowdOwnStands=0)"), Standing, Ways.Num(), Hands.Num(), Alike);
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: carried: of %d people within 30 m, %d have a bag in the hand and %d a backpack"), People, Bags, Packs);
 }
 
 UAnimSequenceBase* UGTPCrowdSubsystem::StillOf(const FGTPCrowdWalkerFragment& W, int32 Stand) const
@@ -2665,6 +2684,10 @@ void UGTPCrowdSubsystem::SetupNearActors(UWorld& InWorld)
 		OwnStands.Add(Own);
 	}
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: own ways to stand: %s; %d of %d in the project"), bOwnStands ? TEXT("each sex and build its own") : TEXT("off (CrowdOwnStands=0)"), StandsFound, static_cast<int32>(GTPBodyKinds::NumStands));
+	int32 ThingsWanted = 0;
+	const int32 ThingsFound = GTPCarriedThings::Prepare(CarriedMeshes, ThingsWanted);
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: bags: %s; %d of %d meshes of the pack in the project%s"), GTPCarriedThings::IsOn() ? TEXT("on") : TEXT("off (CrowdBags=0)"), ThingsFound, ThingsWanted,
+		GTPCarriedThings::IsOn() && CarriedMeshes.Num() == ThingsFound ? TEXT(": THE PAPER BAG COULD NOT BE MADE") : TEXT(""));
 	Stills.Reset();
 	for (int32 Each = 1; Each <= 8; ++Each)
 	{
@@ -4138,6 +4161,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				// The hand with the bag does not hit.
 				LetGo(Actor, *W, Gesture);
 				const bool bBag = HasBag(*W);
+				Actor->Carry(GTPCarry::LoadOf(W->Own, NearWoman[Slot]), NearWoman[Slot], NearBuild[Slot]);
 				Actor->SetGesture(Gesture, W->Own, bSpeaks, bBag, bSits, W->Act.FistOut() * (W->Act.bLeft && !bBag ? -1.f : 1.f));
 			}
 			continue;
@@ -5334,6 +5358,10 @@ void UGTPCrowdSubsystem::GiveColours(AGTPPedestrian* Actor, float Look, bool bWo
 	Actor->GetComponents<UMeshComponent>(Worn);
 	for (UMeshComponent* Part : Worn)
 	{
+		if (!Part || Part->ComponentHasTag(GTPCarriedThings::Tag))
+		{
+			continue;
+		}
 		const USkeletalMeshComponent* Skinned = Cast<USkeletalMeshComponent>(Part);
 		const FString Mesh = Skinned && Skinned->GetSkeletalMeshAsset() ? Skinned->GetSkeletalMeshAsset()->GetName() : FString();
 		const bool bBottom = Mesh.Contains(TEXT("jeans")) || Mesh.Contains(TEXT("slacks")) || Mesh.Contains(TEXT("skirt"));
