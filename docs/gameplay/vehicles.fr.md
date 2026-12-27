@@ -251,6 +251,11 @@ Pas de plugin Water ni de volume physique : de simples événements de chevauche
   d'une autre taille garde ses bonshommes peints (« NOT AS MEASURED » dans le journal). Lignes : « walk signals: N
   pedestrian light(s) ... follow the lights of the cars, D stand where no light holds the cars », « painted with ... ».
   `-WalkSignals=0` : les bonshommes peints, comme avant. Vérifié sur le modèle hors du jeu, pas encore dedans.
+- Les disques des feux pour voitures (`GTPCarSignal.h`) : le maillage a deux têtes de trois lentilles, une de chaque côté
+  du poteau, tournées de 38 degrés vers l'extérieur. L'unique disque posé dans l'axe flottait à un demi-mètre devant le
+  poteau : il y en a maintenant deux, larges de 34 cm, chacun dans la lentille de sa tête, et ils brillent de jour comme
+  de nuit. `-SignalLenses=0` : un seul disque mat dans l'axe. Ligne « traffic lights: a disc in the lens of each of its two
+  heads; painted with ... ». Vérifié sur le modèle hors du jeu, pas encore dedans.
 - Simulation, 300 s sur les voies de la rue de la République : 3, 6 et 12 voitures, aucun contact, aucun feu grillé.
 - Mesuré dans le jeu (après la porte 59, le trafic legacy étant ce que la porte juge) : toutes les 10 s, « traffic cars
   t=...: driven=D of W wanted (ghosts=G) moving=M (over 1 m/s, upright: P %) stopped=S lying=L not driving (no route or no decisions)=N mean speed=...

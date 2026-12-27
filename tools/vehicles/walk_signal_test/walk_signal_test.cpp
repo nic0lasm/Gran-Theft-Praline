@@ -1,5 +1,6 @@
-// The pedestrian lights (GTPWalkSignal.h) against the lights of the cars (GTPTrafficLights.h), outside Unreal:
+// The pedestrian lights (GTPWalkSignal.h), and the discs of the cars' ones (GTPCarSignal.h), against the lights of the cars (GTPTrafficLights.h), outside Unreal:
 // g++ -std=c++17 -I <Public> walk_signal_test.cpp. With a file name, the pieces are written there: "piece x y z" by threes.
+#include "GTPCarSignal.h"
 #include "GTPTrafficLights.h"
 #include "GTPWalkSignal.h"
 
@@ -91,6 +92,23 @@ int main(int NumArgs, char** Args)
 	Check(Standing.Points[0].X > Known.Lenses[0].Front + PlateAhead + 0.3 && ManAhead > PlateAhead, "and before the plate, that stands before the painted man");
 	Check(Man(Known.Lenses[2], EMan::None, ManAhead).Points.empty(), "no man, no piece");
 	Check(IsMeasured({-30.46, -38.56, -0.11}, {30.81, 38.49, 299.99}) && !IsMeasured({-30.46, -38.56, -0.11}, {30.81, 38.49, 35.0}), "the measured model is known, its stump is not");
+
+	bool bInGlass = true;
+	bool bMirrored = true;
+	for (int Light = 0; Light < 3; ++Light)
+	{
+		const GTPCarSignal::FLens Left = GTPCarSignal::LensAt(0, Light);
+		const GTPCarSignal::FLens Right = GTPCarSignal::LensAt(1, Light);
+		const double Turn = Left.Yaw * 3.14159265358979 / 180.0;
+		const double Ahead = Left.X * std::cos(Turn) + Left.Y * std::sin(Turn);
+		const double Aside = Left.Y * std::cos(Turn) - Left.X * std::sin(Turn);
+		// The glass bulges to 39.1 cm, is 18 cm in radius, and its visor goes on to 66.
+		bInGlass = bInGlass && Ahead + 0.5 * GTPCarSignal::DiscThick > 39.6 && Ahead < 45.0 && std::fabs(Aside - 28.8) < 0.1 && GTPCarSignal::DiscDiameter < 36.0;
+		bMirrored = bMirrored && std::fabs(Left.Y + Right.Y) < 1e-9 && Left.X == Right.X && Left.Z == Right.Z && Left.Yaw == -Right.Yaw && Left.Y > 35.0;
+	}
+	Check(bInGlass, "the cars' discs stand in the lenses, before the glass and inside the visor");
+	Check(bMirrored, "one on each side of the pole, none on its axis");
+	Check(GTPCarSignal::IsMeasured(47.49, 78.14, 0.0, 350.13) && !GTPCarSignal::IsMeasured(30.8, 38.5, 0.0, 300.0), "the cars' light is known, the pedestrians' one is not taken for it");
 
 	if (std::FILE* Out = NumArgs > 1 ? std::fopen(Args[1], "w") : nullptr)
 	{

@@ -243,6 +243,11 @@ No water plugin and no physics volume: plain overlap events, nearly free on the 
   eye, by day and by night. A model of another size keeps its painted men ("NOT AS MEASURED" in the log). Lines: "walk
   signals: N pedestrian light(s) ... follow the lights of the cars, D stand where no light holds the cars",
   "painted with ...". `-WalkSignals=0`: the painted men, as before. Checked on the model outside the game, not in it yet.
+- The discs of the cars' lights (`GTPCarSignal.h`): the mesh has two heads of three lenses, one on each side of its pole,
+  turned outwards by 38 degrees. The one disc on its axis floated half a metre before the pole: there are two now, 34 cm
+  wide, each in the lens of its head, and they shine by day and by night. `-SignalLenses=0`: one plain disc on the axis.
+  Line "traffic lights: a disc in the lens of each of its two heads; painted with ...". Checked on the model outside the
+  game, not in it yet.
 - Simulation, 300 s on the rue de la République lanes: 3, 6 and 12 cars, no contact, no red light run.
 - Measured in the game (after gate 59, the legacy traffic being what the gate judges): every 10 s, "traffic cars
   t=...: driven=D of W wanted (ghosts=G) moving=M (over 1 m/s, upright: P %) stopped=S lying=L not driving (no route or no decisions)=N mean speed=...
