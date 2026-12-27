@@ -175,6 +175,14 @@ from the camera.
   every surface is higher than a step (a ramp run up fast), the least high. Somebody just placed takes the surface
   nearest the player's ground, looked for from 4 m above it. Checked offline (`check_walk_logic.py`): 12 cases of 12
   (tree, signal pole, bench, kerb, ramp, cellar, parasol over a table).
+- **In the ground** (`CrowdFirmGround`, 1; film of quai Jean Moulin of 27/12: a woman walks in the pavement to her calves). A second
+  surface lies under the pavements, some 40 cm down. One look straight down through a joint between two meshes or in the pit of a
+  tree put her on it; the pavement was then higher than a step, so it was left aside as a thing, at every look after. Now
+  (`GTPFirmGround.h`, eight looks 2 m around, only when there is a doubt) a drop of more than a step is a hole when the ground goes on
+  around it, and she stays at her height; and a surface above her, up to 1.5 m, is the ground when it goes on around her, and she is
+  brought up. A bench, a planter or a car ends before 2 m; at the edge of a quay the ground does not go on; stairs fall less than a step.
+  Test: `tools/pedestrians/firm_ground_test.cpp`. `CrowdFirmGround=0`: as before. Log every 10 s: `crowd: firm ground: ...`, how many stand
+  lower than the people around them (0 expected but on stairs) and where, holes not followed, people brought up and where.
 - **White mannequins.** They are not passers-by left undressed: they are the stand-in of the far crowd
   (`CrowdMesh`, one still mesh baked from the mannequin). The full characters go to the nearest people, 24 of them
   until candidate 65; when more people flee round the player, the others were drawn as that stand-in, however near.
