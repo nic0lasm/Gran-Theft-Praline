@@ -227,6 +227,8 @@ lights and priorities is 0.9):
 - On foot: the player floats for `SwimSeconds` (4 s), the screen fades to black and the player stands at the nearest exit point.
 - In a car: the car is drowned (wrecked, no input); after `SinkSeconds` (2.5 s) the driver is taken out with `AGTPVehicle::EjectDriverTo` and brought to the nearest exit with the same fade. A car is removed `RemoveCarSeconds` (12 s) after it fell, with its non-player driver.
 
+Since 2026-12-27 this is so for the player only with `-FallNet=0`: otherwise he is back at his last safe place in less than 3 s, with his car ([feel.md](feel.md), « Never fallen out of the city »). The cars of the others drown and are removed as above.
+
 No water plugin and no physics volume: plain overlap events, nearly free on the M1.
 ### 8.4 Traffic lights (version 0.4)
 

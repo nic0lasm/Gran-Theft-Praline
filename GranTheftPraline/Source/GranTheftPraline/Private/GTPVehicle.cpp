@@ -1767,7 +1767,7 @@ void AGTPVehicle::PlaceForLaunchTest()
 		*FVector(Spot.X, Spot.Y, ChosenZ).ToCompactString(), Yaw);
 }
 
-void AGTPVehicle::PlaceAt(const FVector& Ground, float Yaw)
+void AGTPVehicle::PlaceAt(const FVector& Ground, float Yaw, const TCHAR* How)
 {
 	UWorld* World = GetWorld();
 	USkeletalMeshComponent* Body = GetMesh();
@@ -1785,7 +1785,7 @@ void AGTPVehicle::PlaceAt(const FVector& Ground, float Yaw)
 	LaunchHoldAt = FTransform(FRotator(0.f, Yaw, 0.f), Ground + FVector(0.0, 0.0, 30.0));
 	LaunchHoldUntil = static_cast<float>(World->GetTimeSeconds()) + 0.5f;
 	SetActorLocationAndRotation(LaunchHoldAt.GetLocation(), LaunchHoldAt.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
-	NotePlaced(TEXT("launch test"));
+	NotePlaced(How);
 }
 
 bool AGTPVehicle::StepLaunchHold()
@@ -1809,7 +1809,7 @@ bool AGTPVehicle::StepLaunchHold()
 		Held->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
 		Held->WakeAllRigidBodies();
 	}
-	GTP_TRACE(LogGTPVehicle, TEXT("drive launch test: physics back on at %s"), *GetActorLocation().ToCompactString());
+	GTP_TRACE(LogGTPVehicle, TEXT("%s: %s: physics back on at %s"), *GetName(), LastPlacedHow, *GetActorLocation().ToCompactString());
 	return false;
 }
 

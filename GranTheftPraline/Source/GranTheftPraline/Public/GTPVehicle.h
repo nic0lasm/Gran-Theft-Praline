@@ -893,8 +893,8 @@ private:
 	void PlaceForLaunchTest();
 
 public:
-	/** The car put on this ground, its wheels just above it, then held there until StepLaunchHold gives false (GTPFeelTest.h). */
-	void PlaceAt(const FVector& Ground, float Yaw);
+	/** The car put on this ground, its wheels just above it, then held there until StepLaunchHold gives false (GTPFeelTest.h, GTPFallGuard.h). How: a literal. */
+	void PlaceAt(const FVector& Ground, float Yaw, const TCHAR* How = TEXT("launch test"));
 	bool StepLaunchHold();
 
 private:

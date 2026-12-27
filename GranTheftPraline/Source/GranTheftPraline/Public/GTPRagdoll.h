@@ -56,6 +56,9 @@ public:
 	/** He died while down: he does not get up from this fall. */
 	void StayDown() { State.Health = 0.f; }
 
+	/** On his feet again at once, where he lies (he is about to be put elsewhere: UGTPFallGuard). */
+	void StandUp();
+
 	/** Stops simulating and keeps the pose (cap reached, or stays down). */
 	void Freeze();
 

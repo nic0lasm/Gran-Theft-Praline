@@ -104,6 +104,19 @@ Une touche fait une seule chose ; dix lignes au plus à pied dans l'écran des c
   réparer la carte : ce filet ne remplace pas la réparation. `-WallGuard=0` le coupe. `-FeelTest` l'enferme entre quatre
   murs, puis lui en fait traverser un. Et personne ne descend plus de voiture de l'autre côté d'un mur
   (`AGTPVehicle::FindExitLocation`) : derrière la façade d'un bâtiment la place était vide, donc prise pour libre.
+- **Jamais tombé hors de la ville** (`UGTPFallGuard`, règles dans `GTPFallNet.h`) : sous les rues il n'y a rien, ou une
+  surface que personne ne devait voir. Les 32 dernières places où il se tenait ou roulait sur un sol ferme sont retenues,
+  une tous les 1,5 m. À 1,5 m sous la dernière et en l'air, il est tombé quand il n'y a pas de sol sous lui, quand la rue
+  passe au-dessus du point où il est descendu, quand elle continue tout autour sans murs dessous (une trémie d'escalier a
+  des murs), ou après 2,5 s loin sous les voies. Dans un fleuve : dans l'eau, ou posé sur son sol plat à 3 m ou plus sous le
+  quai. L'image passe alors au noir et il est remis à la place la plus récente qui a un sol et de la place, à 2,5 m du bord
+  au moins (7 m pour une voiture) : 1,4 s après le premier pas dans le vide, 2,6 s depuis un quai. Au volant, sa voiture
+  revient avec lui, entière ; sa santé est celle d'avant, sa mission continue. Qui descend à pied ou en voiture sur une
+  berge, dans un escalier ou un parking n'est jamais tombé, et y est laissé. Une voiture de police, un policier ou une
+  voiture vide tombés sont retirés ; la dernière voiture qu'il a conduite est remise en place. Lignes `fall: ...`, avec la
+  cause, d'où et vers où ; `-FallNet=0` le coupe. `-SkipTitle -FallTest -FallTestQuit` le fait tomber, puis lui dans une
+  voiture, à travers la rue et dans le fleuve : `fall test: PASS 4/4` quand chaque retour prend 3 s au plus. Pas encore vu
+  dans le jeu.
 
 Les scripts (fuite filmée, conduites d'essai), le trafic et la police gardent la voiture avec laquelle ils ont été réglés.
 Seul le centre de gravité abaissé de nos modèles est commun. `bHandsOn=False` dans
