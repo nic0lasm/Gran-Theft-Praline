@@ -70,6 +70,19 @@ Une touche fait une seule chose ; dix lignes au plus à pied dans l'écran des c
   après 0,8 s de marche arrière ; la vue intérieure tourne avec la voiture.
 - **À pied** (`UGTPFootResponseComponent`) : accélération et adhérence minimales, posées après la mise à jour du Blueprint
   d'origine et avant le mouvement.
+- **Retenu par un obstacle** (même composant, règles dans `GTPFootBlock.h`) : le 24/12/2026, le héros a couru sur place
+  contre un banc pendant 16 s, en avançant à 10 cm/s : l'animation suit ce que la touche demande, pas ce que fait le corps.
+  Maintenant, la demande est changée avant que le mouvement la lise. Sa forme est lancée devant lui sur la distance qu'il
+  lui faut pour s'arrêter, en suivant le sol, pour qu'un escalier ou une pente ne soit pas un mur. Ce qui est plus bas que
+  sa poitrine et finit à moins de 160 cm d'un côté (50 cm si c'est plus haut) est contourné ; devant le reste il ralentit,
+  s'arrête s'il pousse à moins de 12 degrés de la perpendiculaire, et le longe sinon, à l'allure que le mur lui laisse.
+  Dans un angle, ou retenu par quelque chose qu'aucun regard ne trouve, il s'arrête et réessaie toutes les 1,5 s. Les
+  poubelles et panneaux qu'il renverse, ce qui roule et les voitures qui passent ne le retiennent pas. Quand il vise, se
+  bat ou regarde en vue subjective, il n'est jamais dévié. Il ne pose pas les mains au mur : aucune animation n'existe pour
+  cela. `-FootBlock=0` (ou `bAnswerObstacles=False`) revient en arrière. Lignes `foot block: ...` ; une fois par minute, le
+  temps à pied, le temps de course sur place (allure demandée plus de quatre fois supérieure à la vraie), la plus longue et
+  contre quoi : compté aussi quand c'est coupé. Modèle, avant puis après : banc 4,3 puis 0 s sur 5, mur 4,3 puis 0 s, angle
+  de deux murs 5,2 puis 0,9 s sur 6 (`tools/vehicles/foot_block_test`). Pas encore vu dans le jeu.
 - **Touches** : `IMC_Combat_Fight` (en visant ou en garde : Espace ou X esquive) et `IMC_Combat_Gun` (arme sortie : B
   recharge) prennent la touche et la consomment.
 - **Jamais enfermé** (`UGTPShutInGuard`, règles dans `GTPShutInLogic.h`) : le 23/12/2026, un fourgon et une voiture se

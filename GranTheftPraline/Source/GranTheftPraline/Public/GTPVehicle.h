@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/TimerHandle.h"
 #include "WheeledVehiclePawn.h"
+#include "GTPCarRest.h"
 #include "GTPCarjackLogic.h"
 #include "GTPDriveFeel.h"
 #include "GTPCameraProbe.h"
@@ -192,6 +193,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Vehicle|Seats")
 	ACharacter* GetDriver() const { return Driver; }
 
+	/**
+	 * Shows again a car that was put away (the traffic's pool, the far cars). Whoever sits at the wheel comes back as
+	 * he sits, unseen unless bShowDriverInside: his body has no seated pose, and its legs hang under the floor.
+	 */
+	void ShowPutAwayCar();
+
 	/** Wrecked is reported for a destroyed car nobody sits in. */
 	UFUNCTION(BlueprintPure, Category = "Vehicle")
 	EGTPVehicleState GetVehicleState() const { return (bWrecked && State == EGTPVehicleState::Parked) ? EGTPVehicleState::Wrecked : State; }
@@ -207,6 +214,12 @@ public:
 	static FGTPVehicleWrecked& OnVehicleWrecked();
 
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	/** The box of the chassis' collision in the car's own space (cm); false: none yet. */
+	bool GetChassisBox(FBox& OutBox) const;
+
+	/** Street furniture went down under the car, which lost LossCmS (cm/s): the player's view shakes (UGTPBreakableSubsystem). */
+	void FeelFurniture(float LossCmS);
 
 	/** Signed forward speed, in km/h. */
 	UFUNCTION(BlueprintPure, Category = "Vehicle")
@@ -268,6 +281,25 @@ public:
 	/** A parked car far from the player: physics and the Chaos vehicle off; back on when the player comes near. */
 	void SetParkedAsleep(bool bAsleep);
 	bool IsParkedAsleep() const { return bParkedAsleep; }
+
+	/**
+	 * A car of the traffic (GTPCarRest.h): standing, it keeps the handbrake alone and its body goes to sleep; while it
+	 * does, its pose is not worked out again. It looks the same, brake lights included. The network's -TrafficRest=0.
+	 */
+	void SetMayRest(bool bInMayRest);
+	bool IsPoseHeld() const { return bPoseHeld; }
+	/**
+	 * Drawn or not, far from the camera: its pieces go and come back with its body, each as it was (a broken window stays
+	 * out, a hidden body stays hidden). Its lamps are left to those who switch them (GTPEnvironmentSubsystem, the police).
+	 * -CarLampsKept=0: everything on it is shown when it comes back, as until 25 December.
+	 */
+	void ShowInPicture(bool bDrawn);
+	static bool AreLampsKept();
+	/** A player is at its wheel: it keeps its finest level of detail (GTPCarLevels.h). */
+	bool IsPlayersCar() const { return bPlayerAssist; }
+	bool IsOnHandbrakeAlone() const { return Standing.Held != GTPCarRest::EHeld::Foot; }
+	/** Why it went back on the foot brake since the last call. */
+	GTPCarRest::FNotes TakeRestNotes();
 
 	/**
 	 * This actor is a MassTraffic car shown near the player (GTPMass, -MassTrafficBodies): Mass moves it along its lane
@@ -801,6 +833,23 @@ private:
 
 	float ThrottleAmount = 0.f;
 
+	/** GTPCarRest.h: the brakes of a standing car, and the pose of its body kept as it is while that sleeps. */
+	void HoldPose(bool bHold);
+	/** GTPCarLevels.h: the finest level for the player's car, else the engine's choice. */
+	void ShowFinestLevel(bool bFinest);
+	/** What ShowInPicture put out of the picture with the body. */
+	TArray<TWeakObjectPtr<USceneComponent>> HiddenWithBody;
+	bool IsBodyAwake() const;
+	GTPCarRest::FRest Standing;
+	double LastRestStep = -1.0;
+	bool bMayRest = false;
+	bool bPoseHeld = false;
+	int32 HeldLod = 0;
+	/** Let go, it is worked out for a few frames at least before it is held again. */
+	uint64 HoldFromFrame = 0;
+	/** What the physics weighed in each bone before. */
+	TArray<float> HeldWeights;
+
 	/**
 	 * Drive probe (docs/gameplay/vehicles.md 8.7), on unless -NoDriveProbe: for the player's car every
 	 * second while it moves or the throttle is down, and for a police car every 3 s (40 lines at most),
@@ -824,6 +873,7 @@ private:
 	float NextDriveProbeTime = 0.f;
 	int32 PoliceProbeLines = 0;
 	int32 GroundHitsSinceProbe = 0;
+	int32 FixedHitsTold = 0;
 	float LaunchTime = -1.f;
 	bool bLaunch50Logged = false;
 	float TopSpeedKmh = 0.f;
@@ -894,6 +944,13 @@ private:
 	int32 PaintMode = 0;
 	float PaintLookUp = 0.f;
 	float LastImpactTime = -1000.f;
+	/** Its velocity at the start of the frame, before the physics of the frame: what it had before a touch (GTPCarCrash.h). */
+	FVector VelocityBefore = FVector::ZeroVector;
+	float VelocityBeforeTime = -1000.f;
+	/** The last touch said not to be a crime, for the log. */
+	float SmallTouchTime = -1000.f;
+	/** What the player's car touched counts as a crime; tells the wanted level when it does. */
+	void JudgeTouch(const AActor& Other, const FVector& At, const FVector& Normal);
 	float IgnoredLogTime = -1000.f;
 	int32 IgnoredSinceLog = 0;
 	float IgnoredMaxDeltaV = 0.f;

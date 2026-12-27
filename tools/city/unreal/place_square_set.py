@@ -39,6 +39,7 @@ REPO = os.path.abspath(os.path.join(unreal.Paths.convert_relative_path_to_full(u
 sys.path.insert(0, os.path.join(REPO, "tools", "city"))
 import map_guard  # noqa: E402
 import route_trees  # noqa: E402
+import walk_through  # noqa: E402
 
 ZONE = os.environ.get("GTP_CITY_ZONE", "presqu-ile")
 FOCUS = os.environ.get("GTP_CITY_FOCUS", "rue-de-la-republique")
@@ -51,6 +52,7 @@ STAND_INS = ("Horizon_PlaceBellecour_Statue", "Horizon_PlaceBellecour_Trees")   
 OLD_FOLDERS = ("City/Props", "City/Route")
 LIGHTS = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()),
                       "Environment", "Data", "NightLights.csv")
+CARVED = ("louis-xiv", "saint-exupery")       # their names are cut in the stone: no light behind them at night
 LAMP = dict(id="W1-04", head_cm=410.0, lumens=3000.0, kelvin=3000.0, radius_cm=2000.0)    # build_night_lights.py
 WHEEL = os.environ.get("GTP_SQUARE_WHEEL", "1") != "0"
 TREES = os.environ.get("GTP_SQUARE_TREES", "1") != "0"
@@ -205,6 +207,8 @@ def import_mesh(meta, mics):
         if role is None:
             raise RuntimeError("unknown material slot: " + name)
         mesh.set_material(i, mics[role])
+    if walk_through.bare(unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem), mesh):    # the importer's hull
+        raise RuntimeError("%s keeps a simple collision" % meta["name"])
     body = mesh.get_editor_property("body_setup")
     if body is not None:
         body.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
@@ -231,7 +235,7 @@ def dress(comp, solid, rays):
     if solid:
         comp.set_collision_profile_name("BlockAll")
     else:
-        comp.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+        walk_through.let_through(comp)
     comp.set_editor_property("affect_distance_field_lighting", False)   # hardware ray tracing sees the mesh itself
     comp.set_editor_property("visible_in_ray_tracing", bool(rays and RAYS))
 
@@ -337,8 +341,9 @@ def main():
         for k, m in plan["textures"].items():
             if k.startswith("Stone"):
                 mics[k] = instance(parent, k, tex[k], dict(UseProps=0.0, Roughness=m["rough"]))
+        cut = dict(mics, Signs=instance(parent, "Plaques", tex["Signs"], dict(UseProps=0.0, Roughness=0.6, Glow=0.0)))
         wanted = [m for m in plan["meshes"] if (WHEEL or m["name"] not in WHEEL_PARTS) and m["at_ue_cm"]]
-        meshes = {m["name"]: import_mesh(m, mics) for m in wanted}
+        meshes = {m["name"]: import_mesh(m, cut if m["name"] in CARVED else mics) for m in wanted}
 
         level_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
         actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -390,6 +395,16 @@ def main():
                     write_lights(i["at"], MAP.rsplit("/", 1)[1], report)
             report["instances"][i["id"]] = len(i["at"])
         report["saved"] = bool(level_sub.save_current_level())
+        if not level_sub.load_level(target):                 # what the file says, not what was just set
+            raise RuntimeError("cannot open again " + target)
+        free = {"Square_" + m["name"] for m in wanted if not m["solid"]} | {"Square_Trees"}
+        report.update(walk_through.audit(
+            ((a.get_actor_label(), c, a.get_actor_label() in free) for a in actors.get_all_level_actors()
+             if str(a.get_folder_path()) == FOLDER for c in a.get_components_by_class(unreal.StaticMeshComponent)),
+            unreal.CollisionEnabled.NO_COLLISION, unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem),
+            unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE))
+        if report["solid"]:
+            raise RuntimeError("an invisible wall is left: see solid")
     except Exception as e:  # noqa: BLE001  report, never leave the editor on a dialog
         report["errors"].append(repr(e))
     report["seconds"] = round(time.time() - t0, 1)

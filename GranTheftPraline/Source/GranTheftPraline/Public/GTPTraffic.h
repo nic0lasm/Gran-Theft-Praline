@@ -7,10 +7,13 @@
 #include "UObject/SoftObjectPath.h"
 #include "GTPDriveLogic.h"
 #include "GTPFlightCircuit.h"
+#include "GTPGoRound.h"
+#include "GTPPersonAhead.h"
 #include "GTPSirenRoom.h"
 #include "GTPTrafficReactLogic.h"
 #include "GTPTrafficHeld.h"
 #include "GTPTrafficJam.h"
+#include "GTPTrafficRoom.h"
 #include "GTPTrafficLights.h"
 #include "GTPTraffic.generated.h"
 
@@ -58,6 +61,10 @@ struct FGTPTrafficLane
 	/** Junction at the end of the lane (one car at a time crosses it), -1 for a plain join. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Traffic")
 	int32 ToJunction = -1;
+
+	/** A short link inside that junction (GTPTrafficRoom::IsInside): no light and no line at its end. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Traffic")
+	bool bInside = false;
 
 	/** This lane's share of its road's carriageway (m), from the lanes file; 0 when unknown. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Traffic")
@@ -119,6 +126,10 @@ struct GRANTHEFTPRALINE_API FGTPLaneFollower
 	 *  StartNear. */
 	bool bDriveCircuitLines = false;
 
+	/** Pursuers: the way is driven without the jogs of the lanes, where one starts beside the end of the other
+	 *  (GTPPathEase.h); a real corner keeps its points. Set before StartNear. */
+	bool bEasePath = false;
+
 	/** The lane being followed is of the map's flight circuit, lap or approach. */
 	bool IsOnCircuit() const;
 
@@ -138,6 +149,9 @@ struct GRANTHEFTPRALINE_API FGTPLaneFollower
 	 *  moves: the way is looked for again every 2 s, keeping the lanes the car can no longer avoid at its speed. */
 	bool bRouteToGoal = false;
 
+	/** A driver who has somewhere to go: StartNear never takes a lane from which every way ends at a dead end. */
+	bool bGoesOnOnly = false;
+
 	/** A lane the way must not end on (the dead end its driver has just turned round in); INDEX_NONE for none. */
 	int32 AvoidLane = INDEX_NONE;
 
@@ -151,6 +165,14 @@ struct GRANTHEFTPRALINE_API FGTPLaneFollower
 
 	/** Metres between Location and the path being followed (the segment after the closest point); 0 when idle. */
 	float OffPathMetres(const FVector& Location) const;
+
+	/** Metres the car can drive along its way, steering as it does, before its body comes near a car, a person or a thing
+	 *  (GTPTrafficJam::FreeAhead); MaxMetres when nothing is on it, negative when idle. A car parked beside the lane is
+	 *  straight ahead in the middle of a turn, and not on the way. */
+	float FreeMetres(const AGTPVehicle& Vehicle, float MaxMetres) const;
+
+	/** Metres to Location along the way being followed, negative when it is not within AsideM of its next AheadM (m). */
+	float MetresAhead(const FVector& Location, float AheadM, float AsideM) const;
 
 	/** Chases: the caller's own driving settings (the police director tunes its units). */
 	void SetSettings(const FGTPDriveSettings& InSettings) { Settings = InSettings; }
@@ -194,6 +216,8 @@ private:
 	TArray<int32> Route;
 	TArray<int32> RecentLanes;
 	std::vector<FGTPDrivePoint> Path;
+	/** With bEasePath, the same as the lanes have it, point for point: what LaneBehind is taken from. */
+	std::vector<FGTPDrivePoint> LanePath;
 	/** The end of the lane left last, kept at the head of Path (GTPDrive::KeptBehind): a corner the lane change falls in stays one. */
 	std::vector<FGTPDrivePoint> LaneBehind;
 	/** Points of Path up to the end of the first lane of the route, LaneBehind included. */
@@ -280,7 +304,13 @@ public:
 	void GoFirst(float Seconds) { GoFirstLeft = Seconds; }
 	bool IsGoingFirst() const { return GoFirstLeft > 0.f; }
 	/** It backs off, stands or waits to let others go. */
-	bool IsLettingGo() const { return MakeRoomLeft > 0.f || StandLeft > 0.f || LetGoLeft > 0.f; }
+	bool IsLettingGo() const { return MakeRoomLeft > 0.f || StandLeft > 0.f || LetGoLeft > 0.f || BackAlongM > 0.f; }
+	/**
+	 * Back the way it came (GTPGoRound.h, AGTPTrafficNetwork::BackQueue): up to Metres, as far as there is room and road,
+	 * then it stands for Seconds. bLeaves: it gives the lane up, and is taken away once the player does not see it.
+	 */
+	bool BackAlong(float Metres, float Seconds, bool bLeaves);
+	bool GivesLaneUp() const { return bGivesLaneUp; }
 	/** Metres its own body can drive along its path, looked at while it stands behind a car; negative: not free, or not looked at. */
 	float GetFreeWayM() const { return FreeWayM; }
 	/** What it waits for: the first thing its body would touch, else the car ahead or the one its queue stands behind; null: none, or a light or a junction. */
@@ -299,6 +329,9 @@ public:
 
 	/** What held the car back at its last decision (none when nothing within the probe or the lane's stops). */
 	GTPTrafficStop::ELimit GetLimit() const { return Limit; }
+
+	/** How long it has waited for people of the crowd, and for whom (GTPPersonAhead::Wait). */
+	const GTPPersonAhead::FWait& GetPersonWait() const { return PersonWait; }
 
 	/** What the sweep ahead met at the last decision (a car, a person, a thing), whatever stopped the car in the end; null: nothing, or a ghost. */
 	const AActor* GetAhead() const { return AheadActor.Get(); }
@@ -377,6 +410,9 @@ private:
 	int Closest = 0;
 	bool bAtDeadEnd = false;
 	float StoppedTime = 0.f;
+	GTPPersonAhead::FWait PersonWait;
+	/** Metres to the nearest of what else stopped it at the last decision (a car, a red light, a junction in use); negative: nothing. */
+	float OtherStopM = -1.f;
 	FGTPDriveSettings Settings;
 	FGTPJunctionClaims Junctions;
 
@@ -428,6 +464,25 @@ private:
 	bool bMakeRoomForRing = false;
 	/** GTPTrafficJam.h: the look at its own way (LookAtWay), the ring's asks, and where it was last wedged. */
 	void LookAtWay(const AGTPVehicle* Vehicle, float DeltaTime);
+	/** GTPGoRound.h: behind something that stands, the horn, the way round, or the lane given up. */
+	void UpdateGoRound(AGTPVehicle* Vehicle, float DeltaTime, float Speed, float ProbeM, const AActor* ProbeHit);
+	/** All that is near the car and its way could touch, and how it moves. */
+	void SeeAround(const AGTPVehicle* Vehicle, float RadiusCm, std::vector<GTPGoRound::FMover>& OutBodies, TArray<const AActor*>* OutWho = nullptr) const;
+	/** The street along a planned way: no wall, post nor tree, and never up a kerb. */
+	bool IsWayOpen(const AGTPVehicle* Vehicle, const std::vector<GTPTrafficJam::FBody>& Way) const;
+	/** The pedals and the wheel of a car that goes back along its own trail; false once that is over. */
+	bool DriveBack(AGTPVehicle* Vehicle, float DeltaTime, float Speed);
+	GTPGoRound::FDriver GoRound;
+	GTPGoRound::FTrail Trail;
+	float RoundFreeM = 0.f;
+	float RoundLookLeft = 0.f;
+	/** What it goes round, and its own lane while it lets that go (GTPGoRound::FInput::LaneFreeM). */
+	TWeakObjectPtr<const AActor> RoundOf;
+	float RoundLaneFreeM = 0.f;
+	float BackAlongM = 0.f;
+	float BackAlongStand = 0.f;
+	float BackAlongStopped = 0.f;
+	bool bGivesLaneUp = false;
 	float FreeWayM = -1.f;
 	float LookAtWayLeft = 0.f;
 	TWeakObjectPtr<const AActor> InTheWay;
@@ -480,6 +535,8 @@ public:
 	 * player can take it. nullptr when no spot was free. Costs nothing unless called (missions).
 	 * Spots near a lane's end, on a bend or with the body over another lane are left out; when
 	 * bQuietMiss is false (a request that must be met) they are taken if no other spot is free.
+	 * The car of a mission (any tag but the street's own GTPStreetParked) is to be driven off: beside a
+	 * lane from which some way goes on (FGTPTrafficLane::bNeverEnds) unless nothing else is free.
 	 */
 	AGTPVehicle* SpawnParkedVehicle(FName Tag, const FVector& Near, float RadiusCm, TSubclassOf<AGTPVehicle> Class = nullptr, bool bQuietMiss = false);
 
@@ -706,6 +763,30 @@ public:
 	/** Jams undone (GTPTrafficJam.h); -TrafficUnjam=0: as until 24 December. */
 	bool bUndoJams = true;
 	GTPTrafficJam::FSettings JamRules;
+	/** A driver does not wait for ever for people who cross one after another (GTPPersonAhead::Wait); -TrafficPatience=0: he does, as until 26 December. */
+	GTPPersonAhead::FWaitRules PersonRules;
+	/** What stands in a lane is gone round on a way planned beforehand, or the lane is given up (GTPGoRound.h); -TrafficGoRound=0: as until 25 December. */
+	bool bGoRound = true;
+	GTPGoRound::FSettings RoundRules;
+	/** A standing car lets go of the foot brake and its body sleeps (GTPCarRest.h); -TrafficRest=0: awake, as until 25 December. */
+	bool bCarsRest = true;
+	/** No car is put, nor a far one let in unseen, on a lane whose way ahead is full (GTPTrafficRoom.h); -TrafficRoom=0: as until 25 December. */
+	bool bKeepRoom = true;
+	GTPTrafficRoom::FSettings RoomRules;
+	/** The driven and far cars on each lane, for IsLaneFull. */
+	void CountCarsOnLanes(TArray<int32>& Out) const;
+	/** Lane, with the way that follows it, has all the cars it takes. CarsOn: from CountCarsOnLanes. */
+	bool IsLaneFull(int32 Lane, const TArray<int32>& CarsOn) const;
+	/** A far car went elsewhere rather than into a full street (the "traffic cars" line). */
+	void NoteSentElsewhere() { ++FarSentElsewhere; }
+	/** Somebody sets off round What; another one went round it a moment ago. */
+	void NoteGoesRound(const AActor* What);
+	bool WentRoundLately(const AActor* What) const;
+	/** A move round something came to nothing: it drove off and was let go, or the move was given up beside it. */
+	void NoteRoundOver(bool bLetGo) { ++(bLetGo ? RoundsLetGo : RoundsGivenUp); }
+	/** Head and the cars close behind it go back the way they came, the last one first: the number of cars asked. */
+	int32 BackQueue(UGTPAIDriverComponent* Head, float Metres, float Seconds, bool bLeave);
+
 	/** A car beside another's way was passed (the "traffic cars" line). */
 	void NotePassed() { ++CarsPassed; }
 
@@ -735,6 +816,12 @@ public:
 
 	/** Clock of the lights (seconds). */
 	float GetLightTime() const;
+
+	/**
+	 * The first car of the queue Car stands in, found from one car to the one it waits behind; Car itself when it waits
+	 * behind none. nullptr: Car has no driver of the traffic. OutSaid, for the log: that car, its lane, what stops it, since when.
+	 */
+	const UGTPAIDriverComponent* FindQueueHead(const AGTPVehicle* Car, FString* OutSaid = nullptr) const;
 
 	/**
 	 * Pedestrian crossings: may someone walk across the road at Location now,
@@ -771,15 +858,17 @@ public:
 	float LeftCarRemoveDistance = 8000.f;
 
 	/** Lane and point closest to Location whose direction is within 60 degrees of YawDegrees; bFlightCircuitOnly: among
-	 *  the lanes of the flight circuit (lap and approach) only. */
-	bool FindNearestLane(const FVector& Location, float YawDegrees, float MaxDistanceCm, int32& OutLane, int32& OutPoint, bool bFlightCircuitOnly = false) const;
+	 *  the lanes of the flight circuit (lap and approach) only; bGoesOnOnly: not those that all end at a dead end. */
+	bool FindNearestLane(const FVector& Location, float YawDegrees, float MaxDistanceCm, int32& OutLane, int32& OutPoint, bool bFlightCircuitOnly = false,
+		bool bGoesOnOnly = false) const;
 
 	/**
 	 * A point to drive to in order to join the nearest lane, whatever its
 	 * direction: AheadCm further along that lane, so the car meets it at an
 	 * angle and can then follow it. False when no lane is within MaxDistanceCm.
+	 * bGoesOnOnly: as above.
 	 */
-	bool FindJoinPoint(const FVector& Location, float MaxDistanceCm, float AheadCm, FVector& OutPoint) const;
+	bool FindJoinPoint(const FVector& Location, float MaxDistanceCm, float AheadCm, FVector& OutPoint, bool bGoesOnOnly = false) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Traffic")
 	TArray<FGTPTrafficLane> Lanes;
@@ -1161,6 +1250,14 @@ private:
 	int32 CarsTurnedAway = 0;
 	int32 CarsPassed = 0;
 	int32 RingsFound = 0;
+	/** Ways round begun, cars backed off for one, lanes given up, and what was gone round last. */
+	int32 RoundsBegun = 0;
+	int32 RoundsBacked = 0;
+	int32 RoundsLetGo = 0;
+	int32 RoundsGivenUp = 0;
+	int32 LanesGivenUp = 0;
+	TWeakObjectPtr<const AActor> LastRound;
+	double LastRoundAt = -1000.0;
 	int32 RingsWentFirst = 0;
 	int32 RingsGaveBack = 0;
 	int32 RingsBackedOff = 0;
@@ -1169,6 +1266,8 @@ private:
 	double HisCarStoodFrom = -1.0;
 	/** Places on a shut lane where no car was put on the road (FindSpawnPoint is const). */
 	mutable int32 PlacesLeftOnShutLanes = 0;
+	mutable int32 PlacesLeftOnFullLanes = 0;
+	int32 FarSentElsewhere = 0;
 	FGTPTrafficLights Lights;
 	TArray<FSignalHead> SignalHeads;
 	/** AI drivers of the cars spawned here (stolen ones stop ticking), for GapAlongLanes. */
@@ -1191,6 +1290,8 @@ private:
 	void LogCars(const APawn* Player);
 	/** One line on an overturned driven car: which, where, simulated or not, its reaction, its last placement. */
 	void LogOverturned(const AGTPVehicle* Car, const APawn* Player, const TCHAR* What) const;
+	/** For the log: the car that keeps the junction Driver stands before, and what stops that one; empty: none does. */
+	FString SayWhoCrosses(const UGTPAIDriverComponent& Driver) const;
 	double NextCarsLogTime = 10.0;
 	int32 RecycledStuck = 0;
 	int32 RecycledFar = 0;

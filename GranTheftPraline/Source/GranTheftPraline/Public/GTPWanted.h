@@ -483,6 +483,23 @@ protected:
 	UPROPERTY(Config, EditAnywhere, Category = "Police|Driving")
 	bool bUnitsOnCircuitLines = true;
 
+	/** The traffic in front of a unit left behind goes off the road, out of the player's sight (GTPPoliceRush::FClearWay). -PoliceClearWay=0: it stays. */
+	UPROPERTY(Config, EditAnywhere, Category = "Police|Driving")
+	bool bClearUnitsWay = true;
+
+	/** A unit against a colleague that drives its way lets go of its pedals (GTPPoliceTactics::LetsGoOfColleague). -PoliceUnhook=0: it brakes. */
+	UPROPERTY(Config, EditAnywhere, Category = "Police|Driving")
+	bool bUnhookUnits = true;
+
+	/**
+	 * On every lane a unit drives its way without the jogs of the lanes (GTPPathEase.h), and a car made behind him rolls
+	 * at the speed that way allows. On the quay, five lanes one after the other each start beside the end of the last:
+	 * a unit off the circuit's lanes braked to 20 or 30 km/h at each, after a player at 99 (flights of 25/12).
+	 * -PoliceEasePath=0 turns it off.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Police|Driving")
+	bool bEaseUnitsPath = true;
+
 	/**
 	 * Within this (cm) of a player whose place the police know, a unit drives straight at him when no scenery
 	 * stands between them: a car, a passer-by or a tree's crown in the line of sight no longer sends it round the
@@ -621,6 +638,8 @@ private:
 		float LastThrottle = 0.f;
 		float LastBrake = 0.f;
 		float LastSteer = 0.f;
+		/** Pedals let go against a colleague (GTPPoliceTactics::LetsGoOfColleague): not told again before then. */
+		float NextUnhookTraceTime = 0.f;
 		/** Held against something: backs off. Off its wheels or held for good: given up (GTPUnitRecovery.h). */
 		FGTPUnitRecovery Recovery;
 		/** Stopped at the end of a dead end: the unit takes the lane back the other way, until it heads along TurnYaw (degrees). */
@@ -674,6 +693,8 @@ private:
 	void UpdateSiren(FUnit& Unit, int32 Stars, bool bPursuit);
 	/** Tells the traffic where the chasing cars with a siren are, for it to make way (GTPSirenRoom.h, -SirenRoom=0: never). */
 	void TellSirens(int32 Stars);
+	/** The traffic in front of a unit that is pulled along is taken off the road, out of his sight (GTPPoliceRush::FClearWay). */
+	void ClearWays(const APawn& Player);
 
 	/** The warning of an arrest: the nearest police car sounds its horn for half a second. */
 	void OnArrestWarning();
@@ -860,6 +881,9 @@ private:
 	/** Roadblock cars that left their place for a man who stood, and standing cars units went round, since the start. */
 	int32 BlocksLeft = 0;
 	int32 CarsGoneRound = 0;
+	/** Cars of the traffic taken off a unit's way so far. */
+	int32 CarsOffWay = 0;
+	float NextClearWayTime = 0.f;
 	/** A unit that stood (handbrake, maybe asleep) drives from this frame on: brake off, first gear, body awake. */
 	static void LetGo(AGTPVehicle& Car);
 	/** Cars made upstream since the start, and tries that found no place there (the ring was used). */

@@ -24,10 +24,14 @@ import sys
 import cv2
 import numpy as np
 from scipy.ndimage import distance_transform_edt
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+from scipy.spatial import cKDTree
+from shapely.geometry import Polygon
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import solid
-from solid import Plan, below, grow, prism, shrink
+from solid import Plan, below, grow, one_front, prism, shrink
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TILE = 192               # px: triangles whose centre falls in the same square of a picture move together
@@ -37,12 +41,17 @@ BEHIND = 1.0             # m, the plain volumes behind the photographs
 LAMP_OUT = 0.06          # m, a lit window in front of its wall
 GROUND_OUT = 0.08        # m, a photographed ground floor in front of the map's
 BULGE = 0.5              # m, how far a front may stand out below its third floor
+LOOSE = 30.0             # m2: a smaller piece that hangs apart from the block, and low, is a tree, an awning or a tear
+LOOSE_GAP = 0.6          # m, cubes: a piece is apart when one to two of them are empty round it
+LOOSE_LOW = 12.0         # m: above, it is a chimney whose roof nobody sees (unless it hangs apart in the survey too)
+CORE = 0.75              # share of the width of a repeated storey: the plain core that closes its tears
+LAP = 0.7                # m, a wall of the map goes up behind the photographed eaves
 PLAIN = "_Cleared"       # the same cell with nothing photographed, only without what stood on the square
 STONE = (200, 190, 172)
 
 
 def read_nodes(path):
-    """The meshes of a generated file: name, translation, triangles, normals and colours by corner."""
+    """The meshes of a generated file: name, material, translation, triangles, normals and colours by corner."""
     with open(path, "rb") as f:
         b = f.read()
     n = struct.unpack("<I", b[12:16])[0]
@@ -63,7 +72,8 @@ def read_nodes(path):
         for p in g["meshes"][node["mesh"]]["primitives"]:
             i = read(p["indices"]).astype(np.int64)
             at = {k: read(v)[i] for k, v in p["attributes"].items()}
-            yield dict(name=node["name"], at=np.array(node.get("translation", (0, 0, 0)), float),
+            slot = g["materials"][p["material"]].get("name", "") if "material" in p else ""
+            yield dict(name=node["name"], slot=slot, at=np.array(node.get("translation", (0, 0, 0)), float),
                        P=at["POSITION"].reshape(-1, 3, 3).astype(float), N=at["NORMAL"].reshape(-1, 3, 3).astype(float),
                        C=at["COLOR_0"].reshape(-1, 3, 4) if "COLOR_0" in at else None)
 
@@ -154,6 +164,109 @@ class Block:
     def keep(self, good, lamps):
         self.p, self.t, self.tex, self.ground = self.p[good], self.t[good], self.tex[good], self.ground[good]
         self.lamps = self.lamps[lamps]
+
+
+def sampled(p, step=0.35):
+    """Points on every triangle, at least its corners and its middle, and the triangle of each."""
+    n = np.ceil(np.linalg.norm(p - np.roll(p, -1, 1), axis=2).max(1) / step).astype(int)
+    points, owner = [], []
+    for k in np.unique(n):
+        i = np.flatnonzero(n == k)
+        a, b = np.divmod(np.arange((k + 1) ** 2), k + 1)
+        w = np.column_stack([a, b, k - a - b])[a + b <= k] / k
+        points.append(np.einsum("qc,tcd->tqd", np.vstack([w, np.full(3, 1 / 3)]), p[i]).reshape(-1, 3))
+        owner.append(np.repeat(i, len(w) + 1))
+    return np.concatenate(points), np.concatenate(owner)
+
+
+def attached(p, low=LOOSE_LOW):
+    """False for the triangles of the small pieces that hang apart from the block, lower than `low`."""
+    # pieces are told apart by the small cubes they pass through: two cubes that touch are one piece
+    points, owner = sampled(p)
+    cube = np.floor((points - points.min(0)) / LOOSE_GAP).astype(np.int64) + 1
+    size = cube.max(0) + 2
+    cell, at = np.unique(np.ravel_multi_index(cube.T, size), return_inverse=True)
+    links = []
+    for step in np.array(np.meshgrid([-1, 0, 1], [-1, 0, 1], [-1, 0, 1])).reshape(3, -1).T:
+        to = cell + np.ravel_multi_index(step + 1, size) - np.ravel_multi_index((1, 1, 1), size)
+        k = np.minimum(np.searchsorted(cell, to), len(cell) - 1)
+        links.append(np.column_stack([np.arange(len(cell)), k])[cell[k] == to])
+    links = np.concatenate(links)
+    graph = coo_matrix((np.ones(len(links), bool), (links[:, 0], links[:, 1])), shape=(len(cell), len(cell)))
+    count, piece = connected_components(graph, directed=False)
+    of = np.zeros(len(p), int)
+    of[owner] = piece[at]                     # the points of a triangle are closer than a cube: one piece
+    area = np.bincount(of, np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1) / 2, count)
+    foot = np.full(count, np.inf)
+    np.minimum.at(foot, of, p[:, :, 1].min(1))
+    return ((area >= LOOSE) | (foot >= low) | (area == area.max()))[of]
+
+
+def repeat_storey(block, towers):
+    """A storey of a tower that the survey left out, its top hanging in the air: [x, z, radius, y0, y1],
+    filled between y0 and y1 with the storey under it, once more. Returns the plain cores (outline, top)."""
+    cores = []
+    for x, z, radius, y0, y1 in towers:
+        middle = block.p.mean(1)
+        off = np.linalg.norm(middle[:, [0, 2]] - (x, z), axis=1)
+        under = (off < radius) & (middle[:, 1] < y0 + 0.3) & (middle[:, 1] > 2 * y0 - y1 - 0.3) & ~block.ground
+        turn = np.arange(8) * np.pi / 4
+        ring = CORE * np.median(off[under]) * np.column_stack([np.cos(turn), np.sin(turn)])
+        cores.append((Polygon(ring + (x, z)), y1 + 2.5))
+        block.p = np.concatenate([block.p, block.p[under] + (0, y1 - y0, 0)])
+        for name in ("t", "tex", "ground"):
+            v = getattr(block, name)
+            setattr(block, name, np.concatenate([v, v[under]]))
+    return cores
+
+
+def on_a_wall(lamps, p, reach=0.6):
+    """False for the windows whose photographed wall is not there: they would shine in the air."""
+    if not len(lamps):
+        return np.zeros(0, bool)
+    return cKDTree(sampled(p)[0]).query(lamps.mean(1))[0] < reach
+
+
+def along(line, xz):
+    """Where points stand by a line [x0, z0, x1, z1]: the share of its length, and the metres to it."""
+    a, d = np.array(line[:2], float), np.array(line[2:4], float) - line[:2]
+    return (xz - a) @ d / (d @ d), np.abs((xz - a) @ (-d[1], d[0])) / np.hypot(*d)
+
+
+def torn(p, line, high):
+    """The triangles of a front that the map draws itself up to `high`."""
+    share, off = along(line, p.mean(1)[:, [0, 2]])
+    return (share > -0.01) & (share < 1) & (off < 1.5) & (p[:, :, 1].mean(1) < high)
+
+
+def by_a_line(lines, tris):
+    """Which triangles stand on one of the lines (within a metre), and up to which height that line goes."""
+    top = np.full(len(tris), -np.inf)
+    for x0, z0, x1, z1, high in lines:
+        share, off = along((x0, z0, x1, z1), tris.reshape(-1, 3)[:, [0, 2]])
+        on = ((share > -0.02) & (share < 1.02) & (off < 1.0)).reshape(-1, 3).all(1)
+        top[on] = np.maximum(top[on], high + LAP)
+    return top
+
+
+def returns(block, walls):
+    """The narrow walls [x0, z0, x1, z1, y0, y1] between two fronts of a block, which the survey does not
+    show: in the plaster of the wall next to them, one point of its picture."""
+    for x0, z0, x1, z1, y0, y1 in walls:
+        near = np.linalg.norm(block.p.mean(1)[:, [0, 2]] - (x0, z0), axis=1) < 4.0
+        near = np.flatnonzero(near & (np.abs(flat_normals(block.p)[:, 1]) < 0.3) & ~block.ground)
+        spots, tone = block.t[near].mean(1), np.zeros((len(near), 3))
+        for k in np.unique(block.tex[near]):
+            picture, m = cv2.imread(block.pictures[k]), block.tex[near] == k
+            at = np.clip(spots[m].astype(int), 0, np.array(picture.shape[1::-1]) - 1)
+            tone[m] = cv2.blur(picture, (9, 9))[at[:, 1], at[:, 0]]
+        light = tone.sum(1)                   # its plaster: lighter than the openings, and no tile red
+        best = (np.abs(light - np.percentile(light, 85)) + 4 * np.ptp(tone, axis=1)).argmin()
+        a, b, c, d = (x0, y0, z0), (x1, y0, z1), (x1, y1, z1), (x0, y1, z0)
+        block.p = np.concatenate([block.p, np.array([(a, b, c), (a, c, d)], float)])
+        block.t = np.concatenate([block.t, np.tile(spots[best], (2, 3, 1))])
+        block.tex = np.concatenate([block.tex, np.full(2, block.tex[near[best]])])
+        block.ground = np.concatenate([block.ground, np.zeros(2, bool)])
 
 
 def cut_small(p, t, extra, where, edge=0.5):
@@ -269,8 +382,9 @@ def write_glb(path, name, slots):
         p, n = s["P"].reshape(-1, 3), s["N"].reshape(-1, 3)
         t = s["T"].reshape(-1, 2) if "T" in s else np.zeros((len(p), 2))     # none: as the map's own cells
         c = s["C"].reshape(-1, 4) if "C" in s else np.full((len(p), 4), 255)
-        # welded: Nanite and the ray tracing copy want shared corners
-        key = np.round(np.hstack([p * 1e3, n * 100, t * 8192, c])).astype(np.int64)
+        # welded: Nanite and the ray tracing copy want shared corners. Not two walls of a drawn front: their
+        # material reads the place along the wall in the normal (solid.one_front)
+        key = np.round(np.hstack([p * 1e3, n * (1e6 if slot == "Plain" else 100), t * 8192, c])).astype(np.int64)
         _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
         q = p[first].astype(np.float32)
         ref = dict(POSITION=put(q, "VEC3", 34962, min=q.min(0).tolist(), max=q.max(0).tolist()),
@@ -313,12 +427,18 @@ def main():
     plan = Plan(spec["box"])
     ring = np.array(spec["square"], np.float32)
     blocks = [Block(n, a.src, n in spec.get("far", [])) for n in spec["blocks"]]
+    cores = []
+    for b in blocks:
+        cores += repeat_storey(b, spec.get("storey", {}).get(b.name, []))
+        good = attached(b.p, np.inf) & (b.p[:, :, 1].min(1) < spec.get("below", {}).get(b.name, np.inf))
+        b.keep(good, np.ones(len(b.lamps), bool))
     tops = {b.name: plan.top(b.p[~b.ground]) for b in blocks}
     photo = np.max(list(tops.values()), 0)
 
     kit = [n["P"] + n["at"] for f in ("shell.glb", "landmarks.glb") for n in read_nodes(os.path.join(a.gen, f))]
     kit = plan.top(np.concatenate(kit)) > 1.0                      # drawn shop by shop: never replaced
 
+    drawn = [line for lines in spec.get("drawn", {}).values() for line in lines]       # torn: the map's own wall
     # the map's plain buildings: replaced, or gone when they stood for what the square now has
     cells, taken, gone = {}, np.zeros(plan.shape, bool), 0
     stay = np.zeros(plan.shape, bool)
@@ -347,7 +467,8 @@ def main():
                 stay |= foot
                 continue
             changed, taken = True, taken | foot
-            low, n = below(node["P"][m], node["N"][m].mean(1), float(np.median(cut_at[foot])) + 0.1)
+            level = np.maximum(float(np.median(cut_at[foot])) + 0.1, by_a_line(drawn, q))
+            low, n = below(node["P"][m], node["N"][m].mean(1), level)
             if len(low):
                 low, n, _ = facing(low, n)
                 parts.append((low, np.repeat(n[:, None], 3, 1), np.tile(node["C"][m][0, 0], (len(low), 3, 1))))
@@ -371,26 +492,28 @@ def main():
                                                 lambda p: plan.at(border, p.mean(1)[:, [0, 2]]) != 0)
         if taken[tops[b.name] > 3].mean() > 0.5:
             b.p = np.where(b.ground[:, None, None], b.p, flatten(b.p, plan, taken, b.cut + 5.5))
+        for x0, z0, x1, z1, high in spec.get("drawn", {}).get(b.name, []):       # a straight border under the eaves
+            b.p, b.t, (b.tex, b.ground) = cut_small(
+                b.p, b.t, [b.tex, b.ground], lambda p: torn(p, (x0, z0, x1, z1), np.inf)
+                & (p[:, :, 1].min(1) < high) & (p[:, :, 1].max(1) > high), 0.3)
         hung = np.ones(len(b.p), bool)                       # fronts that place_photo_fronts.py has already
-        for x0, z0, x1, z1 in spec.get("hung", {}).get(b.name, []):
-            line, c = np.array([x1 - x0, z1 - z0]), b.p.mean(1)[:, [0, 2]] - (x0, z0)
-            along, off = c @ line / (line @ line), np.abs(c @ (-line[1], line[0])) / np.hypot(*line)
-            hung &= ~((along > 0) & (along < 1) & (off < 1.2) & (b.p[:, :, 1].max(1) < spec["hung_top"]))
+        for x0, z0, x1, z1, *own in spec.get("hung", {}).get(b.name, []):
+            share, off = along((x0, z0, x1, z1), b.p.mean(1)[:, [0, 2]])
+            hung &= ~((share > 0) & (share < 1) & (off < 1.2) & (b.p[:, :, 1].max(1) < (own or [spec["hung_top"]])[0]))
+        for x0, z0, x1, z1, high in spec.get("drawn", {}).get(b.name, []):
+            hung &= ~torn(b.p, (x0, z0, x1, z1), high)
         b.keep(hung & free(b.p), free(b.lamps[:, :3]) if len(b.lamps) else np.zeros(0, bool))
 
     # what stands behind them, and the ground floors of the blocks the map does not have
-    vp, vn = [], []
     roof = cv2.erode(photo, np.ones((2 * solid.K + 1,) * 2))
     inner = cv2.morphologyEx(room.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((9, 9))).astype(bool)
     inner = shrink(inner & ~plan.walls([b.p[~b.ground] for b in blocks]), BEHIND)      # a front may stand back
     inner = grow(shrink(inner, 1.2), 1.2)                       # no slivers
-    level = -2.2
-    while level < roof.max():
-        for poly in plan.polygons(inner & (roof > level + 3.2), simple=0.9, least=20.0):
-            t, n = prism(poly, level, level + 3.0)
-            vp.append(t)
-            vn.append(n)
-        level += 3.0
+    vp, vn = solid.storeys(plan, inner, roof, -2.2)
+    for poly, high in cores:
+        t, n = prism(poly, -2.2, high)
+        vp.append(t)
+        vn.append(n)
     for b in blocks:
         bare = (tops[b.name] > 3) & room & ~grow(taken, 1.0)
         for poly in plan.polygons(cv2.morphologyEx(bare.astype(np.uint8), cv2.MORPH_OPEN, np.ones((7, 7))), least=25.0):
@@ -452,6 +575,9 @@ def main():
         b.keep(mine | (b.name in spec.get("whole", [])), lit)
         if len(b.p) < 50:
             continue
+        b.keep(attached(b.p), np.ones(len(b.lamps), bool))
+        b.keep(np.ones(len(b.p), bool), on_a_wall(b.lamps, b.p))
+        returns(b, spec.get("returns", {}).get(b.name, []))
         picture, uv, scale = atlas(b, spec.get("biggest", {}).get(b.name, (2048, 2048)))
         cv2.imwrite(os.path.join(a.out, "T_PhotoBlock_%s.jpg" % b.name.replace("-", "_")), picture, [cv2.IMWRITE_JPEG_QUALITY, 93])
         slots = dict(Photo=dict(P=b.p, N=soften(b.p), T=uv))
@@ -466,7 +592,9 @@ def main():
         manifest["blocks"].append(dict(name=b.name, triangles=len(b.p), windows=len(b.lamps), slots=list(slots),
                                        texture=[picture.shape[1], picture.shape[0]], scale=round(scale, 2),
                                        bounds_ue_cm=bounds(*[s["P"] for s in slots.values()])))
+    vn = one_front(vp, vn)
     for name, (p, n, c, where) in cells.items():
+        n = np.repeat(one_front(p + where, n.mean(1))[:, None], 3, 1)
         write_glb(os.path.join(a.out, name + ".glb"), name, dict(Plain=dict(P=p, N=n, C=c)))
         manifest["cells" if not name.endswith(PLAIN) else "cleared_cells"].append(
             dict(name=name, stands_for=name.replace(PLAIN, ""), triangles=len(p), bounds_ue_cm=bounds(p),

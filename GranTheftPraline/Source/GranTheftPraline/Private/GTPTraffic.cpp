@@ -1,10 +1,12 @@
 #include "GTPTraffic.h"
+#include "GTPCarDetail.h"
 #include "GTPCityMap.h"
 
 #include "GTPDeterminism.h"
 #include "GTPFlightCircuit.h"
 #include "GTPLaneRoute.h"
 #include "GTPLooseThings.h"
+#include "GTPPathEase.h"
 #include "GTPRoadWidth.h"
 #include "GTPShutInLogic.h"
 #include "GTPStreetHeight.h"
@@ -185,7 +187,7 @@ bool FGTPLaneFollower::StartNear(AGTPTrafficNetwork* InNetwork, const FVector& L
 	// A flight on the circuit of the map: a lane of the circuit when one is near, before the nearest lane of all. The
 	// theft of -GTARun is on the right-hand lane of the quay, 3 m from the lane the approach starts on.
 	const bool bOnCircuitLane = bFollowCircuit && InNetwork->FindNearestLane(Location, YawDegrees, MaxDistanceCm, Lane, Point, true);
-	if (!bOnCircuitLane && !InNetwork->FindNearestLane(Location, YawDegrees, MaxDistanceCm, Lane, Point))
+	if (!bOnCircuitLane && !InNetwork->FindNearestLane(Location, YawDegrees, MaxDistanceCm, Lane, Point, false, bGoesOnOnly))
 	{
 		return false;
 	}
@@ -233,6 +235,11 @@ float FGTPLaneFollower::OffPathMetres(const FVector& Location) const
 		Best = FMath::Min(Best, static_cast<float>(FVector2D::Distance(P, FMath::ClosestPointOnSegment2D(P, A, B))));
 	}
 	return Best;
+}
+
+float FGTPLaneFollower::MetresAhead(const FVector& Location, float AheadM, float AsideM) const
+{
+	return IsActive() ? GTPPathEase::MetresAhead(Path, Closest, static_cast<float>(Location.X) * CmToM, static_cast<float>(Location.Y) * CmToM, AheadM, AsideM) : -1.f;
 }
 
 bool FGTPLaneFollower::IsOnCircuit() const
@@ -469,6 +476,11 @@ void FGTPLaneFollower::Plan()
 			CurrentLaneLength = static_cast<int32>(Path.size());
 		}
 	}
+	if (bEasePath)
+	{
+		LanePath = Path;
+		Path = GTPPathEase::Ease(LanePath, GTPPathEase::FSettings());
+	}
 }
 
 bool FGTPLaneFollower::Step(const FVector& Location, float YawDegrees, float SpeedKmh, float MaxSpeedKmh, float ObstacleMetres, FGTPDriveCommand& Out,
@@ -535,7 +547,11 @@ bool FGTPLaneFollower::Step(const FVector& Location, float YawDegrees, float Spe
 			FParse::Value(FCommandLine::Get(), TEXT("LaneKeptBehind="), KeepSwitch);
 			return KeepSwitch != 0;
 		}();
-		std::vector<FGTPDrivePoint> Kept = bKeepLaneEnd ? GTPDrive::KeptBehind(Path, CurrentLaneLength) : std::vector<FGTPDrivePoint>();
+		std::vector<FGTPDrivePoint> Kept;
+		if (bKeepLaneEnd)
+		{
+			Kept = bEasePath ? GTPDrive::KeptBehind(LanePath, CurrentLaneLength, GTPPathEase::FSettings().BehindM) : GTPDrive::KeptBehind(Path, CurrentLaneLength);
+		}
 		Closest += static_cast<int>(Kept.size()) - CurrentLaneLength;
 		LaneBehind = MoveTemp(Kept);
 		// The lanes left lately count for half in a flight's way on (Plan): it does not circle one block.
@@ -580,6 +596,8 @@ void UGTPAIDriverComponent::Start(AGTPTrafficNetwork* InNetwork, int32 Lane, int
 	Route.Add(Lane);
 	Closest = StartPoint;
 	StoppedTime = 0.f;
+	PersonWait = GTPPersonAhead::FWait();
+	OtherStopM = -1.f;
 	PushTime = 0.f;
 	BackOffTime = 0.f;
 	MakeRoomLeft = 0.f;
@@ -591,6 +609,10 @@ void UGTPAIDriverComponent::Start(AGTPTrafficNetwork* InNetwork, int32 Lane, int
 	LetGoLeft = 0.f;
 	GoFirstLeft = 0.f;
 	bGaveBack = false;
+	GoRound = GTPGoRound::FDriver();
+	Trail.Points.clear();
+	BackAlongM = 0.f;
+	bGivesLaneUp = false;
 	GhostSpeed = 0.f;
 	GhostAlong = 0.f;
 	bAtDeadEnd = false;
@@ -603,6 +625,17 @@ void UGTPAIDriverComponent::Start(AGTPTrafficNetwork* InNetwork, int32 Lane, int
 	const float Roll = GTPDeterminism::IsOn() ? DriverRandom.FRand() : FMath::FRand();
 	Temperament = GTPTrafficReact::PickTemperament(Roll);
 	DriverSettings = GTPTrafficReact::ApplyTemperament(Network->ReactSettings, Temperament, TemperamentSpeed);
+	if (Network->bGoRound)
+	{
+		// Everybody sounds the horn after about five seconds, those in a hurry a little sooner.
+		const float Patience = Temperament == GTPTrafficReact::ETemperament::Hurried ? 0.8f : (Temperament == GTPTrafficReact::ETemperament::Timid ? 1.2f : 1.f);
+		DriverSettings.HonkAfter = DriverSettings.PlayerHonkAfter = Network->RoundRules.HonkSeconds * Patience;
+		DriverSettings.bPlanned = true;
+	}
+	if (AGTPVehicle* Vehicle = Cast<AGTPVehicle>(GetOwner()))
+	{
+		Vehicle->SetMayRest(Network->bCarsRest);
+	}
 	PlanRoute();
 	SetComponentTickEnabled(true);
 }
@@ -983,7 +1016,7 @@ GTPSiren::FOutput UGTPAIDriverComponent::UpdateSirenRoom(const AGTPVehicle* Vehi
 	Me.EndY = static_cast<float>(Lane.Points.Last().Y) * CmToM;
 	Me.ToEnd = ToLaneEnd;
 	Me.FromStart = static_cast<float>(FVector::Dist2D(Location, Lane.Points[0])) * CmToM;
-	Me.bJunction = Lane.ToJunction >= 0;
+	Me.bJunction = Lane.ToJunction >= 0 && !Lane.bInside;
 	// A ghost slides on its path: it never leaves it for the kerb.
 	KerbLookLeft -= DeltaTime;
 	if (bGhost)
@@ -1130,6 +1163,58 @@ bool UGTPAIDriverComponent::GiveJunctionBack(float Seconds)
 	return true;
 }
 
+namespace
+{
+	/** What a car stands for, in the words of the log. */
+	const TCHAR* SayTrafficLimit(GTPTrafficStop::ELimit Limit)
+	{
+		static const TCHAR* const Words[static_cast<int32>(GTPTrafficStop::ELimit::Num)] = {TEXT("nothing ahead"), TEXT("a car ahead"), TEXT("a person"), TEXT("something else ahead"),
+			TEXT("the queue along the lanes"), TEXT("a red light"), TEXT("a junction in use"), TEXT("held (reaction or stop asked)"), TEXT("wedged")};
+		return Words[static_cast<int32>(Limit)];
+	}
+
+	/** What stands or drives within 20 m of the car and could be on its way: the cars, the people, the things (GTPTrafficJam.h). */
+	void BodiesNear(const AGTPVehicle& Vehicle, float CreepKmh, const AActor* AtTheWheel, TArray<const AActor*>& Who, std::vector<GTPTrafficJam::FBody>& Bodies)
+	{
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPTrafficWay), false, &Vehicle);
+		FCollisionObjectQueryParams Objects;
+		Objects.AddObjectTypesToQuery(ECC_Pawn);
+		Objects.AddObjectTypesToQuery(ECC_Vehicle);
+		Objects.AddObjectTypesToQuery(ECC_PhysicsBody);
+		TArray<FOverlapResult> Near;
+		Vehicle.GetWorld()->OverlapMultiByObjectType(Near, Vehicle.GetActorLocation(), FQuat::Identity, Objects, FCollisionShape::MakeSphere(2000.f), Params);
+		for (const FOverlapResult& Each : Near)
+		{
+			const AActor* Other = Each.GetActor();
+			// What is far above or under the road (a bridge, a balcony) is not on its way.
+			if (!Other || Other == &Vehicle || Other == AtTheWheel || Who.Contains(Other) || FMath::Abs(Other->GetActorLocation().Z - Vehicle.GetActorLocation().Z) > 300.0)
+			{
+				continue;
+			}
+			const UStaticMeshComponent* Thing = Cast<UStaticMeshComponent>(Each.GetComponent());
+			if (Thing && Thing->IsSimulatingPhysics() && !Other->IsA<APawn>() && GTPLoose::DrivenThrough(Thing->GetMass(), CreepKmh))
+			{
+				continue;
+			}
+			Who.Add(Other);
+			Bodies.push_back(SeenFromAbove(*Other));
+		}
+	}
+}
+
+float FGTPLaneFollower::FreeMetres(const AGTPVehicle& Vehicle, float MaxMetres) const
+{
+	if (!IsActive() || Path.empty() || !Vehicle.GetWorld())
+	{
+		return -1.f;
+	}
+	const GTPTrafficJam::FSettings Rules;
+	TArray<const AActor*> Who;
+	std::vector<GTPTrafficJam::FBody> Bodies;
+	BodiesNear(Vehicle, Rules.CreepSpeed * 3.6f, Vehicle.GetDriver(), Who, Bodies);
+	return GTPTrafficJam::FreeAhead(Path, Closest, SeenFromAbove(Vehicle), Bodies, Settings, Rules.SideMargin, MaxMetres);
+}
+
 void UGTPAIDriverComponent::LookAtWay(const AGTPVehicle* Vehicle, float DeltaTime)
 {
 	const GTPTrafficJam::FSettings& Rules = Network->JamRules;
@@ -1148,31 +1233,9 @@ void UGTPAIDriverComponent::LookAtWay(const AGTPVehicle* Vehicle, float DeltaTim
 		return;
 	}
 	LookAtWayLeft = 0.25f;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPTrafficWay), false, Vehicle);
-	FCollisionObjectQueryParams Objects;
-	Objects.AddObjectTypesToQuery(ECC_Pawn);
-	Objects.AddObjectTypesToQuery(ECC_Vehicle);
-	Objects.AddObjectTypesToQuery(ECC_PhysicsBody);
-	TArray<FOverlapResult> Near;
-	Vehicle->GetWorld()->OverlapMultiByObjectType(Near, Vehicle->GetActorLocation(), FQuat::Identity, Objects, FCollisionShape::MakeSphere(2000.f), Params);
 	TArray<const AActor*> Who;
 	std::vector<GTPTrafficJam::FBody> Bodies;
-	for (const FOverlapResult& Each : Near)
-	{
-		const AActor* Other = Each.GetActor();
-		// What is far above or under the road (a bridge, a balcony) is not on its way.
-		if (!Other || Other == Vehicle || Who.Contains(Other) || FMath::Abs(Other->GetActorLocation().Z - Vehicle->GetActorLocation().Z) > 300.0)
-		{
-			continue;
-		}
-		const UStaticMeshComponent* Thing = Cast<UStaticMeshComponent>(Each.GetComponent());
-		if (Thing && Thing->IsSimulatingPhysics() && !Other->IsA<APawn>() && GTPLoose::DrivenThrough(Thing->GetMass(), Rules.CreepSpeed * 3.6f))
-		{
-			continue;
-		}
-		Who.Add(Other);
-		Bodies.push_back(SeenFromAbove(*Other));
-	}
+	BodiesNear(*Vehicle, Rules.CreepSpeed * 3.6f, nullptr, Who, Bodies);
 	int32 First = INDEX_NONE;
 	const float FreeM = GTPTrafficJam::FreeAhead(Path, Closest, SeenFromAbove(*Vehicle), Bodies, Settings, Rules.SideMargin, 14.f, &First);
 	FreeWayM = FreeM >= Rules.FreeToGo || (bWasFree && FreeM >= 2.f) ? FreeM : -1.f;
@@ -1181,6 +1244,294 @@ void UGTPAIDriverComponent::LookAtWay(const AGTPVehicle* Vehicle, float DeltaTim
 	{
 		Network->NotePassed();
 	}
+}
+
+// --- Round what stands in the lane (GTPGoRound.h) -------------------------------------
+
+void UGTPAIDriverComponent::SeeAround(const AGTPVehicle* Vehicle, float RadiusCm, std::vector<GTPGoRound::FMover>& OutBodies, TArray<const AActor*>* OutWho) const
+{
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPTrafficAround), false, Vehicle);
+	FCollisionObjectQueryParams Objects;
+	Objects.AddObjectTypesToQuery(ECC_Pawn);
+	Objects.AddObjectTypesToQuery(ECC_Vehicle);
+	Objects.AddObjectTypesToQuery(ECC_PhysicsBody);
+	const FVector Here = Vehicle->GetActorLocation();
+	TArray<FOverlapResult> Near;
+	Vehicle->GetWorld()->OverlapMultiByObjectType(Near, Here, FQuat::Identity, Objects, FCollisionShape::MakeSphere(RadiusCm), Params);
+	TSet<const AActor*> Who;
+	for (const FOverlapResult& Each : Near)
+	{
+		const AActor* Other = Each.GetActor();
+		if (!Other || Other == Vehicle || Who.Contains(Other) || Other->GetAttachParentActor() || FMath::Abs(Other->GetActorLocation().Z - Here.Z) > 300.0)
+		{
+			continue;
+		}
+		const UStaticMeshComponent* Thing = Cast<UStaticMeshComponent>(Each.GetComponent());
+		if (Thing && Thing->IsSimulatingPhysics() && !Other->IsA<APawn>() && GTPLoose::DrivenThrough(Thing->GetMass(), Network->RoundRules.Speed * 3.6f))
+		{
+			continue;
+		}
+		Who.Add(Other);
+		const FVector Goes = Other->GetVelocity();
+		OutBodies.push_back({SeenFromAbove(*Other), static_cast<float>(Goes.X) * CmToM, static_cast<float>(Goes.Y) * CmToM});
+		if (OutWho)
+		{
+			OutWho->Add(Other);
+		}
+	}
+	// The crowd has no collision.
+	const float X = static_cast<float>(Here.X) * CmToM, Y = static_cast<float>(Here.Y) * CmToM;
+	for (const GTPPersonAhead::FPerson& Person : GTPStreetPeople::OnRoad(GetWorld()))
+	{
+		if (FMath::Square(Person.X - X) + FMath::Square(Person.Y - Y) < FMath::Square(30.f))
+		{
+			GTPGoRound::FMover Walker;
+			Walker.Body.X = Person.X;
+			Walker.Body.Y = Person.Y;
+			Walker.Body.HalfLength = Walker.Body.HalfWidth = 0.4f;
+			Walker.VX = Person.VX;
+			Walker.VY = Person.VY;
+			OutBodies.push_back(Walker);
+		}
+	}
+}
+
+bool UGTPAIDriverComponent::IsWayOpen(const AGTPVehicle* Vehicle, const std::vector<GTPTrafficJam::FBody>& Way) const
+{
+	const UWorld* World = Vehicle->GetWorld();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPTrafficWayOpen), false, Vehicle);
+	FCollisionObjectQueryParams Things;
+	Things.AddObjectTypesToQuery(ECC_WorldStatic);
+	Things.AddObjectTypesToQuery(ECC_WorldDynamic);
+	const FCollisionObjectQueryParams Street(ECC_WorldStatic);
+	// More than this between the road under the middle of the car and under its side: a kerb.
+	constexpr float KerbCm = 10.f;
+	constexpr float StepCm = 30.f;
+	constexpr float SideCm = 85.f;
+	float RoadZ = static_cast<float>(Vehicle->GetActorLocation().Z);
+	auto RoadAt = [&](float XCm, float YCm, float& OutZ)
+	{
+		FHitResult Road;
+		if (!World->LineTraceSingleByObjectType(Road, FVector(XCm, YCm, RoadZ + 120.f), FVector(XCm, YCm, RoadZ - 250.f), Street, Params))
+		{
+			return false;
+		}
+		OutZ = static_cast<float>(Road.ImpactPoint.Z);
+		return true;
+	};
+	FVector Last = FVector::ZeroVector;
+	for (size_t Index = 0; Index < Way.size(); ++Index)
+	{
+		const GTPTrafficJam::FBody& Body = Way[Index];
+		const float XCm = Body.X / CmToM, YCm = Body.Y / CmToM;
+		float Middle = 0.f, Left = 0.f, Right = 0.f;
+		if (!RoadAt(XCm, YCm, Middle) || (Index > 0 && FMath::Abs(Middle - RoadZ) > StepCm))
+		{
+			return false;
+		}
+		RoadZ = Middle;
+		// Where it stands now it may already have a wheel on a kerb: that is no reason to stay.
+		if (Index > 2 && (!RoadAt(XCm + Body.DirY * SideCm, YCm - Body.DirX * SideCm, Left) || !RoadAt(XCm - Body.DirY * SideCm, YCm + Body.DirX * SideCm, Right)
+			|| FMath::Abs(Left - Middle) > KerbCm || FMath::Abs(Right - Middle) > KerbCm))
+		{
+			return false;
+		}
+		const FVector At(XCm, YCm, RoadZ + 115.f);
+		FHitResult Hit;
+		if (Index > 0 && World->SweepSingleByObjectType(Hit, Last, At, FQuat::Identity, Things, FCollisionShape::MakeSphere(85.f), Params))
+		{
+			return false;
+		}
+		Last = At;
+	}
+	return true;
+}
+
+void UGTPAIDriverComponent::UpdateGoRound(AGTPVehicle* Vehicle, float DeltaTime, float Speed, float ProbeM, const AActor* ProbeHit)
+{
+	const GTPTrafficReact::EState State = React.State;
+	if (!Network->bGoRound || bGhost || Vehicle->IsAIStopRequested() || State == GTPTrafficReact::EState::Panic || State == GTPTrafficReact::EState::Flee || State == GTPTrafficReact::EState::Shaken)
+	{
+		GoRound = GTPGoRound::FDriver();
+		BackAlongM = 0.f;
+		return;
+	}
+	const GTPGoRound::FSettings& Rules = Network->RoundRules;
+	const float X = static_cast<float>(Vehicle->GetActorLocation().X) * CmToM;
+	const float Y = static_cast<float>(Vehicle->GetActorLocation().Y) * CmToM;
+	const AActor* Ahead = ProbeM >= 0.f && ProbeM < DriverSettings.ObstacleNear ? ProbeHit : (InTheWay.IsValid() ? InTheWay.Get() : nullptr);
+	GTPGoRound::FInput In;
+	In.Dt = DeltaTime;
+	In.Speed = Speed;
+	if (Ahead)
+	{
+		In.Who = static_cast<long long>(Ahead->GetUniqueID()) + 1;
+		In.X = static_cast<float>(Ahead->GetActorLocation().X) * CmToM;
+		In.Y = static_cast<float>(Ahead->GetActorLocation().Y) * CmToM;
+		In.bOthersPass = Network->WentRoundLately(Ahead);
+		// A car of the traffic does its own waiting and its own way round; one whose driver has left it, or is getting
+		// out, does not, nor a police car that stands (IsStillObstacle).
+		const AGTPVehicle* Car = Cast<AGTPVehicle>(Ahead);
+		if (Car && Car->HasAIDriver() && !Car->IsWrecked())
+		{
+			const UGTPAIDriverComponent* Other = Car->FindComponentByClass<UGTPAIDriverComponent>();
+			In.bDrivesItself = Other ? Other->GetReactState() != GTPTrafficReact::EState::Flee : !Car->ActorHasTag(GTPPolice::PoliceTag);
+		}
+	}
+	const FGTPTrafficLane& Lane = Network->GetLanes()[Route[0]];
+	const EGTPLight Light = Network->GetTrafficLights().LightFor(Route[0], Network->GetLightTime());
+	In.bAtLight = Light != EGTPLight::None && Light != EGTPLight::Green && FVector::Dist2D(Vehicle->GetActorLocation(), Lane.Points.Last()) < 4000.0;
+	In.bBusy = BackAlongM > 0.f || MakeRoomLeft > 0.f || LetGoLeft > 0.f || FreeWayM >= 0.f;
+	if (GoRound.bRound)
+	{
+		(void)GTPDrive::PointAhead(GoRound.Plan.Path, X, Y, 3.f, GoRound.Closest);
+		RoundLookLeft -= DeltaTime;
+		if (RoundLookLeft <= 0.f)
+		{
+			RoundLookLeft = 0.12f;
+			std::vector<GTPGoRound::FMover> Bodies;
+			SeeAround(Vehicle, 3000.f, Bodies);
+			RoundFreeM = GTPGoRound::FreeAlong(GoRound.Plan.Path, GoRound.Closest, SeenFromAbove(*Vehicle), Bodies, GTPGoRound::Driving(Settings), 10.f, Rules);
+			RoundLaneFreeM = GoRound.IsLettingGo() ? GTPGoRound::FreeOnLane(Path, Closest, SeenFromAbove(*Vehicle), Bodies, GTPGoRound::Driving(Settings), Rules) : 0.f;
+		}
+		In.RoundFreeM = RoundFreeM;
+		In.bRoundDone = GoRound.IsAtEnd();
+		In.LaneFreeM = RoundLaneFreeM;
+		float Along = 0.f, Off = 0.f;
+		const int From = FMath::Max(Closest - 1, 0);
+		GTPGoRound::Along(Path, From, X, Y, 40.f, Along, Off);
+		In.LaneOffM = FMath::Abs(Off);
+		if (const AActor* Passed = RoundOf.Get())
+		{
+			float PassedAlong = 0.f, PassedOff = 0.f;
+			GTPGoRound::Along(Path, From, static_cast<float>(Passed->GetActorLocation().X) * CmToM, static_cast<float>(Passed->GetActorLocation().Y) * CmToM, 60.f, PassedAlong, PassedOff);
+			In.PassedByM = Along - PassedAlong;
+			In.PassedSpeed = static_cast<float>(Passed->GetVelocity().Size2D()) * CmToM;
+		}
+	}
+	const bool bWasRound = GoRound.bRound;
+	GTPGoRound::EWant Want = GoRound.Step(In, Rules);
+	if (bWasRound && !GoRound.bRound && GoRound.bRejoined)
+	{
+		Network->NoteRoundOver(true);
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic round: %s lets %s go, which has driven off, and is back in its lane (%.1f m from its middle)"), *Vehicle->GetName(), *GetNameSafe(RoundOf.Get()), In.LaneOffM);
+	}
+	if (Want == GTPGoRound::EWant::Look && bWasRound)
+	{
+		// Held up in the middle of it: another way from where it stands.
+		std::vector<GTPGoRound::FMover> Bodies;
+		SeeAround(Vehicle, 6000.f, Bodies);
+		GTPGoRound::FPlan Plan = GTPGoRound::Find(Path, Closest, SeenFromAbove(*Vehicle), Bodies, Settings,
+			[this, Vehicle](const GTPGoRound::FPlan& Way) { return IsWayOpen(Vehicle, Way.Way); }, GoRound.Cursor, 4, Rules, true);
+		if (Plan.bFound)
+		{
+			RoundFreeM = 2.f;
+			RoundLookLeft = 0.f;
+			GTP_TRACE(LogGTPTraffic, TEXT("traffic round: %s, held up beside %s, goes on another way, %.1f m aside"), *Vehicle->GetName(), *GetNameSafe(RoundOf.Get()), Plan.Aside);
+		}
+		Want = GoRound.Found(MoveTemp(Plan), Rules);
+	}
+	else if (Want == GTPGoRound::EWant::Look)
+	{
+		std::vector<GTPGoRound::FMover> Bodies;
+		SeeAround(Vehicle, 6000.f, Bodies);
+		GTPGoRound::FPlan Plan = GTPGoRound::Find(Path, Closest, SeenFromAbove(*Vehicle), Bodies, Settings,
+			[this, Vehicle](const GTPGoRound::FPlan& Way) { return IsWayOpen(Vehicle, Way.Way); }, GoRound.Cursor, 4, Rules);
+		const float Waited = GoRound.Blocked;
+		Want = GoRound.Found(MoveTemp(Plan), Rules);
+		const TCHAR* Does = nullptr;
+		int32 Asked = 0;
+		if (Want == GTPGoRound::EWant::Round)
+		{
+			StandLeft = 0.f;
+			RoundFreeM = 2.f;
+			RoundLookLeft = 0.f;
+			RoundLaneFreeM = 0.f;
+			RoundOf = Ahead;
+			Network->NoteGoesRound(Ahead);
+			Does = TEXT("goes round it");
+		}
+		else if (Want == GTPGoRound::EWant::Look)
+		{
+			Asked = Network->BackQueue(this, GoRound.Plan.Back + 0.3f, Rules.BackStand, false);
+			Does = TEXT("backs off to go round it");
+		}
+		else if (Want == GTPGoRound::EWant::Leave)
+		{
+			Asked = Network->BackQueue(this, Rules.LeaveMetres, Rules.LeaveStand, true);
+			Does = TEXT("finds no way round, the queue goes back the way it came");
+		}
+		if (Does)
+		{
+			GTP_TRACE(LogGTPTraffic, TEXT("traffic round: %s, %.0f s behind %s (%.1f m) on lane %d: %s, %.1f m aside, %.1f m back, %d car(s) asked to go back"), *Vehicle->GetName(), Waited,
+				*GetNameSafe(Ahead), ProbeM, Route[0], Does, GoRound.Plan.Aside, GoRound.Plan.Back, Asked);
+		}
+	}
+	else if (Want == GTPGoRound::EWant::Back)
+	{
+		// What stands there, for the log.
+		std::vector<GTPGoRound::FMover> Bodies;
+		TArray<const AActor*> Who;
+		SeeAround(Vehicle, 3000.f, Bodies, &Who);
+		int By = -1;
+		(void)GTPGoRound::FreeAlong(GoRound.Plan.Path, GoRound.Closest, SeenFromAbove(*Vehicle), Bodies, GTPGoRound::Driving(Settings), 10.f, Rules, nullptr, &By);
+		const int32 Asked = Network->BackQueue(this, Rules.GiveBackMetres, 1.f, false);
+		Network->NoteRoundOver(false);
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic round: %s gives up in the middle of it (%.1f m free, %.0f s, %.1f m from its lane), %s; it is %.1f m past %s, which does %.0f km/h; %d car(s) asked to go back"),
+			*Vehicle->GetName(), RoundFreeM, GoRound.RoundFor, In.LaneOffM,
+			By < 0 ? TEXT("nothing seen in its way") : *FString::Printf(TEXT("held up by %s"), Who.IsValidIndex(By) ? *GetNameSafe(Who[By]) : TEXT("somebody on foot")), In.PassedByM,
+			*GetNameSafe(RoundOf.Get()), In.PassedSpeed * 3.6f, Asked);
+	}
+}
+
+bool UGTPAIDriverComponent::BackAlong(float Metres, float Seconds, bool bLeaves)
+{
+	const AGTPVehicle* Vehicle = Cast<AGTPVehicle>(GetOwner());
+	if (!Vehicle || bGhost || !IsDriving() || !Vehicle->HasAIDriver() || Vehicle->IsWrecked() || Vehicle->IsAIStopRequested())
+	{
+		return false;
+	}
+	BackAlongM = Metres;
+	BackAlongStand = Seconds;
+	BackAlongStopped = 0.f;
+	bGivesLaneUp = bLeaves;
+	MakeRoomLeft = 0.f;
+	StandLeft = 0.f;
+	return true;
+}
+
+bool UGTPAIDriverComponent::DriveBack(AGTPVehicle* Vehicle, float DeltaTime, float Speed)
+{
+	const GTPGoRound::FSettings& Rules = Network->RoundRules;
+	const FVector Location = Vehicle->GetActorLocation();
+	const FVector Forward = Vehicle->GetActorForwardVector().GetSafeNormal2D();
+	const float X = static_cast<float>(Location.X) * CmToM, Y = static_cast<float>(Location.Y) * CmToM;
+	const float Yaw = FMath::DegreesToRadians(static_cast<float>(Vehicle->GetActorRotation().Yaw));
+	const bool bTrail = Trail.Back(X, Y, static_cast<float>(Forward.X), static_cast<float>(Forward.Y));
+	float Room = RoomCm(Vehicle, true, 600.f) * CmToM;
+	const float Person = GTPPersonAhead::Find(X, Y, Yaw + UE_PI, FMath::Abs(Speed), GTPStreetPeople::OnRoad(GetWorld()));
+	Room = Person >= 0.f ? FMath::Min(Room, Person) : Room;
+	const float Wanted = FMath::Min(Rules.LeaveSpeed, FMath::Sqrt(4.f * FMath::Max(Room - 0.8f, 0.f)));
+	const float Going = FMath::Max(-Speed, 0.f);
+	BackAlongM -= Going * DeltaTime;
+	BackAlongStopped = Going < 0.2f ? BackAlongStopped + DeltaTime : 0.f;
+	// A few metres straight back need no trail; further than that it has to know the way.
+	if (BackAlongM <= 0.f || (!bTrail && bGivesLaneUp) || BackAlongStopped > (bGivesLaneUp ? Rules.LeaveStopped : Rules.BackStopped))
+	{
+		BackAlongM = 0.f;
+		StandLeft = BackAlongStand;
+		return false;
+	}
+	const float Steering = bTrail ? Trail.Steering(X, Y, Yaw, Settings) : 0.f;
+	if (Wanted < 0.3f || Going > Wanted + 0.8f || Speed > 0.5f)
+	{
+		Vehicle->SetAIDriveInput(0.f, 1.f, Steering, Going < 0.3f);
+	}
+	else
+	{
+		Vehicle->SetAIDriveInput(0.f, Going < Wanted ? 0.5f : 0.f, Steering, false, true);
+	}
+	return true;
 }
 
 GTPTrafficReact::FOutput UGTPAIDriverComponent::UpdateReactions(AGTPVehicle* Vehicle, float DeltaTime, float Speed, float ProbeM, AActor* ProbeHit)
@@ -1196,8 +1547,16 @@ GTPTrafficReact::FOutput UGTPAIDriverComponent::UpdateReactions(AGTPVehicle* Veh
 	In.bObstacleStill = ProbeM >= 0.f && IsStillObstacle(ProbeHit);
 	In.bObstacleIsPlayer = ProbeHit && Player
 		&& (ProbeHit == Player || (Cast<AGTPVehicle>(ProbeHit) && Cast<APlayerController>(Cast<AGTPVehicle>(ProbeHit)->GetController())));
+	if (Network->bGoRound)
+	{
+		// What stands and what drives by itself is GTPGoRound's to tell: the horn and the state follow it.
+		In.bObstacleStill = GoRound.Blocked > 0.f;
+		In.ObstacleM = In.bObstacleStill && ProbeM < 0.f ? 5.f : ProbeM;
+		In.bSideClear = GoRound.bRound;
+		In.bRoundOver = !GoRound.bRound;
+	}
 	// The side sweep only when a bypass is about to be decided.
-	if (React.State == GTPTrafficReact::EState::Waiting && React.BlockedTime >= Tuning.BypassAfter)
+	else if (React.State == GTPTrafficReact::EState::Waiting && React.BlockedTime >= Tuning.BypassAfter)
 	{
 		In.bSideClear = IsSideClear(Vehicle, ProbeM);
 	}
@@ -1323,6 +1682,7 @@ void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	GTPTrafficReact::FOutput Reaction;
 	if (!bGhost && Network->bTrafficReact)
 	{
+		UpdateGoRound(Vehicle, DeltaTime, Speed, Probe, ProbeHit);
 		Reaction = UpdateReactions(Vehicle, DeltaTime, Speed, Probe, ProbeHit);
 	}
 	else if (bHornOn)
@@ -1331,7 +1691,13 @@ void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		UGTPHornComponent::SetHorn(Vehicle, false);
 	}
 	// Going round: the car being passed is no obstacle any more, nor the queue behind it.
-	const bool bPassing = Reaction.bIgnoreBlocker && ProbeHit && ProbeHit == BypassBlocker.Get();
+	const bool bRound = GoRound.bRound && Reaction.bIgnoreBlocker;
+	const bool bPassing = bRound || (Reaction.bIgnoreBlocker && ProbeHit && ProbeHit == BypassBlocker.Get());
+	if (Speed > 0.3f && BackAlongM <= 0.f)
+	{
+		Trail.Note(X, Y);
+		bGivesLaneUp = bGivesLaneUp && StandLeft > 0.f;
+	}
 	float Obstacle = bPassing ? -1.f : Probe;
 	// What holds the car back, the nearest stop winning as below (the "traffic cars" line of the network).
 	Limit = GTPTrafficStop::ELimit::None;
@@ -1342,10 +1708,27 @@ void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 			: (Cast<APawn>(ProbeHit) ? GTPTrafficStop::ELimit::PersonAhead : GTPTrafficStop::ELimit::OtherAhead);
 	}
 	// Somebody of the crowd who crosses: he has no collision, the sweep went through him (GTPStreetPeople.h).
-	const float Person = bGhost ? -1.f : GTPPersonAhead::Find(X, Y, Yaw, Speed, GTPStreetPeople::OnRoad(GetWorld()));
-	if (Person >= 0.f && !Reaction.bIgnoreSignals && (Obstacle < 0.f || Person < Obstacle))
+	// He waits for them, but not for ever: then he comes on at a walk and they let him through.
+	const std::vector<GTPPersonAhead::FPerson>& OnRoad = GTPStreetPeople::OnRoad(GetWorld());
+	int WhoAhead = -1;
+	const float FreeToPerson = bGhost ? -1.f : GTPPersonAhead::Find(X, Y, Yaw, Speed, OnRoad, GTPPersonAhead::LooksAt(PersonWait, Network->PersonRules), &WhoAhead);
+	if (WhoAhead >= 0)
+	{
+		const GTPPersonAhead::FPerson& Him = OnRoad[static_cast<size_t>(WhoAhead)];
+		PersonWait.Side = FMath::Abs((Him.Y - Y) * FMath::Cos(Yaw) - (Him.X - X) * FMath::Sin(Yaw));
+	}
+	const bool bCame = PersonWait.Comes(Network->PersonRules), bWent = PersonWait.Goes(Network->PersonRules);
+	const float Person = GTPPersonAhead::Wait(PersonWait, DeltaTime, Speed, FreeToPerson, WhoAhead >= 0 ? &OnRoad[static_cast<size_t>(WhoAhead)] : nullptr, Network->PersonRules, OtherStopM);
+	if ((PersonWait.Comes(Network->PersonRules) && !bCame) || (PersonWait.Goes(Network->PersonRules) && !bWent))
+	{
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic people: %s on lane %d %s after %.0f s: person %d of the crowd, who %s, %.1f m from its bumper and %.1f m from the middle of its way, is the last of %d"), *Vehicle->GetName(), Route[0],
+			PersonWait.Goes(Network->PersonRules) ? TEXT("goes on whoever is there") : TEXT("comes on at a walk"), PersonWait.Waited, PersonWait.Who, UTF8_TO_TCHAR(PersonWait.Does), FreeToPerson, PersonWait.Side, PersonWait.People);
+	}
+	const bool bForCrowd = Person >= 0.f && !Reaction.bIgnoreSignals && (Obstacle < 0.f || Person < Obstacle);
+	if (bForCrowd)
 	{
 		Obstacle = Person;
+		AheadActor = nullptr;
 		Limit = GTPTrafficStop::ELimit::PersonAhead;
 	}
 	const AActor* QueueCar = nullptr;
@@ -1404,15 +1787,26 @@ void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	// What stops the car so far is on its own way (a car, a queue, a person, a thing): standing behind it, the car
 	// gives back the junction it asked for on its way in (FGTPJunctionClaims::HeldUpSeconds).
 	const GTPTrafficStop::ELimit BehindWhat = Limit;
-	const bool bBehindSomething = BehindWhat == GTPTrafficStop::ELimit::CarAhead || BehindWhat == GTPTrafficStop::ELimit::PersonAhead
+	// Not once he comes on among people: they let him through, and he would find the junction taken by another each time.
+	const bool bAmongPeople = bForCrowd && PersonWait.Ready(Network->PersonRules);
+	const bool bBehindSomething = BehindWhat == GTPTrafficStop::ELimit::CarAhead || (BehindWhat == GTPTrafficStop::ELimit::PersonAhead && !bAmongPeople)
 		|| BehindWhat == GTPTrafficStop::ELimit::OtherAhead || BehindWhat == GTPTrafficStop::ELimit::Queue;
-	const float StopLine = bIgnoreSignals ? -1.f : Junctions.Update(Network->GetJunctionTable(), static_cast<int>(Vehicle->GetUniqueID()), LightStop >= 0.f || LetGoLeft > 0.f || GoFirstLeft > 0.f ? -1 : Lane.ToJunction,
+	// On a link inside the crossroads it is in it already: it keeps the junction, and no line stops it there.
+	const float AskedLine = bIgnoreSignals ? -1.f : Junctions.Update(Network->GetJunctionTable(), static_cast<int>(Vehicle->GetUniqueID()), LightStop >= 0.f || LetGoLeft > 0.f || GoFirstLeft > 0.f ? -1 : Lane.ToJunction,
 		{static_cast<float>(LaneEnd.X) * CmToM, static_cast<float>(LaneEnd.Y) * CmToM}, X, Y, Speed, Settings.ComfortDecel, StoppedTime, Route[0],
-		Network->bQueueGivesJunctionBack && bBehindSomething);
+		Network->bQueueGivesJunctionBack && bBehindSomething && !Lane.bInside, Route.Num() > 1 ? Route[1] : INDEX_NONE);
+	const float StopLine = Lane.bInside ? -1.f : AskedLine;
 	if (StopLine >= 0.f && (Obstacle < 0.f || StopLine < Obstacle))
 	{
 		Obstacle = StopLine;
 		Limit = GTPTrafficStop::ELimit::Junction;
+	}
+	// A light or a junction is given its whole room; a car ahead only when it stands just behind the person: up to there he comes on.
+	OtherStopM = -1.f;
+	const float BehindHim = Network->PersonRules.Near - 2.f;
+	for (const float Stop : {bPassing || bPassesBeside || Probe < 0.f ? -1.f : Probe + BehindHim, bPassesBeside || Queue < 0.f ? -1.f : Queue + BehindHim, LightStop, StopLine})
+	{
+		OtherStopM = Stop >= 0.f && (OtherStopM < 0.f || Stop < OtherStopM) ? Stop : OtherStopM;
 	}
 	if (Room.StopM >= 0.f && (Obstacle < 0.f || Room.StopM + Settings.SafeGap < Obstacle))
 	{
@@ -1441,6 +1835,10 @@ void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		}
 		NewLocation.Z = GhostGroundZ + GhostRideHeight;
 		Vehicle->SetActorLocationAndRotation(NewLocation, FRotator(0.f, FMath::RadiansToDegrees(NewYaw), 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+	else if (BackAlongM > 0.f && !Vehicle->IsAIStopRequested() && React.State != GTPTrafficReact::EState::Panic && DriveBack(Vehicle, DeltaTime, Speed))
+	{
+		Limit = GTPTrafficStop::ELimit::Held;
 	}
 	else if (MakeRoomLeft > 0.f && !Vehicle->IsAIStopRequested())
 	{
@@ -1491,9 +1889,23 @@ void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		{
 			LeaderSpeed = FMath::Max(0.f, static_cast<float>(FVector::DotProduct(ProbeHit->GetVelocity(), Vehicle->GetActorForwardVector())) * CmToM);
 		}
-		const FGTPDriveCommand Command = GTPDrive::Decide(Path, SteerX, SteerY, Yaw, Speed,
-			bPassesBeside ? FMath::Min(LaneSpeed, Network->JamRules.CreepSpeed) : LaneSpeed * Reaction.SpeedScale * Room.SpeedScale * TemperamentSpeed, Obstacle, Settings,
+		// On its way round: its planned path, as far as it is free, and what else stops it (a person, a light, a turn).
+		const FGTPDriveSettings Near = GTPGoRound::Driving(Settings);
+		// What it was going round has driven off: it stands, then comes back into its lane behind it.
+		const bool bReturns = GoRound.bReturns;
+		const float RoundStop = FMath::Max((bReturns ? RoundLaneFreeM : (GoRound.bLets ? 0.f : RoundFreeM)) - 0.4f, 0.f) + Near.SafeGap;
+		const FGTPDriveCommand Command = bRound
+			? GTPDrive::Decide(bReturns ? Path : GoRound.Plan.Path, X, Y, Yaw, Speed, Network->RoundRules.Speed, Obstacle >= 0.f ? FMath::Min(Obstacle, RoundStop) : RoundStop, Near,
+				bReturns ? Closest : GoRound.Closest)
+			: GTPDrive::Decide(Path, SteerX, SteerY, Yaw, Speed,
+			GTPPersonAhead::SpeedThen(PersonWait, bPassesBeside ? FMath::Min(LaneSpeed, Network->JamRules.CreepSpeed) : LaneSpeed * Reaction.SpeedScale * Room.SpeedScale * TemperamentSpeed, Network->PersonRules),
+			Obstacle, Settings,
 			Closest, LeaderSpeed);
+		if (bRound)
+		{
+			// Where it is on its lane meanwhile.
+			(void)GTPDrive::PointAhead(Path, X, Y, 3.f, Closest);
+		}
 		// Wedged against something the probe does not see (kerb, bollard, a car's
 		// corner): full throttle for 3 s without moving, then back off 1.5 s
 		// steering the other way, and try again.
@@ -1533,7 +1945,8 @@ void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 		// or a junction, which is still what stops it): the lane is held. A car that waits for a thing that does not
 		// move and found no room to go round it says so sooner.
 		const bool bBehind = bBehindSomething && Limit == BehindWhat;
-		const bool bNoWayRound = !bGhost && React.State == GTPTrafficReact::EState::Waiting && React.BlockedTime >= DriverSettings.BypassAfter;
+		const bool bNoWayRound = !bGhost && React.State == GTPTrafficReact::EState::Waiting
+			&& (Network->bGoRound ? GoRound.Blocked > Network->RoundRules.LookSeconds + 2.f : React.BlockedTime >= DriverSettings.BypassAfter);
 		if (Network->GetHeldLanes().ShouldReport(StoppedTime, bBehind, bNoWayRound))
 		{
 			Network->ReportLaneHeld(Route[0], Vehicle, StoppedTime, bNoWayRound ? *FString::Printf(TEXT("%s, with no room to go round it"), *GetNameSafe(WaitingFor.Get()))
@@ -1785,6 +2198,7 @@ bool AGTPTrafficNetwork::ReadLanesCsv(const FString& Path, TArray<FGTPTrafficLan
 		if (Fields.Num() >= 9)
 		{
 			Lane.ToJunction = FCString::Atoi(*Fields[8].TrimEnd());
+			Lane.bInside = GTPTrafficRoom::IsInside(FCString::Atoi(*Fields[7]), Lane.ToJunction, Lane.LengthCm() * CmToM, GTPTrafficRoom::FSettings());
 		}
 		OutLanes.Add(MoveTemp(Lane));
 	}
@@ -2012,14 +2426,15 @@ void AGTPTrafficNetwork::LanesInRing(const FVector& Center, float MinCm, float M
 	}
 }
 
-bool AGTPTrafficNetwork::FindNearestLane(const FVector& Location, float YawDegrees, float MaxDistanceCm, int32& OutLane, int32& OutPoint, bool bFlightCircuitOnly) const
+bool AGTPTrafficNetwork::FindNearestLane(const FVector& Location, float YawDegrees, float MaxDistanceCm, int32& OutLane, int32& OutPoint, bool bFlightCircuitOnly,
+	bool bGoesOnOnly) const
 {
 	const FVector Heading = FRotator(0.f, YawDegrees, 0.f).Vector();
 	double Best = static_cast<double>(MaxDistanceCm) * MaxDistanceCm;
 	OutLane = INDEX_NONE;
 	for (int32 LaneIndex = 0; LaneIndex < Lanes.Num(); ++LaneIndex)
 	{
-		if (bFlightCircuitOnly && !FlightCircuit.IsKnown(LaneIndex))
+		if ((bFlightCircuitOnly && !FlightCircuit.IsKnown(LaneIndex)) || (bGoesOnOnly && !Lanes[LaneIndex].bNeverEnds))
 		{
 			continue;
 		}
@@ -2044,12 +2459,16 @@ bool AGTPTrafficNetwork::FindNearestLane(const FVector& Location, float YawDegre
 	return OutLane != INDEX_NONE;
 }
 
-bool AGTPTrafficNetwork::FindJoinPoint(const FVector& Location, float MaxDistanceCm, float AheadCm, FVector& OutPoint) const
+bool AGTPTrafficNetwork::FindJoinPoint(const FVector& Location, float MaxDistanceCm, float AheadCm, FVector& OutPoint, bool bGoesOnOnly) const
 {
 	double Best = static_cast<double>(MaxDistanceCm) * MaxDistanceCm;
 	int32 BestLane = INDEX_NONE, BestPoint = 0;
 	for (int32 LaneIndex = 0; LaneIndex < Lanes.Num(); ++LaneIndex)
 	{
+		if (bGoesOnOnly && !Lanes[LaneIndex].bNeverEnds)
+		{
+			continue;
+		}
 		const TArray<FVector>& Points = Lanes[LaneIndex].Points;
 		for (int32 PointIndex = 0; PointIndex < Points.Num(); ++PointIndex)
 		{
@@ -2155,7 +2574,8 @@ void AGTPTrafficNetwork::UpdateDetail(AGTPVehicle* Car, float DistanceToView) co
 		{
 			Part->SetCastShadow(bShadow);
 		}
-		const int32 Forced = bNear ? (NearLOD > 0 ? FMath::Clamp(NearLOD + 1, 0, Part->GetNumLODs()) : 0)
+		const int32 ForNear = Car->IsPlayersCar() ? GTPCarDetail::LevelForPlayer(Part) : 0;
+		const int32 Forced = bNear ? (NearLOD > 0 ? FMath::Clamp(NearLOD + 1, 0, Part->GetNumLODs()) : ForNear)
 			: FMath::Clamp(FarLOD + 1, 0, Part->GetNumLODs());
 		if (Part->GetForcedLOD() != Forced)
 		{
@@ -2164,10 +2584,7 @@ void AGTPTrafficNetwork::UpdateDetail(AGTPVehicle* Car, float DistanceToView) co
 	}
 	Car->SetWheelShadows(bShadow);
 	const bool bDrawn = DrawDistance <= 0.f || DistanceToView < DrawDistance;
-	if (Body->IsVisible() != bDrawn)
-	{
-		Body->SetVisibility(bDrawn, true);
-	}
+	Car->ShowInPicture(bDrawn);
 	// Draw cost levers (section 8), all off by default. Hidden-in-game flags, so they do not
 	// fight the visibility above, which propagates to the attached parts.
 	if (DriverDrawDistance >= 0.f && Car->HasAIDriver())
@@ -2300,6 +2717,45 @@ bool AGTPTrafficNetwork::IsLaneShut(int32 Lane) const
 	}, GetWorld()->GetTimeSeconds());
 }
 
+void AGTPTrafficNetwork::CountCarsOnLanes(TArray<int32>& Out) const
+{
+	Out.Init(0, Lanes.Num());
+	for (const AGTPVehicle* Car : Cars)
+	{
+		const UGTPAIDriverComponent* Driver = IsValid(Car) ? Car->FindComponentByClass<UGTPAIDriverComponent>() : nullptr;
+		if (Driver && Out.IsValidIndex(Driver->GetLane()))
+		{
+			++Out[Driver->GetLane()];
+		}
+	}
+	if (FarTraffic)
+	{
+		FarTraffic->AddCarsOnLanes(Out);
+	}
+}
+
+bool AGTPTrafficNetwork::IsLaneFull(int32 Lane, const TArray<int32>& CarsOn) const
+{
+	if (!bKeepRoom || !Lanes.IsValidIndex(Lane))
+	{
+		return false;
+	}
+	const int32 Ahead = GTPTrafficRoom::CarsAhead(Lane, [&CarsOn](int OfLane) { return CarsOn.IsValidIndex(OfLane) ? CarsOn[OfLane] : 0; },
+		[this](int OfLane) { return Lanes[OfLane].LengthCm() * CmToM; },
+		[this](int OfLane) -> int
+		{
+			for (const int32 ExitLane : Lanes[OfLane].Next)
+			{
+				if (Lanes.IsValidIndex(ExitLane) && Lanes[ExitLane].bNeverEnds)
+				{
+					return ExitLane;
+				}
+			}
+			return INDEX_NONE;
+		}, RoomRules);
+	return GTPTrafficRoom::IsFull(Ahead, RoomRules);
+}
+
 void AGTPTrafficNetwork::ReportLaneHeld(int32 Lane, const AActor* Car, float StoppedSeconds, const TCHAR* Behind)
 {
 	if (!bKeepOffHeldLanes || !GetWorld())
@@ -2317,6 +2773,41 @@ void AGTPTrafficNetwork::ReportLaneHeld(int32 Lane, const AActor* Car, float Sto
 		GTP_TRACE(LogGTPTraffic, TEXT("traffic: lane %d is held: %s has stood there %.0f s behind %s; the cars keep off it (%d lane(s) held now, %d time(s) so far)"),
 			Lane, *GetNameSafe(Car), StoppedSeconds, Behind, HeldLanes.NumHeld(TimeNow), HeldLanes.GetNumReports());
 	}
+}
+
+void AGTPTrafficNetwork::NoteGoesRound(const AActor* What)
+{
+	++RoundsBegun;
+	LastRound = What;
+	LastRoundAt = GetWorld()->GetTimeSeconds();
+}
+
+bool AGTPTrafficNetwork::WentRoundLately(const AActor* What) const
+{
+	return What && LastRound.Get() == What && GetWorld()->GetTimeSeconds() - LastRoundAt < 20.0;
+}
+
+int32 AGTPTrafficNetwork::BackQueue(UGTPAIDriverComponent* Head, float Metres, float Seconds, bool bLeave)
+{
+	(bLeave ? LanesGivenUp : RoundsBacked) += 1;
+	// Close enough behind to be in the way: those who only make room stop at the first one who has it.
+	const float LookCm = bLeave ? 1200.f : (Metres + 0.8f) / CmToM;
+	int32 Asked = 0;
+	UGTPAIDriverComponent* Each = Head;
+	for (int32 Step = 0; Each && Step < 12; ++Step)
+	{
+		const AActor* By = nullptr;
+		const float RoomCm = Each->RoomBehindCm(LookCm, By);
+		if (!Each->BackAlong(Metres, Seconds, bLeave))
+		{
+			break;
+		}
+		++Asked;
+		const AGTPVehicle* Next = RoomCm < LookCm - 1.f ? Cast<AGTPVehicle>(By) : nullptr;
+		const AActor* Last = Each->GetOwner();
+		Each = Next && Next->HasAIDriver() && FVector::DotProduct(Next->GetActorForwardVector(), Last->GetActorForwardVector()) > 0.3 ? Next->FindComponentByClass<UGTPAIDriverComponent>() : nullptr;
+	}
+	return Asked;
 }
 
 int32 AGTPTrafficNetwork::PickNextToward(int32 Lane, const FVector& Target) const
@@ -2384,6 +2875,16 @@ void AGTPTrafficNetwork::BeginPlay()
 			Parked->Build(AGTPParkedCars::ParkingFileFor(UGameplayStatics::GetCurrentLevelName(this, true)));
 		}
 	}
+	int32 InsideSwitch = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("TrafficInside="), InsideSwitch);
+	int32 LinksInside = 0;
+	for (FGTPTrafficLane& Lane : Lanes)
+	{
+		Lane.bInside = Lane.bInside && InsideSwitch != 0;
+		LinksInside += Lane.bInside ? 1 : 0;
+	}
+	GTP_TRACE(LogGTPTraffic, TEXT("traffic: %s"), InsideSwitch != 0 ? *FString::Printf(TEXT("no light inside a crossroads (%d short links)"), LinksInside)
+		: TEXT("the light of a crossroads stops cars in the middle of it too (-TrafficInside=0)"));
 	int32 LightsFlag = bTrafficLights ? 1 : 0;
 	FParse::Value(FCommandLine::Get(), TEXT("TrafficLights="), LightsFlag);
 	bTrafficLights = LightsFlag != 0;
@@ -2447,7 +2948,11 @@ void AGTPTrafficNetwork::BeginPlay()
 		int32 FollowSwitch = JunctionTable.bPlatoons ? 1 : 0;
 		FParse::Value(FCommandLine::Get(), TEXT("TrafficJunctionFollow="), FollowSwitch);
 		JunctionTable.bPlatoons = FollowSwitch != 0;
+		int32 TurnSwitch = JunctionTable.bInTurn ? 1 : 0;
+		FParse::Value(FCommandLine::Get(), TEXT("TrafficInTurn="), TurnSwitch);
+		JunctionTable.bInTurn = TurnSwitch != 0;
 		HeldLanes.Reset(Lanes.Num());
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic: an empty junction goes to %s"), JunctionTable.bInTurn ? TEXT("the lane that has waited longest") : TEXT("the first that asks (-TrafficInTurn=0)"));
 		GTP_TRACE(LogGTPTraffic, TEXT("traffic: %s; %s; %s"),
 			bKeepOffHeldLanes ? *FString::Printf(TEXT("the cars keep off a lane where one has stood %.0f s behind another, or %.0f s behind a thing it cannot go round, for %.0f s after the last one said so"),
 				HeldLanes.ReportAfter, HeldLanes.ReportAfterNoWayRound, HeldLanes.HoldSeconds) : TEXT("the cars drive into a held lane (-TrafficHeldLanes=0)"),
@@ -2460,6 +2965,64 @@ void AGTPTrafficNetwork::BeginPlay()
 		bUndoJams = UnjamSwitch != 0;
 		GTP_TRACE(LogGTPTraffic, TEXT("traffic: %s"), bUndoJams ? TEXT("the cars that wait for each other are found and one lets the others go")
 			: TEXT("nothing undoes a jam (-TrafficUnjam=0)"));
+	}
+	{
+		int32 PatienceSwitch = PersonRules.ComesAfter > 0.f ? 1 : 0;
+		FParse::Value(FCommandLine::Get(), TEXT("TrafficPatience="), PatienceSwitch);
+		PersonRules.ComesAfter = PatienceSwitch != 0 ? PersonRules.ComesAfter : 0.f;
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic: %s"), PatienceSwitch != 0 ? *FString::Printf(TEXT("behind people who cross, a driver comes on at a walk after %.0f s, and goes on after %.0f s"), PersonRules.ComesAfter, PersonRules.GoesAfter)
+			: TEXT("a driver waits for people for as long as somebody crosses (-TrafficPatience=0)"));
+	}
+	{
+		int32 RoundSwitch = bGoRound ? 1 : 0;
+		FParse::Value(FCommandLine::Get(), TEXT("TrafficGoRound="), RoundSwitch);
+		bGoRound = RoundSwitch != 0;
+		int32 LetGoSwitch = RoundRules.bLetsGo ? 1 : 0;
+		FParse::Value(FCommandLine::Get(), TEXT("TrafficLetGo="), LetGoSwitch);
+		RoundRules.bLetsGo = LetGoSwitch != 0;
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic: %s"), RoundRules.bLetsGo ? TEXT("what is gone round and drives off is let go, the car comes back into its lane behind it")
+			: TEXT("a way round is kept to, also when what is gone round drives off (-TrafficLetGo=0)"));
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic: %s"), bGoRound ? *FString::Printf(TEXT("behind what stands in a lane, the horn after %.0f s, a way round looked for after %.0f s, the lane given up after %.0f s"),
+			RoundRules.HonkSeconds, RoundRules.LookSeconds, RoundRules.GiveUpSeconds) : TEXT("what stands in a lane is gone round only when the side is clear for 30 m (-TrafficGoRound=0)"));
+	}
+	{
+		int32 RestSwitch = bCarsRest ? 1 : 0;
+		FParse::Value(FCommandLine::Get(), TEXT("TrafficRest="), RestSwitch);
+		bCarsRest = RestSwitch != 0;
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic: %s"), bCarsRest ? TEXT("the body of a standing car sleeps, on the handbrake") : TEXT("a standing car keeps its foot on the brake, its body awake (-TrafficRest=0)"));
+	}
+	{
+		int32 RoomSwitch = bKeepRoom ? 1 : 0;
+		FParse::Value(FCommandLine::Get(), TEXT("TrafficRoom="), RoomSwitch);
+		bKeepRoom = RoomSwitch != 0;
+		int32 TogetherSwitch = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("TrafficTogether="), TogetherSwitch);
+		JunctionTable.Together.clear();
+		if (TogetherSwitch != 0)
+		{
+			std::vector<GTPTrafficRoom::FEnds> LaneEnds;
+			for (const FGTPTrafficLane& Lane : Lanes)
+			{
+				std::vector<FGTPDrivePoint> Metres;
+				for (const FVector& Point : Lane.Points)
+				{
+					Metres.push_back({static_cast<float>(Point.X) * CmToM, static_cast<float>(Point.Y) * CmToM});
+				}
+				LaneEnds.push_back(GTPTrafficRoom::EndsOf(Metres));
+			}
+			JunctionTable.Together = GTPTrafficRoom::FindTogether(LaneEnds, [this](int OfLane) { return Lanes[OfLane].ToJunction; }, [this](int OfLane, const auto& Visit)
+			{
+				for (const int32 ExitLane : Lanes[OfLane].Next)
+				{
+					Visit(ExitLane);
+				}
+			}, RoomRules);
+		}
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic: %s; %s"),
+			TogetherSwitch != 0 ? *FString::Printf(TEXT("the lanes that keep side by side cross a junction together (%d pairs of ways)"), static_cast<int32>(JunctionTable.Together.size() / 2))
+				: TEXT("one lane at a time through a junction (-TrafficTogether=0)"),
+			bKeepRoom ? *FString::Printf(TEXT("no car comes onto a way with one every %.0f m already, over %.0f m"), RoomRules.MetresPerCar, RoomRules.LookMetres)
+				: TEXT("cars come onto a full way (-TrafficRoom=0)"));
 	}
 	int32 ReactSwitch = bTrafficReact ? 1 : 0;
 	FParse::Value(FCommandLine::Get(), TEXT("TrafficReact="), ReactSwitch);
@@ -2714,6 +3277,16 @@ AGTPVehicle* AGTPTrafficNetwork::SpawnParkedVehicle(FName Tag, const FVector& Ne
 	// Out of sight first; if every spot is seen, a seen one rather than nothing. Passes 2 and 3, only for a request that
 	// must be met (bQuietMiss false): the same with the spots near a lane's end, on a bend or with the body over a lane.
 	const int32 Passes = bQuietMiss ? 2 : 4;
+	// The car of the time trial once stood in the street west of place Bellecour that ends at the edge of the map, nose to
+	// the end (25 December): 150 s against the walls there before the clock was up. -MissionCarDeadEnd=1: as before.
+	static const bool bDeadEndsToo = []
+	{
+		int32 Switch = 0;
+		FParse::Value(FCommandLine::Get(), TEXT("MissionCarDeadEnd="), Switch);
+		return Switch != 0;
+	}();
+	const bool bToDriveOff = !bDeadEndsToo && Tag != FName(TEXT("GTPStreetParked"));
+	int32 OnDeadEnd = 0;
 	for (int32 Pass = 0; Pass < Passes; ++Pass)
 	{
 		const bool bUnseenOnly = Pass % 2 == 0;
@@ -2721,6 +3294,11 @@ AGTPVehicle* AGTPTrafficNetwork::SpawnParkedVehicle(FName Tag, const FVector& Ne
 		int32 Tried = 0;
 		for (const GTPKerb::FSegmentRef& Ref : Segments)
 		{
+			if (bClearSpotsOnly && bToDriveOff && !Lanes[Ref.Lane].bNeverEnds)
+			{
+				OnDeadEnd += Pass == 0 ? 1 : 0;
+				continue;
+			}
 			if (++Tried > 64)
 			{
 				break;
@@ -2815,16 +3393,16 @@ AGTPVehicle* AGTPTrafficNetwork::SpawnParkedVehicle(FName Tag, const FVector& Ne
 			{
 				Car->Tags.AddUnique(Tag);
 			}
-			GTP_TRACE(LogGTPTraffic, TEXT("traffic: parked %s (%s) on lane %d at %s, %.0f m from the request, pivot %.0f cm above the ground (the mesh's lowest point at 40 cm), %d spot(s) on another lane left out, %d on street furniture, %d near a lane end or bend, %d with the body over a lane, %d beside the flight's line, %d where a car stands%s"),
+			GTP_TRACE(LogGTPTraffic, TEXT("traffic: parked %s (%s) on lane %d at %s, %.0f m from the request, pivot %.0f cm above the ground (the mesh's lowest point at 40 cm), %d spot(s) on another lane left out, %d on street furniture, %d near a lane end or bend, %d with the body over a lane, %d beside the flight's line, %d where a car stands, %d in a street that ends%s"),
 				*Car->GetName(), *Tag.ToString(), Ref.Lane, *Location.ToCompactString(), Ref.Distance / 100.f, Clearance, OnLane, OnFurniture,
-				NearEnd, BodyOnLane, OnFlightLine, OnCar, bClearSpotsOnly ? TEXT("") : TEXT(" (no clear spot: one in the way of traffic)"));
+				NearEnd, BodyOnLane, OnFlightLine, OnCar, OnDeadEnd, bClearSpotsOnly ? TEXT("") : TEXT(" (no clear spot: one in the way of traffic)"));
 			return Car;
 		}
 	}
 	if (!bQuietMiss)
 	{
-		GTP_TRACE(LogGTPTraffic, TEXT("traffic: no free spot for a parked car (%s) within %.0f m of %s (%d spot(s) on another lane left out, %d on street furniture, %d near a lane end or bend, %d with the body over a lane, %d beside the flight's line, %d where a car stands)"),
-			*Tag.ToString(), RadiusCm / 100.f, *Near.ToCompactString(), OnLane, OnFurniture, NearEnd, BodyOnLane, OnFlightLine, OnCar);
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic: no free spot for a parked car (%s) within %.0f m of %s (%d spot(s) on another lane left out, %d on street furniture, %d near a lane end or bend, %d with the body over a lane, %d beside the flight's line, %d where a car stands, %d in a street that ends)"),
+			*Tag.ToString(), RadiusCm / 100.f, *Near.ToCompactString(), OnLane, OnFurniture, NearEnd, BodyOnLane, OnFlightLine, OnCar, OnDeadEnd);
 	}
 	return nullptr;
 }
@@ -2857,6 +3435,12 @@ bool AGTPTrafficNetwork::FindSpawnPoint(int32& OutLane, int32& OutPoint, FTransf
 			}
 		}
 	}
+	// How many cars each lane has: none more on a way that is full (GTPTrafficRoom.h).
+	TArray<int32> CarsOnLanes;
+	if (bKeepRoom)
+	{
+		CountCarsOnLanes(CarsOnLanes);
+	}
 	for (int32 Try = 0; Try < MaxTries; ++Try)
 	{
 		const int32 Lane = Player ? Candidates[Random.RandRange(0, Candidates.Num() - 1)] : Random.RandRange(0, Lanes.Num() - 1);
@@ -2876,6 +3460,11 @@ bool AGTPTrafficNetwork::FindSpawnPoint(int32& OutLane, int32& OutPoint, FTransf
 		if (IsLaneShut(Lane))
 		{
 			++PlacesLeftOnShutLanes;
+			continue;
+		}
+		if (IsLaneFull(Lane, CarsOnLanes))
+		{
+			++PlacesLeftOnFullLanes;
 			continue;
 		}
 		// Onto the ground.
@@ -3153,11 +3742,7 @@ AGTPVehicle* AGTPTrafficNetwork::TakeFromPool(const FTransform& Transform)
 			return nullptr;
 		}
 		// Placed by the caller as a ghost (PlaceGhost), collision on once it is there.
-		Car->SetActorHiddenInGame(false);
-		if (ACharacter* Driver = Car->GetDriver())
-		{
-			Driver->SetActorHiddenInGame(false);
-		}
+		Car->ShowPutAwayCar();
 		return Car;
 	}
 	return nullptr;
@@ -3466,14 +4051,19 @@ void AGTPTrafficNetwork::Tick(float DeltaSeconds)
 		UpdateDetail(Car, static_cast<float>(FVector::Dist(View, Car->GetActorLocation())));
 		const bool bFar = Player && FVector::Dist2D(Car->GetActorLocation(), Player->GetActorLocation()) > MaxCarDistance;
 		// Three back-offs that did not free it: taken away like a car stopped too long.
-		const bool bStuck = AIDriver && (AIDriver->IsAtDeadEnd() || AIDriver->GetStoppedTime() > StuckSeconds || AIDriver->GetWedgeCount() >= 3);
+		// In the middle of a crossroads it stops every street: sooner there.
+		const bool bInCrossroads = AIDriver && Lanes.IsValidIndex(AIDriver->GetLane()) && Lanes[AIDriver->GetLane()].bInside;
+		const float StuckAfter = bInCrossroads && PersonRules.ComesAfter > 0.f ? FMath::Min(StuckSeconds, PersonRules.GoesAfter) : StuckSeconds;
+		const bool bStuck = AIDriver && (AIDriver->IsAtDeadEnd() || AIDriver->GetStoppedTime() > StuckAfter || AIDriver->GetWedgeCount() >= 3);
 		// Overturned (a ghost is always drawn upright): out of sight it goes at once; in sight the car puts itself back
 		// on its wheels after a moment (AGTPVehicle::PutBackOnWheels).
 		const bool bOverturned = AIDriver && !AIDriver->IsGhost() && Car->GetActorUpVector().Z < 0.7071;
 		// At the end of a dead-end lane, far enough: taken away even looked at. The queue behind it reached the crossroads.
 		const bool bEndedFar = bUndoJams && Player && AIDriver && AIDriver->IsAtDeadEnd()
 			&& FVector::Dist2D(Car->GetActorLocation(), Player->GetActorLocation()) * CmToM > JamRules.DeadEndMetres;
-		if (bEndedFar || ((bFar || bStuck || bOverturned) && !IsSeenByPlayer(Car->GetActorLocation())))
+		// It gives its lane up behind something nobody gets round (GTPGoRound.h).
+		const bool bGaveUp = AIDriver && AIDriver->GivesLaneUp() && Player && FVector::Dist2D(Car->GetActorLocation(), Player->GetActorLocation()) > 1500.0;
+		if (bEndedFar || ((bFar || bStuck || bOverturned || bGaveUp) && !IsSeenByPlayer(Car->GetActorLocation())))
 		{
 			if (bOverturned)
 			{
@@ -3529,18 +4119,40 @@ void AGTPTrafficNetwork::LogBudget()
 	}
 	const uint64 Frames = FMath::Max<uint64>(GFrameCounter - BudgetFrame, 1);
 	int32 Ghosts = 0;
-	for (const AGTPVehicle* Car : Cars)
+	int32 Resting = 0;
+	int32 StandingCars = 0;
+	int32 OnHandbrake = 0;
+	GTPCarRest::FNotes Woken;
+	for (AGTPVehicle* Car : Cars)
 	{
-		const UGTPAIDriverComponent* Driver = IsValid(Car) ? Car->FindComponentByClass<UGTPAIDriverComponent>() : nullptr;
-		Ghosts += Driver && Driver->IsGhost() ? 1 : 0;
+		if (!IsValid(Car))
+		{
+			continue;
+		}
+		const UGTPAIDriverComponent* Driver = Car->FindComponentByClass<UGTPAIDriverComponent>();
+		const bool bSlides = Driver && Driver->IsGhost();
+		Ghosts += bSlides ? 1 : 0;
+		Resting += Car->IsPoseHeld() ? 1 : 0;
+		StandingCars += !bSlides && FMath::Abs(Car->GetSpeedKmh()) < 0.4f ? 1 : 0;
+		OnHandbrake += !bSlides && Car->IsOnHandbrakeAlone() ? 1 : 0;
+		const GTPCarRest::FNotes Notes = Car->TakeRestNotes();
+		Woken.Touched += Notes.Touched;
+		Woken.Rolled += Notes.Rolled;
+		Woken.KeptAwake += Notes.KeptAwake;
 	}
 	const double FarSeconds = FarTraffic ? FarTraffic->TakeTickSeconds() : 0.0;
 	const double PerFrame = 1000.0 / static_cast<double>(Frames);
-	GTP_TRACE(LogGTPTraffic, TEXT("traffic budget: %d driven (%d ghosts), %d pooled, %d far | drivers %.3f ms/frame (%.1f us per driver tick), network %.3f ms/frame, far %.3f ms/frame"),
-		Cars.Num(), Ghosts, Pool.Num(), FarTraffic ? FarTraffic->Num() : 0,
+	GTP_TRACE(LogGTPTraffic, TEXT("traffic budget: %d driven (%d ghosts, %d standing asleep), %d pooled, %d far | drivers %.3f ms/frame (%.1f us per driver tick), network %.3f ms/frame, far %.3f ms/frame"),
+		Cars.Num(), Ghosts, Resting, Pool.Num(), FarTraffic ? FarTraffic->Num() : 0,
 		UGTPAIDriverComponent::TickSeconds * PerFrame,
 		UGTPAIDriverComponent::TickCount > 0 ? UGTPAIDriverComponent::TickSeconds * 1e6 / UGTPAIDriverComponent::TickCount : 0.0,
 		NetworkTickSeconds * PerFrame, FarSeconds * PerFrame);
+	if (bCarsRest && StandingCars > 0)
+	{
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic rest: %d standing with their physics, %d on the handbrake alone, %d asleep | foot back on the brake: touched %d, rolled %d, body still awake after a while %d"),
+			StandingCars, OnHandbrake, Resting, Woken.Touched, Woken.Rolled, Woken.KeptAwake);
+	}
+	GTPCarDetail::Tell(*GetWorld());
 	UGTPAIDriverComponent::TickSeconds = 0.0;
 	UGTPAIDriverComponent::TickCount = 0;
 	NetworkTickSeconds = 0.0;
@@ -3810,7 +4422,7 @@ void AGTPTrafficNetwork::LogCars(const APawn* Player)
 	// The far traffic's puppets drawn near the player: cars he sees too, with no body (they become driven cars at the ghost distance).
 	const int32 FarWithin150 = Player && FarTraffic ? FarTraffic->CountDrawnWithin(15000.f) : 0;
 	using GTPTrafficStop::ELimit;
-	GTP_TRACE(LogGTPTraffic, TEXT("traffic cars t=%.0fs: driven=%d of %d wanted (ghosts=%d) moving=%d (over 1 m/s, upright: %.0f %%) stopped=%d lying=%d not driving (no route or no decisions)=%d mean speed=%.0f km/h | within 100 m=%d (moving %d, stopped %d) within 150 m=%d (moving %d, upright %d, ghosts %d; far puppets drawn there %d) within 200 m=%d nearest=%s | stopped for: a car ahead=%d, the queue along the lanes=%d, a person=%d, something else ahead=%d, a red light=%d, a junction in use=%d, held (reaction or stop asked)=%d, wedged=%d, nothing ahead=%d; stopped over 20 s=%d, at a dead end=%d | recycled so far: stuck=%d far=%d overturned=%d by the chase script or the police=%d, reused from the pool=%d | lanes held=%d (%d time(s) so far, %d car(s) turned away, %d place(s) left empty there), junctions given back by a queue=%d, cars that followed another through a junction=%d | cars waiting for each other: found %d time(s), one went first %d, gave a junction back %d, backed off %d; cars passed beside their way=%d"),
+	GTP_TRACE(LogGTPTraffic, TEXT("traffic cars t=%.0fs: driven=%d of %d wanted (ghosts=%d) moving=%d (over 1 m/s, upright: %.0f %%) stopped=%d lying=%d not driving (no route or no decisions)=%d mean speed=%.0f km/h | within 100 m=%d (moving %d, stopped %d) within 150 m=%d (moving %d, upright %d, ghosts %d; far puppets drawn there %d) within 200 m=%d nearest=%s | stopped for: a car ahead=%d, the queue along the lanes=%d, a person=%d, something else ahead=%d, a red light=%d, a junction in use=%d, held (reaction or stop asked)=%d, wedged=%d, nothing ahead=%d; stopped over 20 s=%d, at a dead end=%d | recycled so far: stuck=%d far=%d overturned=%d by the chase script or the police=%d, reused from the pool=%d | lanes held=%d (%d time(s) so far, %d car(s) turned away, %d place(s) left empty there), junctions given back by a queue=%d, cars that followed another through a junction=%d | cars waiting for each other: found %d time(s), one went first %d, gave a junction back %d, backed off %d; cars passed beside their way=%d | round what stands in a lane: set off %d, let it go as it drove off %d, given up beside it %d, backed off for it %d, lane given up %d | full ways: %d place(s) left empty there, %d far car(s) sent elsewhere; crossed a junction side by side=%d"),
 		Now, Driven, WantedCars, Ghosts, Moving, Driven > 0 ? 100.0 * Moving / Driven : 0.0, Stopped, Lying, NotDriving, Driven > 0 ? SpeedSum / Driven * 3.6 : 0.0,
 		Within100, MovingWithin100, StoppedWithin100, Within150, MovingWithin150, UprightWithin150, GhostsWithin150, FarWithin150, Within200, *NearestText,
 		Why[static_cast<int32>(ELimit::CarAhead)], Why[static_cast<int32>(ELimit::Queue)], Why[static_cast<int32>(ELimit::PersonAhead)],
@@ -3818,7 +4430,7 @@ void AGTPTrafficNetwork::LogCars(const APawn* Player)
 		Why[static_cast<int32>(ELimit::Held)], Why[static_cast<int32>(ELimit::Wedged)], Why[static_cast<int32>(ELimit::None)],
 		LongStopped, AtDeadEnd, RecycledStuck, RecycledFar, RecycledOverturned, RecycledAll - RecycledStuck - RecycledFar - RecycledOverturned,
 		ReusedFromPool, HeldLanes.NumHeld(Now), HeldLanes.GetNumReports(), CarsTurnedAway, PlacesLeftOnShutLanes, JunctionTable.NumGivenBack(), JunctionTable.NumFollowed(),
-		RingsFound, RingsWentFirst, RingsGaveBack, RingsBackedOff, CarsPassed);
+		RingsFound, RingsWentFirst, RingsGaveBack, RingsBackedOff, CarsPassed, RoundsBegun, RoundsLetGo, RoundsGivenUp, RoundsBacked, LanesGivenUp, PlacesLeftOnFullLanes, FarSentElsewhere, JunctionTable.NumSideBySide());
 
 	// The heads of the queues, named: the cars that have stood over 20 s for something other than the queue ahead of
 	// them, the longest first. Gates 103 to 106 counted up to 21 cars held by "the queue along the lanes" and could
@@ -3840,20 +4452,70 @@ void AGTPTrafficNetwork::LogCars(const APawn* Player)
 	if (Heads.Num() > 0)
 	{
 		Heads.Sort([](const FHead& A, const FHead& B) { return A.Driver->GetStoppedTime() > B.Driver->GetStoppedTime(); });
-		static const TCHAR* const LimitNames[static_cast<int32>(ELimit::Num)] = {TEXT("nothing ahead"), TEXT("a car ahead"), TEXT("a person"), TEXT("something else ahead"),
-			TEXT("the queue along the lanes"), TEXT("a red light"), TEXT("a junction in use"), TEXT("held (reaction or stop asked)"), TEXT("wedged")};
 		FString Text;
 		for (int32 Index = 0; Index < Heads.Num() && Index < 6; ++Index)
 		{
 			const FHead& Head = Heads[Index];
 			const AActor* Met = Head.Driver->GetAhead();
+			const GTPPersonAhead::FWait& ForPeople = Head.Driver->GetPersonWait();
+			const FString OfCrowd = !Met && ForPeople.People > 0 ? FString::Printf(TEXT(": person %d of the crowd, who %s, %.1f m from the middle of its way, the last of %d; %.0f s of it for people%s"), ForPeople.Who,
+				UTF8_TO_TCHAR(ForPeople.Does), ForPeople.Side, ForPeople.People, ForPeople.Waited, ForPeople.bHeld ? TEXT(", and a light, a junction or a car stops it anyway") : TEXT("")) : FString();
 			Text += FString::Printf(TEXT("%s%s%s on lane %d, %.0f s for %s%s%s, %s from the player"), Index > 0 ? TEXT("; ") : TEXT(""), *Head.Car->GetName(),
 				Head.Driver->IsGhost() ? TEXT(" (ghost)") : TEXT(""), Head.Driver->GetLane(), Head.Driver->GetStoppedTime(),
-				LimitNames[static_cast<int32>(Head.Driver->GetLimit())], Met ? TEXT(": ") : TEXT(""), Met ? *Met->GetName() : TEXT(""),
+				SayTrafficLimit(Head.Driver->GetLimit()), Met ? TEXT(": ") : TEXT(""), Met ? *Met->GetName() : *(OfCrowd + SayWhoCrosses(*Head.Driver)),
 				Player ? *FString::Printf(TEXT("%.0f m"), FVector::Dist(Head.Car->GetActorLocation(), PlayerAt) / 100.0) : TEXT("no distance"));
 		}
 		GTP_TRACE(LogGTPTraffic, TEXT("traffic heads t=%.0fs: %d car(s) stopped over 20 s for something other than the queue ahead: %s"), Now, Heads.Num(), *Text);
 	}
+}
+
+FString AGTPTrafficNetwork::SayWhoCrosses(const UGTPAIDriverComponent& Driver) const
+{
+	if (Driver.GetLimit() != GTPTrafficStop::ELimit::Junction || !Lanes.IsValidIndex(Driver.GetLane()))
+	{
+		return FString();
+	}
+	const int Holder = JunctionTable.HolderOtherThan(Lanes[Driver.GetLane()].ToJunction, static_cast<int>(Driver.GetOwner()->GetUniqueID()));
+	if (Holder == 0)
+	{
+		return TEXT(", empty now: another lane has its turn");
+	}
+	for (const AGTPVehicle* Car : Cars)
+	{
+		const UGTPAIDriverComponent* Crosses = IsValid(Car) && static_cast<int>(Car->GetUniqueID()) == Holder ? Car->FindComponentByClass<UGTPAIDriverComponent>() : nullptr;
+		if (Crosses)
+		{
+			return FString::Printf(TEXT(", kept by %s on lane %d, %.0f km/h, stopped %.0f s for %s"), *Car->GetName(), Crosses->GetLane(), FMath::Abs(Car->GetSpeedKmh()),
+				Crosses->GetStoppedTime(), SayTrafficLimit(Crosses->GetLimit()));
+		}
+	}
+	return TEXT(", kept by a car that is not in the traffic");
+}
+
+const UGTPAIDriverComponent* AGTPTrafficNetwork::FindQueueHead(const AGTPVehicle* Car, FString* OutSaid) const
+{
+	const UGTPAIDriverComponent* Head = Car ? Car->FindComponentByClass<UGTPAIDriverComponent>() : nullptr;
+	const AActor* Behind = nullptr;
+	int32 Before = 0;
+	// Cars that wait for each other in a ring have no first one: the search ends on any of them.
+	for (; Head && Before < 40; ++Before)
+	{
+		Behind = Head->GetWaitsBehind();
+		const AGTPVehicle* Next = Cast<AGTPVehicle>(Behind);
+		const UGTPAIDriverComponent* NextDriver = Next && Next->HasAIDriver() ? Next->FindComponentByClass<UGTPAIDriverComponent>() : nullptr;
+		if (!NextDriver)
+		{
+			break;
+		}
+		Head = NextDriver;
+	}
+	if (OutSaid && Head)
+	{
+		*OutSaid = Before >= 40 ? FString(TEXT("a ring of cars that wait for each other"))
+			: FString::Printf(TEXT("%s on lane %d, %d car(s) further, stopped %.0f s for %s%s%s%s"), *Head->GetOwner()->GetName(), Head->GetLane(), Before, Head->GetStoppedTime(),
+				SayTrafficLimit(Head->GetLimit()), Behind ? TEXT(": ") : TEXT(""), Behind ? *Behind->GetName() : TEXT(""), *SayWhoCrosses(*Head));
+	}
+	return Head;
 }
 
 void AGTPTrafficNetwork::LogOverturned(const AGTPVehicle* Car, const APawn* Player, const TCHAR* What) const
@@ -3883,7 +4545,7 @@ void AGTPTrafficNetwork::BuildLights()
 	for (int32 Index = 0; Index < Lanes.Num(); ++Index)
 	{
 		const TArray<FVector>& Points = Lanes[Index].Points;
-		if (Points.Num() >= 2 && Lanes[Index].ToJunction >= 0)
+		if (Points.Num() >= 2 && Lanes[Index].ToJunction >= 0 && !Lanes[Index].bInside)
 		{
 			const FVector Dir = Points.Last() - Points[Points.Num() - 2];
 			// Lane points are Unreal cm (Y = -north); the lights only compare headings, any frame works.

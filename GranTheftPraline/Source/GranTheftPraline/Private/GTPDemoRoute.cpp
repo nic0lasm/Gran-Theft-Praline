@@ -20,6 +20,7 @@
 #include "GTPPlayerController.h"
 #include "GTPRiverRecovery.h"
 #include "GTPRoadWidth.h"
+#include "GTPTrafficJam.h"
 #include "GTPVehicle.h"
 #include "GTPVehicleInteractionComponent.h"
 #include "GTPWanted.h"
@@ -197,6 +198,9 @@ void UGTPDemoRoute::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	bChase = FParse::Param(FCommandLine::Get(), TEXT("PoliceChaseDemo"));
+	int32 UnstickSwitch = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("DemoUnstick="), UnstickSwitch);
+	bUnstick = UnstickSwitch != 0;
 	bCarjack = FParse::Param(FCommandLine::Get(), TEXT("DemoCarjack")) || bChase;
 	if (!bCarjack && !FParse::Param(FCommandLine::Get(), TEXT("DemoRoute")))
 	{
@@ -374,13 +378,69 @@ AGTPVehicle* UGTPDemoRoute::FindTrafficCar() const
 	return Best;
 }
 
+bool UGTPDemoRoute::UnstickDrive(AGTPVehicle* Driven, APlayerController* PC, double Now)
+{
+	const FVector At = Driven->GetActorLocation();
+	const FVector Forward = Driven->GetActorForwardVector().GetSafeNormal2D();
+	GTPDemoHeld::FInput In;
+	In.Now = Now;
+	In.X = static_cast<float>(At.X * 0.01);
+	In.Y = static_cast<float>(At.Y * 0.01);
+	In.SpeedKmh = Driven->GetSpeedKmh();
+	AActor* AheadActor = nullptr;
+	const bool bSlow = FMath::Abs(In.SpeedKmh) < GTPDemoHeld::FSettings().SlowKmh;
+	// Off the lanes it does not stop for what is ahead: held by a car there, it pushes on it.
+	In.AheadM = bSlow && Follower.IsActive() ? UGTPAIDriverComponent::ProbeAhead(Driven, 1000.f, 90.f, &AheadActor) : -1.f;
+	const AGTPVehicle* AheadCar = Cast<AGTPVehicle>(AheadActor);
+	In.bParkedAhead = AheadCar && AheadCar->ActorHasTag(TEXT("GTPStreetParked")) && !AheadCar->GetDriver();
+	In.Wants = WantsSteer;
+	FCollisionQueryParams BodyParams(SCENE_QUERY_STAT(GTPDemoHeldLook), false, Driven);
+	if (const ACharacter* AtTheWheel = Driven->GetDriver())
+	{
+		BodyParams.AddIgnoredActor(AtTheWheel);
+	}
+	if (bSlow)
+	{
+		FCollisionObjectQueryParams Bodies;
+		Bodies.AddObjectTypesToQuery(ECC_Pawn);
+		Bodies.AddObjectTypesToQuery(ECC_Vehicle);
+		const FVector Middle = At + FVector(0.0, 0.0, 100.0);
+		FHitResult Behind;
+		In.bRoomBehind = !Driven->GetWorld()->SweepSingleByObjectType(Behind, Middle, Middle - Forward * 300.0, FQuat::Identity, Bodies, FCollisionShape::MakeSphere(70.f), BodyParams);
+	}
+	const GTPDemoHeld::EDo Does = GTPDemoHeld::Step(Held, In);
+	if (Held.bBegan || Does == GTPDemoHeld::EDo::Elsewhere)
+	{
+		// What holds it: the first thing the car collides with within 8 m, level ahead and clear of the ground.
+		FHitResult Ahead;
+		const FVector From = At + FVector(0.0, 0.0, 100.0);
+		const bool bHit = Driven->GetWorld()->SweepSingleByChannel(Ahead, From, From + Forward * 800.0, FQuat::Identity, ECC_Vehicle, FCollisionShape::MakeSphere(45.f), BodyParams);
+		GTP_TRACE(LogGTPDemo, TEXT("Demo route: held at %s yaw=%.0f lane=%d (%d time(s) here), ahead: %s (%s) at %.1f m%s: %s"), *At.ToCompactString(), Driven->GetActorRotation().Yaw,
+			Follower.IsActive() ? Follower.GetLane() : INDEX_NONE, Held.Held, bHit ? *GetNameSafe(Ahead.GetActor()) : TEXT("nothing"), bHit ? *GetNameSafe(Ahead.GetComponent()) : TEXT("-"),
+			bHit ? Ahead.Distance * 0.01f : -1.f, AheadActor ? *FString::Printf(TEXT(", stands behind %s"), *AheadActor->GetName()) : TEXT(""),
+			Does == GTPDemoHeld::EDo::Elsewhere ? TEXT("goes on from another lane") : TEXT("backs off"));
+	}
+	if (Does == GTPDemoHeld::EDo::BackOff)
+	{
+		DriveInputs(Driven, 0.f, 0.6f, -Held.Steer, false, true);
+		return true;
+	}
+	if (Does == GTPDemoHeld::EDo::Elsewhere)
+	{
+		const bool bPut = RelocateChase(Driven, PC, TEXT("the car got nowhere"));
+		GTPDemoHeld::Moved(Held, Now, bPut);
+		return bPut;
+	}
+	return false;
+}
+
 void UGTPDemoRoute::DriveInputs(AGTPVehicle* InCar, float Throttle, float Brake, float Steering, bool bHandbrake, bool bReverse) const
 {
 	if (UChaosVehicleMovementComponent* Move = InCar ? InCar->GetVehicleMovementComponent() : nullptr)
 	{
-		if (bChase)
+		if (bChase || bUnstick)
 		{
-			// The chase script's pedals are a driver's: the brake brakes, by the amount asked. The player's car has
+			// The script's pedals are a driver's: the brake brakes, by the amount asked. The player's car has
 			// Chaos's reverse-as-brake on (AGTPVehicle::PossessedBy), made for a key held down: a dab of the brake at
 			// speed then goes through the reverse gear and back to first. Same rule as AGTPVehicle::SetAIDriveInput:
 			// reverse only when the script asks for it (backing off), and out of reverse as soon as it does not.
@@ -568,12 +628,15 @@ bool UGTPDemoRoute::RelocateChase(AGTPVehicle* Driven, APlayerController* PC, co
 			const TArray<int32> Recent = Follower.GetRecentLanes();
 			Follower = FGTPLaneFollower();
 			Follower.SetRecentLanes(Recent);
-			Follower.bPreferStraight = true;
-			Follower.bFollowCircuit = true;
-			Follower.AheadMeters = 160.f;
+			if (bChase)
+			{
+				Follower.bPreferStraight = true;
+				Follower.bFollowCircuit = true;
+				Follower.AheadMeters = 160.f;
+			}
 			bOnLaneOnce = false;
 			Follower.StartNear(*Network, Driven->GetActorLocation(), static_cast<float>(Driven->GetActorRotation().Yaw), 900.f);
-			if (UGTPWantedComponent* Wanted = PC ? PC->FindComponentByClass<UGTPWantedComponent>() : nullptr)
+			if (UGTPWantedComponent* Wanted = PC && bChase ? PC->FindComponentByClass<UGTPWantedComponent>() : nullptr)
 			{
 				Wanted->CallPolice();
 				// Standing still where the script put it, the car is not the player's doing: no arrest until it has driven off.
@@ -1133,6 +1196,20 @@ bool UGTPDemoRoute::RunStep(float DeltaTime)
 				}
 			}
 		}
+		if (!bChase && bUnstick)
+		{
+			if (T >= DriveTime)
+			{
+				SetPhase(EPhase::Stop);
+				break;
+			}
+			if (T > 4.0 && UnstickDrive(Driven, PC, Now))
+			{
+				break;
+			}
+			// Three drives of 25 December met their lane from the side at 38 km/h, and what stands across the street.
+			Cruise = GTPDemoHeld::ApproachKmh(Cruise, Follower.IsActive() ? -1.f : JoinM);
+		}
 		// On a traffic lane: drive it like the AI drivers do (bends, junctions turned
 		// at random, stop behind whatever is in front). The street of the start is
 		// closed to cars and has no lane: hold its heading until a lane is near.
@@ -1180,6 +1257,7 @@ bool UGTPDemoRoute::RunStep(float DeltaTime)
 				FVector Join;
 				if (Network->FindJoinPoint(Driven->GetActorLocation(), 60000.f, 1500.f, Join))
 				{
+					JoinM = static_cast<float>(FVector::Dist2D(Join, Driven->GetActorLocation()) * 0.01);
 					const float JoinYaw = static_cast<float>((Join - Driven->GetActorLocation()).Rotation().Yaw);
 					if (FMath::Abs(FRotator::NormalizeAxis(JoinYaw - StreetYaw)) > 2.f)
 					{
@@ -1349,8 +1427,32 @@ bool UGTPDemoRoute::RunStep(float DeltaTime)
 					++PeopleNotBrakedFor;
 				}
 			}
+			if (!bChase && bUnstick)
+			{
+				// Straight ahead is not where it goes in a turn: past a car that stands beside its way it drives on, slowly.
+				const bool bStands = ObstacleActor && ObstacleM >= 0.f && ObstacleM < 15.f && ObstacleActor->GetVelocity().SizeSquared2D() < FMath::Square(100.0);
+				if (!bStands)
+				{
+					PastM = -1.f;
+				}
+				else if (Now >= NextPastLook)
+				{
+					// As the traffic does behind such a car (UGTPAIDriverComponent::LookAtWay): 7 m free to go, 2 to go on.
+					const GTPTrafficJam::FSettings PastRules;
+					NextPastLook = Now + 0.2;
+					const float FreeM = Follower.FreeMetres(*Driven, 14.f);
+					PastM = FreeM >= PastRules.FreeToGo || (PastM >= 0.f && FreeM >= 2.f) ? FreeM : -1.f;
+				}
+				if (PastM >= 0.f)
+				{
+					// Its bumper stops a metre short of what is on the way, not the gap kept behind a car.
+					ObstacleM = PastM + FGTPDriveSettings().SafeGap - 1.f;
+					Cruise = FMath::Min(Cruise, 14.f);
+				}
+			}
 			if (Follower.Step(Driven->GetActorLocation(), static_cast<float>(Driven->GetActorRotation().Yaw), Driven->GetSpeedKmh(), Cruise, ObstacleM, Command))
 			{
+				WantsSteer = Command.Steering;
 				if (bChase)
 				{
 					// Where the time goes: seconds spent more than 8 km/h under the cruise speed, by what set the target speed.
@@ -1441,7 +1543,7 @@ bool UGTPDemoRoute::RunStep(float DeltaTime)
 				}
 				break;
 			}
-			if (bChase && Now >= NextRelocate)
+			if ((bChase || bUnstick) && Now >= NextRelocate)
 			{
 				// The lanes of the quarter end here (a dead end of the map): the chase goes on from a lane
 				// 80 to 150 m away, the police told by radio where the player is.
@@ -1459,6 +1561,7 @@ bool UGTPDemoRoute::RunStep(float DeltaTime)
 		const float Weave = (T > 15.0 && T < 30.0) ? 10.f * static_cast<float>(FMath::Sin(2.0 * UE_DOUBLE_PI * (T - 15.0) / 7.5)) : 0.f;
 		const float YawError = FRotator::NormalizeAxis(StreetYaw + Weave - Driven->GetActorRotation().Yaw);
 		const float Steering = FMath::Clamp(YawError / 25.f, -1.f, 1.f);
+		WantsSteer = Steering;
 		const float Speed = Driven->GetSpeedKmh();
 		// Stuck against something (bench, bollard): back off for a moment with
 		// the wheels turned the other way, then carry on.
@@ -1467,7 +1570,7 @@ bool UGTPDemoRoute::RunStep(float DeltaTime)
 			DriveInputs(Driven, 0.f, 0.6f, -UnstickSteer, false, true);
 			break;
 		}
-		if (T > 4.0 && FMath::Abs(Speed) < 3.f)
+		if (!bUnstick && T > 4.0 && FMath::Abs(Speed) < 3.f)
 		{
 			if (StuckSince <= 0.0)
 			{
@@ -1487,7 +1590,8 @@ bool UGTPDemoRoute::RunStep(float DeltaTime)
 			StuckSince = 0.0;
 		}
 		const float Throttle = Speed < Cruise ? FMath::Clamp((Cruise - Speed) / 15.f, 0.25f, 0.8f) : 0.f;
-		DriveInputs(Driven, Throttle, 0.f, Steering, false);
+		const float Brake = bUnstick && !bChase && Speed > Cruise + 4.f ? 0.35f : 0.f;
+		DriveInputs(Driven, Throttle, Brake, Steering, false);
 		if (T >= DriveTime)
 		{
 			SetPhase(EPhase::Stop);

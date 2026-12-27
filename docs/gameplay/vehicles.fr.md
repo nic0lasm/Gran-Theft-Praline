@@ -55,6 +55,10 @@ Une seule touche : **F** au clavier, **Y** (bouton du haut) à la manette.
 4. Le joueur prend le contrôle de la voiture ; le personnage est attaché au
    siège (socket `seat_driver`). Il reste caché tant qu'on n'a pas de pose
    assise pour notre personnage (option `bShowDriverInside`).
+   Une voiture qui revient du réservoir du trafic ou des voitures lointaines
+   garde aussi son conducteur caché (`AGTPVehicle::ShowPutAwayCar`) :
+   jusqu'au 26/12/2026 elle le montrait, debout sur son siège, et ses deux
+   jambes blanches pendaient sous le plancher. `-DriverUnseen=0` : comme avant.
 
 Une animation par cas (montage) se branche sans code : si le montage existe,
 sa durée remplace la durée par défaut.
@@ -861,6 +865,68 @@ Rouler huit minutes parmi les voitures finissait dans un bouchon qui ne se défa
 
 Sur les vraies voies, 32 parcours de 15 minutes : le joueur retenu trois minutes ou plus dans 3 parcours contre 32, 50 % des voitures en mouvement contre 30, des bouchons d'une minute ou plus dans 2 parcours contre 9. Le modèle n'a ni murs, ni voitures garées, ni passants. Pas vu en jeu à l'écriture. `-TrafficUnjam=0` revient en arrière. Journal : « traffic jam: N cars wait for each other... », et la fin de la ligne « traffic cars ».
 
+**Le joueur à pied (25/12).** Dix minutes à pied au milieu de la place Bellecour : 15 à 25 % des voitures en mouvement,
+jusqu'à 28 arrêtées sur 28, aucun arrêt en tête de file de plus de 35 s. Deux causes, lues dans le journal et retrouvées dans le
+modèle (24 % en mouvement, la même voie 192 pleine) :
+
+- Tous les chemins autour de la place passent par les quatre mêmes carrefours à la suite, et un carrefour appartenait à une
+  voie à la fois. Les deux voies de la rue de la Barre, côte à côte dans le même sens, passaient chacune leur tour comme si
+  elles se croisaient. Les voies qui continuent côte à côte passent maintenant ensemble (`GTPTrafficRoom.h`).
+  `-TrafficTogether=0` : une voie à la fois.
+- Une voiture sortie au bout de la file devenait une voiture lointaine, et une voiture lointaine arrivée derrière la file
+  prenait son rôle : 197 fois en dix minutes. Il en entrait autant qu'il en sortait. Un chemin qui a une voiture tous les 20 m
+  sur 130 m est plein : aucune voiture n'y est posée, et une voiture lointaine qui y arrive part ailleurs quand le joueur ne la
+  voit pas. `-TrafficRoom=0` : comme avant.
+
+Dans le modèle, 12 essais de 10 minutes : 57 % en mouvement au lieu de 24, 11,8 voitures en mouvement à moins de 100 m de lui au
+lieu de 6, jamais toutes arrêtées, toujours 28 sur la route. Joueur au volant, 16 essais de 15 minutes : 50 % au lieu de 45. Le
+modèle n'a ni murs, ni voitures garées, ni passants. Essayé et écarté : un conducteur qui prend la moins chargée de deux voies au
+carrefour. Ni compilé ni vu en jeu à l'écriture. La fin de la ligne « traffic cars » compte les trois : places laissées vides
+sur les chemins pleins, voitures lointaines envoyées ailleurs, voitures passées côte à côte.
+
+**Un feu rouge au milieu d'un carrefour (26/12).** Conduite d'essai, place des Cordeliers : quatre voitures se sont attendues 21
+à 46 s au milieu du carrefour. Neuf voies de la carte sont des liaisons de 5 à 15 m qui partent d'un carrefour et arrivent au même.
+Le feu de ce carrefour s'appliquait de nouveau à leur bout : une voiture entrée à la fin du vert s'arrêtait au rouge en plein
+milieu, rendait le carrefour, et les autres rues entraient contre elle. Une telle liaison n'a plus ni feu ni ligne, et sa voiture
+garde le carrefour jusqu'à sa sortie (`GTPTrafficRoom::IsInside`). `-TrafficInside=0` : comme avant.
+
+Dans le modèle, 16 essais de 15 minutes à pied à chaque endroit : aux Cordeliers, 26 arrêts de plus de 30 s dans le carrefour au
+lieu de 170, 66 % des voitures en mouvement au lieu de 59 ; quai Jean Moulin (370, -235 m), 64 % au lieu de 31. À pied à
+Bellecour, rien ne change. Joueur au volant, 32 essais : 58 % en mouvement au lieu de 54, un quart de longs arrêts en moins ; mais
+sa propre voiture est restée trois minutes ou plus dans trois essais au lieu de deux, une fois 758 s. Cela ne vient pas des
+liaisons : lui et une voiture qui tournait étaient nez à nez à un autre coin, et le joueur du modèle ne recule jamais. Ni compilé
+ni vu en jeu à l'écriture. Journal : « traffic: no light inside a crossroads (9 short links) ».
+
+**Doubler la voiture du joueur (25/12).** Dix minutes au volant : sept contournements de ce qui est arrêté, cinq
+abandonnés à mi-chemin. Dans le journal, sa voiture était repartie entre-temps dans quatre des cinq abandons, au pas dans une file ou
+pour de bon. La voiture à côté de lui gardait son plan, le trouvait là où elle comptait se rabattre, restait 4 s dans l'autre
+voie, puis faisait reculer la file. Maintenant (`GTPGoRound.h`) :
+
+- Quand ce qu'elle double repart, elle le laisse aller et se range derrière lui, dès que 4 m de la voie sont libres.
+- Retenue une seconde en chemin, elle prévoit de nouveau à partir de là où elle est.
+
+`go_round_test` joue les deux façons avec ses vitesses lues dans le journal, 200 scènes : 3 contournements abandonnés au lieu
+de 41, et moins de voitures qui se touchent. `-TrafficLetGo=0` : le plan est gardé. Le modèle n'a ni trottoirs, ni
+murs, ni passants dans ces scènes. Ni compilé ni vu en jeu à l'écriture. Journal : « traffic round: ... lets ... go », « ... goes on
+another way », et pour un abandon, ce qui la retenait ; la ligne « traffic cars » les compte. Le cinquième, à côté de sa voiture
+arrêtée, n'est pas expliqué : le journal ne disait pas ce qui était devant.
+
+**Les voitures arrêtées dorment (25/12).** Là où tout le monde fuit, le trafic fait la file autour du joueur : les voitures
+glissent sans physique au-delà de 90 m de lui et la retrouvent à moins de 70, si bien que celles qui ont leur physique passaient
+de 4 à 26 alors que 20 d'entre elles étaient arrêtées. Chaos endort tout seul une voiture arrêtée, mais pas avec une pédale
+enfoncée, et le conducteur d'une voiture arrêtée gardait le pied sur le frein. Une voiture du trafic arrêtée depuis 0,6 s ne
+garde plus que le frein à main (`GTPCarRest.h`, vérifié par `car_rest_test`) : son corps dort, sa pose reste telle quelle, ses
+feux stop restent allumés. Tout ce qui la touche la réveille et elle est poussée comme avant. Là où le frein à main ne la tient
+pas, le pied revient sur le frein pour 10 s. Les voitures de police restent comme elles étaient. `-TrafficRest=0` : comme avant.
+Journal : la ligne « traffic budget » compte celles qui dorment.
+
+À son premier essai en jeu, aucune ne dormait, dans 688 relevés sur 713. La pédale de frein d'une voiture du trafic n'est pas
+celle qui la fait reculer (`bReverseAsBrake` éteint), et Chaos met alors tout seul le frein au pied dans une voiture arrêtée sans
+pédale enfoncée : ce frein réveillait le corps à chaque image. Sur le frein à main seul, l'option est maintenant allumée ; sans
+pédale enfoncée, elle ne change rien d'autre. Une nouvelle ligne du journal, « traffic rest: ... », compte les voitures arrêtées,
+celles qui sont sur le frein à main, celles qui dorment, et pourquoi le pied est revenu sur le frein (touchée, a roulé, corps
+toujours éveillé). Ni compilé ni vu en jeu à l'écriture.
+
 ### 8.13 L'intérieur de la voiture (24/12)
 
 Vu en jeu : avec V, le buste du héros cachait la route. Deux causes : il se tenait debout dans le siège, à travers le
@@ -881,7 +947,38 @@ plancher, la caméra dans son buste ; et nos trois voitures sont des coques, san
 
 Ni compilé ni vu en jeu à l'écriture. `-CabinView=0` revient en arrière, `-CabinMesh=0` se passe de l'habitacle,
 `-DriverPose=0` le laisse debout, `-CabinEyes=X,Y,Z` déplace la caméra. Journal : « cabin: ... », à la construction, puis une
-seconde après le premier regard à l'intérieur. Aucun rétroviseur ne reflète, et le siège n'est pas ajusté à lui.
+seconde après le premier regard à l'intérieur. Le siège n'est pas ajusté à lui.
+
+**Vu en jeu le 25/12** (trois voitures) : la route, le volant et les mains sont justes. Le pare-brise était couvert
+d'éclats clairs. Ce n'est pas du verre brisé : les vitres de nos voitures sont des copies des vitres peintes poussées de
+4 mm vers l'extérieur (section 9.2), ce qui retourne les plus petits triangles, et ceux-là regardent le conducteur. Les
+vitres ne sont plus dessinées de l'intérieur (`-CabinGlass=0` : comme avant).
+
+Pas de portière, des montants réduits à des lignes, des bords déchirés sous le pare-brise : la coque de nos voitures est
+modelée pour être vue du dehors. De l'intérieur, ses faces regardent de l'autre côté et ne sont pas dessinées, sauf quelques-unes.
+On n'en tirera rien de bon. Quand la vue est à l'intérieur, la carrosserie et les deux portières avant de la voiture dont vient
+l'habitacle (`Body`, `DoorLeft`, `DoorRight`) prennent sa place, à la même taille et au même endroit, peintes à la couleur
+de la voiture (`Paint`) : montants, toit, garnitures de portes, capot, et des rétroviseurs dont la matière est réfléchissante. La
+coque, les vitres et les roues de la voiture ne sont pas dessinées pendant ce temps, et la carrosserie porte ombre :
+l'habitacle a un toit. Rien ne change au dehors. `-CabinShell=0` : la coque de la voiture, comme avant. Journal :
+« cabin: round it, SM_Frame_vehCar_vehicle02 and its doors, top 23 cm over the eyes, ... » ou « NOT LOADED ». Ni compilé ni
+vu en jeu à l'écriture.
+
+**Revu le 25/12** (cinq voitures) : les montants et les portières sont justes. Restaient trois défauts :
+
+- Le tableau de bord de la Clio et du Kangoo était presque noir. Sur le film, l'habitacle est bien éclairé pendant 0,9 s,
+  jusqu'à ce que la carrosserie empruntée apparaisse : c'est son ombre, et les taches claires au bas de la portière sont le soleil
+  sur la moquette, pas des trous. Cette carrosserie et ses portières laissent maintenant entrer la lumière, comme la coque de la
+  voiture le faisait déjà quand la vue est à l'intérieur. `-CabinLight=0` : comme avant.
+- Les montants manquaient un instant au premier regard, avec une baisse d'images par seconde : le moteur dessine une pièce une fois
+  compilé ce que ses matières demandent, et ne s'y met qu'à la création de la pièce. L'habitacle est maintenant lu et monté,
+  caché, quand le jeu propose de prendre la voiture ou quand le héros ouvre la portière. `-CabinAhead=0` : au premier regard.
+  Journal : « cabin: ..., before anybody drives it ».
+- Sorti de la voiture, le héros restait en première personne. La vue du siège reste maintenant avec les voitures : à pied il
+  retrouve la vue qu'il y avait, et la voiture suivante s'ouvre sur la dernière vue choisie en voiture. `-ExitView=0` : comme
+  avant. Journal : « camera: out of the car, ... ».
+
+Ni compilé ni vu en jeu à l'écriture.
 
 ## 9. Préparer une voiture conduisible
 
@@ -946,8 +1043,8 @@ environ 2 min par voiture. Limites connues :
 - **LOD du profil M1** : générés par la réduction de maillage squelettique
   d'Unreal à l'import (LOD 1 ≈ 120 k triangles) ; la décimation de Blender
   casse l'ombrage de ces surfaces à ce taux.
-- Logos : peints dans la texture par Tripo, gardés ; leur version en décal
-  hors Git reste à faire.
+- Logos : peints dans la texture par Tripo ; en jeu un ovale neutre couvre
+  chacun (docs/performance/vehicle-cost.fr.md, section 15 ; `-CarBadges=0` les montre).
 
 ## 10. Modèles à générer (proposition transmise au fil Tripo)
 

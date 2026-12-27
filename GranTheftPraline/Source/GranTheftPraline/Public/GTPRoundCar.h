@@ -63,14 +63,16 @@ struct FRound
 	void End() { Count = Next = 0; }
 };
 
-inline GTPStreetThings::FThing AsThing(const GTPWalk::FCarBox& Car)
+/** A car seen from above; one that comes on (GTPWalk::FCarBox::bComes) with the room before its nose. */
+inline GTPStreetThings::FThing AsThing(const GTPWalk::FCarBox& Car, const GTPWalk::FSettings& S)
 {
+	const float Before = Car.bComes ? S.CarComesAhead * 0.5f : 0.f;
 	GTPStreetThings::FThing T;
-	T.X = Car.Center.X;
-	T.Y = Car.Center.Y;
+	T.X = Car.Center.X + Car.Forward.X * Before;
+	T.Y = Car.Center.Y + Car.Forward.Y * Before;
 	T.FX = Car.Forward.X;
 	T.FY = Car.Forward.Y;
-	T.HalfLength = Car.HalfLength;
+	T.HalfLength = Car.HalfLength + Before;
 	T.HalfWidth = Car.HalfWidth;
 	return T;
 }
@@ -181,6 +183,7 @@ inline bool Plan(const GTPWalk::FGraph& G, const GTPWalk::FWalker& W, const GTPW
 	Things.resize(std::min(Things.size(), S.MostThings));
 	const float Length = G.Edges[static_cast<std::size_t>(W.Edge)].Length;
 	GTPWalk::FWalker There = W;
+	There.Out = GTPWalk::FPoint{0.f, 0.f};
 	GTPWalk::FPoint P, Dir;
 	bool bBlocked = false;
 	int Tried = 0;
@@ -291,8 +294,8 @@ inline void ComeBack(const GTPWalk::FGraph& G, GTPWalk::FWalker& W, FRound& R, G
 		GTPWalk::TurnBack(G, W);
 		++R.Turns;
 	}
-	W.BlockedTime = 0.f;
-	W.HeldTime = 0.f;
+	W.Out = GTPWalk::FPoint{0.f, 0.f};
+	W.BlockedTime = W.HeldTime = W.AtCarTime = 0.f;
 	W.Pace = 1.f;
 	GTPWalk::Locate(G, W, Place, Way);
 	Aside.X = Aside.ToX = At.X - Place.X;
@@ -320,7 +323,8 @@ inline bool Take(const GTPWalk::FGraph& G, GTPWalk::FWalker& W, FRound& R, GTPSt
 	float Pace, float Dt, const FSettings& S, FMoved& Out, FTally& Tally)
 {
 	const bool bSomethingElse = W.FleeTimeLeft > 0.f || W.DodgeTimeLeft > 0.f || W.DodgeReact >= 0.f || W.Down > 0.f || W.Pause > 0.f || !G.IsValidEdge(W.Edge);
-	if (bSomethingElse || (R.IsOn() && R.Gone > S.GiveUp))
+	// Stepping out of the way of a car that comes on goes first (GTPWalk::StepOutOfWay), and who finds no way any more leaves it to that.
+	if (bSomethingElse || W.bOut || (R.IsOn() && (R.Gone > S.GiveUp || R.Stopped > S.TurnAfter + 2.f * S.Every)))
 	{
 		R.End();
 		return false;

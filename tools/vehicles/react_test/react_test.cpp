@@ -53,6 +53,22 @@ static FInput Blocked(bool bPlayer, bool bSideClear)
 int main()
 {
 	{
+		// The way round planned elsewhere (GTPGoRound.h): it starts when told, lasts until it is over, with no shift from here.
+		FRun Run;
+		Run.Settings.bPlanned = true;
+		Run.Settings.HonkAfter = Run.Settings.PlayerHonkAfter = 5.f;
+		Run.Play(4.5f, Blocked(true, false));
+		const int Early = Run.Horn;
+		Run.Play(1.5f, Blocked(true, false));
+		Check(Early == 0 && Run.Horn == 1 && Run.Brain.State == EState::Waiting, "planned: the horn after five seconds, and it waits");
+		Run.Play(20.f, Blocked(true, true));
+		Check(Run.Brain.State == EState::Bypass && Run.Last.bIgnoreBlocker && Run.MaxOffset == 0.f, "planned: on its way round for as long as it takes, steered elsewhere");
+		FInput Over;
+		Over.bRoundOver = true;
+		Run.Play(0.1f, Over);
+		Check(Run.Brain.State == EState::Cruise, "planned: over when told");
+	}
+	{
 		// A queue at a red light: the car ahead is not still, nobody honks.
 		FRun Run;
 		FInput In;

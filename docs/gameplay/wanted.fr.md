@@ -12,8 +12,8 @@ Un délit d'un même type est examiné une fois par demi-seconde (`FGTPCrimeRepo
 |---|---|---|---|---|
 | Prend une voiture (vu) | CarTheft | 25 | 1 | `AGTPVehicle` |
 | Renverse un piéton | HitPedestrian | 35 | 1 | `AGTPVehicle` |
-| Percute une autre voiture | HitVehicle | 12 | 0 | `AGTPVehicle` |
-| Percute une voiture de police | HitPolice | 45 | 1 | `AGTPVehicle` |
+| Percute une autre voiture à 30 km/h ou plus, surtout de son fait | HitVehicle | 12 | 0 | `AGTPVehicle` |
+| Percute une voiture de police à 15 km/h ou plus, surtout de son fait | HitPolice | 45 | 1 | `AGTPVehicle` |
 | Blesse quelqu'un (arme ou poings) | Assault | 15 | 0 | événements de combat |
 | Blesse un policier | HitPolice | 45 | 1 | événements de combat |
 | Tire (une fois par rafale de 5 s) | ShotsFired | 20 | 1 | événements de combat |
@@ -22,6 +22,18 @@ Un délit d'un même type est examiné une fois par demi-seconde (`FGTPCrimeRepo
 | Tue un policier | KillPolice | 130 | 3 | événements de combat |
 
 Les délits s'additionnent : vol de voiture, un tir, un choc avec une voiture de police font déjà 3 étoiles.
+
+**Un accrochage n'est pas un délit** (`GTPCarCrash.h`, essayé par `tools/vehicles/wanted_sim/car_crash_test.cpp` ;
+`-CrashFault=0` : comme avant). Jusqu'au 25/12 toute voiture touchée à plus de 12 km/h en était un, peu importe qui
+rentrait dans qui, et deux faisaient une étoile, si loin l'un de l'autre qu'ils soient. En neuf missions jouées par l'essai ce
+jour-là, 13 ont été signalés, dont 12 à 28 km/h ou moins et cinq en marche arrière pour sortir d'une file ; deux
+missions ont fini par une arrestation commencée ainsi. Ce qui compte maintenant est la vitesse à laquelle les deux se
+rapprochent, dans l'axe du choc, juste avant lui : 30 km/h pour une voiture, 15 pour une voiture de police, et
+sa part doit être la plus grande. Être percuté, frotter une voiture garée ou toucher en reculant celle de derrière ne sont pas des délits.
+Quelqu'un à pied compte toujours dès 12 km/h, percuté et non frôlé. Renverser un banc ou un lampadaire n'a jamais été un
+délit. Sous une étoile, ce qu'il a fait est oublié après 60 s sans rien de plus. Avec les vitesses du journal de ce jour-là, trois
+des quatre parties où il y a eu de tels chocs atteignaient une étoile ; aucune maintenant. Journal : `crash: a crime | no crime, <voiture> ... at N km/h,
+N of them his`. Ni compilé ni joué à l'écriture.
 
 ## Escalade
 
@@ -288,9 +300,23 @@ Dans le journal : `police on foot: no car came nearer than ...`, puis `police on
 
 Ni compilé ni joué quand c'est écrit.
 
+## Des unités qui perdaient le joueur sur un quai tout droit (25/12/2026)
+
+Trois fuites, le même code de police : une unité à moins de 80 m de lui 14, 95 et 40 % du temps. D'une voie de la carte à la suivante il y a un décalage de 0,5 à 4,6 m de côté, et une unité le prenait pour un virage : sur le quai Jules Courmont, tout droit, cinq en 350 m, pris entre 10 et 64 km/h, quand lui roule à 99. Dans le journal de la première fuite, une unité seule sur ce quai, sans rien devant elle, freine de 82 à 34 km/h. Seules les voies du [circuit de fuite](flight-circuit.fr.md) avaient une ligne propre ; la bonne fuite est celle dont les unités les ont prises. Et une voiture créée derrière lui roulait à la vitesse de ces faux virages, 27 à 44 km/h.
+
+**Le trajet sans les décalages** (`GTPPathEase.h`, `path_ease_test`, `-PoliceEasePath=0`). Le trajet d'une unité est moyenné sur quelques mètres là où il continue tout droit ; un vrai virage garde ses points, et aucun point n'est déplacé de plus de 2,5 m. Sur un quai de sept voies : 27,5 s pour le parcourir, puis 11,9. Dans le modèle des trois fuites (`pursuit_sim`), hors des lignes du circuit : à moins de 80 m 53 % du temps (23 pour une fuite sur dix), puis 75 (62).
+
+**Deux voitures accrochées** (`-PoliceUnhook=0`). Dans la première fuite, la deuxième voiture est sortie d'une rue de côté contre la première et elles sont restées l'une contre l'autre pendant 12 s, à 25 km/h : celle de derrière gardait tout le frein pour un collègue à 0 m devant elle, qui avait tout l'accélérateur. Une unité contre un collègue qui roule dans son sens lâche maintenant ses pédales, et celui de devant se dégage. Dans le journal : `police unit: ... against ..., both at N km/h: lets go of its pedals`.
+
+**La circulation sur leur chemin** (`GTPPoliceRush::FClearWay`, `-PoliceClearWay=0`). Derrière lui, les unités rattrapaient les voitures qu'il venait de passer, à 10 ou 30 km/h dans une rue à une voie, et les contournaient une par une : 24 fois en 45 s. Tant qu'une unité a la poussée (distancée, hors de sa vue, police qui sait où il est), les voitures du trafic sur ses 25 à 60 prochains mètres quittent la route, si lui ne les voit pas et si elles sont à plus de 60 m de lui. Pour celui qui se cache, rien ne change : la poussée cesse quand la police ne sait plus où il est. Dans le journal : `police: ... taken off the way of ...`.
+
+Dans le modèle, 120 poursuites sur les trois fuites : à moins de 80 m 83 à 87 % du temps, 59 % au plus bas, aucune sous 50 (jusque-là 61 à 83, 18 au plus bas) ; avec deux fois plus de trafic et des voitures plus lentes, une sur cent passe sous 50, à 46. Sur 24 trajets au hasard, deux sur cent y passent encore. Il est hors de leur vue 41 % du temps contre 42 : la place pour bifurquer et se cacher est la même. Le modèle est plus clément que le jeu (78 % là où le jeu a donné 14, 95 et 40) : il ne connaît ni les murs ni les voitures garées.
+
+Ni compilé ni joué quand c'est écrit.
+
 ## Interrupteurs
 
-`-PolicePerception=0|1|2` (coupée, perception seule, les deux = défaut), `-PoliceFoot=0` (les agents ne descendent qu'à moins de 35 m et marchent tout droit), `-PoliceEqs=0` (les policiers balaient de nouveau un cercle fixe), `-Police=0`, `-PoliceAvoid=0` (les unités ne regardent pas le décor), `-PoliceLevelCars=0` (la voiture qu'ajoute un niveau plus haut est une remplaçante dès qu'on en a remplacé une, comme jusqu'au 23/12), `-PoliceRush=0` (pas de poussée pour une unité distancée), `-PoliceRollKmh=50` (une voiture créée derrière lui roule à 50 km/h au plus), `-PoliceKeepDown=0` (une unité projetée n'est pas retenue), `-PoliceIntercept=0` (aucune voiture n'attend le joueur dans une rue de côté, aucune unité distancée n'est remplacée), `-PoliceFollow=0` (une unité freine pour un collègue qui roule comme pour un mur), `-PoliceCatchUp=0` (une unité garde la vitesse de son niveau quel que soit son retard), `-PoliceCircuitLines=0` (sur les voies du [circuit de fuite](flight-circuit.fr.md) les unités suivent les points des voies, pas la ligne du circuit), `-WantedStars=N`, `-WantedHold`, `-Witnesses=0`. `-PoliceRoundCars=0` (une voiture à l'arrêt fait seulement freiner), `-PoliceBlocksArrest=0` (une voiture de barrage ne quitte jamais sa place), `-TrafficPoliceRoom=0` (les voitures du trafic sont mises sur la route sans regarder les voitures de police). `-FlightCircuit=0` : la fuite filmée est libre sur les voies au lieu de suivre son circuit ([flight-circuit.fr.md](flight-circuit.fr.md)).
+`-PolicePerception=0|1|2` (coupée, perception seule, les deux = défaut), `-PoliceFoot=0` (les agents ne descendent qu'à moins de 35 m et marchent tout droit), `-PoliceEqs=0` (les policiers balaient de nouveau un cercle fixe), `-Police=0`, `-PoliceAvoid=0` (les unités ne regardent pas le décor), `-PoliceLevelCars=0` (la voiture qu'ajoute un niveau plus haut est une remplaçante dès qu'on en a remplacé une, comme jusqu'au 23/12), `-PoliceRush=0` (pas de poussée pour une unité distancée), `-PoliceRollKmh=50` (une voiture créée derrière lui roule à 50 km/h au plus), `-PoliceKeepDown=0` (une unité projetée n'est pas retenue), `-PoliceIntercept=0` (aucune voiture n'attend le joueur dans une rue de côté, aucune unité distancée n'est remplacée), `-PoliceFollow=0` (une unité freine pour un collègue qui roule comme pour un mur), `-PoliceCatchUp=0` (une unité garde la vitesse de son niveau quel que soit son retard), `-PoliceEasePath=0` (les unités suivent les voies point par point), `-PoliceUnhook=0` (une unité contre un collègue freine), `-PoliceClearWay=0` (la circulation reste devant une unité distancée), `-PoliceCircuitLines=0` (sur les voies du [circuit de fuite](flight-circuit.fr.md) les unités suivent les points des voies, pas la ligne du circuit), `-WantedStars=N`, `-WantedHold`, `-Witnesses=0`. `-PoliceRoundCars=0` (une voiture à l'arrêt fait seulement freiner), `-PoliceBlocksArrest=0` (une voiture de barrage ne quitte jamais sa place), `-TrafficPoliceRoom=0` (les voitures du trafic sont mises sur la route sans regarder les voitures de police). `-FlightCircuit=0` : la fuite filmée est libre sur les voies au lieu de suivre son circuit ([flight-circuit.fr.md](flight-circuit.fr.md)).
 
 `-DemoFreeCar=Car02` (avec `-PoliceChaseDemo` ou `-GTARun`) : la voiture que le parcours automatique vole est créée à partir de la classe du trafic dont le nom contient ce texte, au lieu de la voiture libre la plus proche, dont le modèle change d'un passage à l'autre. Pour rejouer un passage avec la même voiture : le vol a été vu par des passants dans Car05 et Car12 et pas dans Car02 (portes 49 à 52), et seul un passage en Car02 peut dire si la ligne de vue du témoin est réparée.
 

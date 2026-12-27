@@ -34,7 +34,7 @@ def join_of(spec, block):
 def relief(spec, block, y_cut, seed):
     """Height field of a front: cuts along u and y, depth, slot and random number of every cell."""
     fix = lambda y: to_world(y, spec, block, y_cut)
-    length, y0, y1 = spec["L"], block["ground"] - SKIRT, block["attic"]["top"]
+    length, y0, y1 = spec["L"], block["ground"] - SKIRT, block["attic"].get("wall", block["attic"]["top"])
     holes = [(b, "Window") for b in spec["windows"]] + [(b, "Shop") for b in spec["shop"]] + \
         [(b, "Wall") for b in spec.get("blind", [])]
     holes = [((max(0, b[0]), fix(b[1]), min(length, b[2]), fix(b[3])), s) for b, s in holes if b[0] < length - 0.1]
@@ -68,11 +68,12 @@ class Mesh:
         s = self.slots[slot]
         k = len(s["P"])
         s["P"] += p
-        s["N"] += [n] * 4
+        s["N"] += [n] * len(p)
         s["T"] += uv
-        s["C"] += [[r, 0.0, 0.0, 1.0]] * 4
+        s["C"] += [[r, 0.0, 0.0, 1.0]] * len(p)
         g = np.cross(np.subtract(p[1], p[0]), np.subtract(p[2], p[0]))
-        s["I"] += [k, k + 1, k + 2, k, k + 2, k + 3] if g @ np.array(n) > 0 else [k, k + 2, k + 1, k, k + 3, k + 2]
+        faces = [k, k + 1, k + 2, k, k + 2, k + 3] if g @ np.array(n) > 0 else [k, k + 2, k + 1, k, k + 3, k + 2]
+        s["I"] += faces[:3 * (len(p) - 2)]          # three corners make a single triangle
 
 
 def corners(specs, walls):
@@ -103,6 +104,7 @@ def add_front(mesh, wall, spec, us, ys, cells, uv_of, fix=None):
     e0, e1 = spec.get("corner") or [OUT if e else None for e in spec.get("ends", [0, 0])]
     L = spec["L"]
     g0, g1 = spec.get("gap", [0, 0])       # measured by gap.py: the panel follows the wall of the map
+    s0, s1 = spec.get("shift", [0, 0])     # and its two ends, along it
 
     def at(u, y, d):
         # a corner end is lengthened with the depth so that two fronts meet on the mitre
@@ -110,13 +112,14 @@ def add_front(mesh, wall, spec, us, ys, cells, uv_of, fix=None):
             u = -(e0 + d)
         if e1 is not None and u >= L:
             u = L + e1 + d
-        q = org + t * u + n * (OUT + d + g0 + (g1 - g0) * min(max(u / L, 0), 1))
+        f = min(max(u / L, 0), 1)
+        q = org + t * (u + s0 + (s1 - s0) * f) + n * (OUT + d + g0 + (g1 - g0) * f)
         return [float(q[0]), float(y), float(q[1])]
 
     nu, ny = len(us) - 1, len(ys) - 1
     nn, tt = [float(n[0]), 0.0, float(n[1])], [float(t[0]), 0.0, float(t[1])]
     neg = [-v for v in tt]
-    back = -OUT - BACK
+    back = -OUT - BACK - spec.get("deep", 0.0)
     # faces, merged along u where depth, slot and opening are the same
     for j in range(ny):
         i, low = 0, ys[j + 1] <= JOIN
@@ -150,6 +153,8 @@ def add_front(mesh, wall, spec, us, ys, cells, uv_of, fix=None):
             u, way, first = (us[i], -1, i - 1) if dl > dr else (us[i], 1, i)
             wide = room(lambda c: cells[c, j][0], first, way, us) - inset
             edge, deep = u + way * inset, u + way * min(inset + abs(dl - dr), max(wide, inset))
+            if low and i in (0, nu) and spec.get("side", [None, None])[i == nu]:
+                edge, deep = spec["side"][i == nu]       # a plain stretch: in the mirror a street plate reads backwards
             sl, sr = (edge, deep) if dl > dr else (deep, edge)
             mesh.quad("Wall", [at(u, y0, dl), at(u, y0, dr), at(u, y1, dr), at(u, y1, dl)], tt if dl > dr else neg,
                       [uv_of(sl, y0, low), uv_of(sr, y0, low), uv_of(sr, y1, low), uv_of(sl, y1, low)])
@@ -207,16 +212,45 @@ def add_awnings(mesh, spec, at, uv_of, fix):
         out = [float(v) for v in np.subtract(at(u0, 0, 1), at(u0, 0, 0))]
         side = [out[2], 0.0, -out[0]]
         a, b = fix(y0), fix(y1)
-        see = lambda u, y: uv_of(u, y, y < JOIN)
+        def paint(low, high, *corners):        # one picture for the whole face, also when it crosses JOIN
+            return [uv_of(u, y, (low + high) / 2 < JOIN) for u, y in corners]
         mesh.quad("Awning", [at(u0, a, reach), at(u1, a, reach), at(u1, b, reach), at(u0, b, reach)], out,
-                  [see(u0, a), see(u1, a), see(u1, b), see(u0, b)])
+                  paint(a, b, (u0, a), (u1, a), (u1, b), (u0, b)))
         for u, w, sign in ((u0, u0 + reach, 1), (u1, u1 - reach, -1)):
             mesh.quad("Awning", [at(u, a, 0), at(u, a, reach), at(u, b, reach), at(u, b, 0)], [sign * c for c in side],
-                      [see(w, a), see(u, a), see(u, b), see(w, b)])
+                      paint(a, b, (w, a), (u, a), (u, b), (w, b)))
         mesh.quad("Awning", [at(u0, a, 0), at(u1, a, 0), at(u1, a, reach), at(u0, a, reach)], down,
-                  [see(u0, a - reach), see(u1, a - reach), see(u1, a), see(u0, a)])
+                  paint(a - reach, a, (u0, a - reach), (u1, a - reach), (u1, a), (u0, a)))
         mesh.quad("Awning", [at(u0, b, 0), at(u1, b, 0), at(u1, b, reach), at(u0, b, reach)], [0.0, 1.0, 0.0],
-                  [see(u0, b), see(u1, b), see(u1, b - 0.05), see(u0, b - 0.05)])
+                  paint(b - 0.05, b, (u0, b), (u1, b), (u1, b - 0.05), (u0, b - 0.05)))
+
+
+def add_dormers(mesh, wall, spec, attic, uv_of, deep=2.2, reach=0.05):
+    """Dormers that rise above the wall of the map ("wall" of the attic): the outline of each one, cut in
+    the picture, stands on the eaves and goes back over the roof. The lower ones are only painted."""
+    t = wall["t"]
+    n = np.array([-t[1], t[0]])
+    (g0, g1), (s0, s1) = spec.get("gap", [0, 0]), spec.get("shift", [0, 0])
+
+    def at(u, y, d):
+        f = u / spec["L"]
+        q = wall["org"] + t * (u + s0 + (s1 - s0) * f) + n * (OUT + d + g0 + (g1 - g0) * f)
+        return [float(q[0]), float(y), float(q[1])]
+
+    slate = attic["top"] - 0.05         # the picture has nothing but roof up there
+    for d in attic.get("dormers", []):
+        line = d["line"]
+        if max(y for _, y in line) <= attic.get("wall", attic["top"]):
+            continue
+        u, y = (line[0][0] + line[-1][0]) / 2, line[0][1]
+        for a, b in zip(line, line[1:]):
+            mesh.quad("Wall", [at(u, y, reach), at(*a, reach), at(*b, reach)], [float(n[0]), 0.0, float(n[1])],
+                      [uv_of(u, y, False), uv_of(*a, False), uv_of(*b, False)])
+            along, up = b[0] - a[0], b[1] - a[1]
+            size = float(np.hypot(along, up))
+            out = [float(-t[0] * up / size), along / size, float(-t[1] * up / size)]
+            mesh.quad("Wall", [at(*a, reach), at(*b, reach), at(*b, -deep), at(*a, -deep)], out,
+                      [uv_of(v, slate, False) for v in (a[0], b[0], b[0], a[0])])
 
 
 def write_glb(path, name, mesh):

@@ -31,6 +31,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "ProceduralMeshComponent.h"
 
 
 DEFINE_LOG_CATEGORY_STATIC(LogGTPEnvironment, Log, All);
@@ -431,6 +432,8 @@ void UGTPEnvironmentSubsystem::CreateOwnComponents(UWorld& World)
 	S.AutoExposureSpeedUp = ExposureSpeedUp;
 	S.bOverride_AutoExposureSpeedDown = true;
 	S.AutoExposureSpeedDown = ExposureSpeedDown;
+	S.bOverride_LocalExposureShadowContrastScale = true;
+	S.bOverride_LocalExposureHighlightContrastScale = true;
 	S.bOverride_WhiteTemp = true;
 	S.bOverride_ColorSaturation = true;
 	if (bLensActive)
@@ -480,7 +483,11 @@ void UGTPEnvironmentSubsystem::CreateOwnComponents(UWorld& World)
 			*ParameterCollection.ToString());
 	}
 
-	// Rain layer: a two-sided translucent cylinder that follows the camera.
+	// Rain: falling lines round the camera, else the first layer, a two-sided translucent cylinder that follows it.
+	if (MakeRainDrops(*Root))
+	{
+		return;
+	}
 	UStaticMesh* Mesh = RainMesh.LoadSynchronous();
 	UMaterialInterface* Material = RainMaterial.LoadSynchronous();
 	if (Mesh && Material)
@@ -552,6 +559,10 @@ void UGTPEnvironmentSubsystem::LoadNightLights(UWorld& World)
 	// kind,x,y,z,yaw,pitch,width_cm,height_cm,lumens,kelvin,radius_cm,shadow,map
 	const FString MapName = GTPCityDataName(UWorld::RemovePIEPrefix(World.GetMapName()));
 	int32 Streets = 0, Shops = 0;
+	// The panel that lights the pavement before a shop window hangs in the air: the window across the street showed it, a
+	// white rectangle with sharp edges. A twentieth of it is lost in the pane. -ShopGloss=1: the whole of it, as before.
+	float ShopGloss = 0.05f;
+	FParse::Value(FCommandLine::Get(), TEXT("ShopGloss="), ShopGloss);
 	for (int32 i = 1; i < Lines.Num(); ++i)
 	{
 		TArray<FString> C;
@@ -577,6 +588,7 @@ void UGTPEnvironmentSubsystem::LoadNightLights(UWorld& World)
 			Rect->SourceHeight = FCString::Atof(*C[7]);
 			Rect->BarnDoorAngle = 70.f;
 			Rect->BarnDoorLength = 30.f;
+			Rect->SpecularScale = FMath::Clamp(ShopGloss, 0.f, 1.f);
 			Light = Rect;
 			++Shops;
 		}
@@ -605,7 +617,7 @@ void UGTPEnvironmentSubsystem::LoadNightLights(UWorld& World)
 		Entry.FullIntensity = Light->Intensity;
 		Entry.bCanShadow = C[11].TrimStartAndEnd() == TEXT("1");
 	}
-	UE_LOG(LogGTPEnvironment, Log, TEXT("Night lights for %s: %d street lamps, %d shop windows"), *MapName, Streets, Shops);
+	GTP_TRACE(LogGTPEnvironment, TEXT("Night lights for %s: %d street lamps, %d shop windows, %.0f %% of their light in what shines"), *MapName, Streets, Shops, FMath::Clamp(ShopGloss, 0.f, 1.f) * 100.f);
 }
 
 void UGTPEnvironmentSubsystem::AdoptTaggedLights(UWorld& World)
@@ -763,6 +775,20 @@ void UGTPEnvironmentSubsystem::ApplyBudgetForProfile(UWorld& World)
 		? FString::Printf(TEXT("soft, %.0f lux a lamp, falloff %.1f over %.0f m"), HeadlightLux, HeadlightFalloff, 0.01f * HeadlightRadius)
 		: FString::Printf(TEXT("%.0f cd a lamp, inverse square"), HeadlightCandela);
 	GTP_TRACE(LogGTPEnvironment, TEXT("headlights: %s"), *Headlights);
+	IntFlag = -1;
+	if (FParse::Value(FCommandLine::Get(), TEXT("SoftTailLights="), IntFlag) && IntFlag >= 0)
+	{
+		bSoftTailLights = IntFlag != 0;
+	}
+	LuxFlag = -1.f;
+	if (FParse::Value(FCommandLine::Get(), TEXT("TailLightLux="), LuxFlag) && LuxFlag >= 0.f)
+	{
+		TailLightLux = LuxFlag;
+	}
+	const FString TailLights = bSoftTailLights
+		? FString::Printf(TEXT("soft, %.0f lux, %.0f when braking, falloff %.1f over %.1f m"), TailLightLux, TailLightLux * BrakeLightBoost, TailLightFalloff, 0.01f * TailLightRadius)
+		: FString::Printf(TEXT("%.0f cd, inverse square"), TailLightCandela);
+	GTP_TRACE(LogGTPEnvironment, TEXT("tail lights: %s"), *TailLights);
 	int32 CloudShadowsFlag = -1;
 	if (FParse::Value(FCommandLine::Get(), TEXT("CloudShadows="), CloudShadowsFlag) && CloudShadowsFlag >= 0)
 	{
@@ -1345,6 +1371,9 @@ void UGTPEnvironmentSubsystem::ApplyExposure()
 	FPostProcessSettings& S = PostProcess->Settings;
 	S.AutoExposureMinBrightness = ExposureTarget - FMath::Lerp(ExposureHalfRange, FMath::Max(ExposureShadeRange, ExposureHalfRange), Daylight);
 	S.AutoExposureMaxBrightness = ExposureTarget + ExposureHalfRange;
+	constexpr float NightContrast = 0.8f;   // r.DefaultFeature.LocalExposure.* of DefaultEngine.ini
+	S.LocalExposureShadowContrastScale = FMath::Lerp(NightContrast, FMath::Clamp(DayShadowContrast, 0.f, 1.f), Daylight);
+	S.LocalExposureHighlightContrastScale = FMath::Lerp(NightContrast, FMath::Clamp(DayHighlightContrast, 0.f, 1.f), Daylight);
 	S.WhiteTemp = FMath::Lerp(DayWhiteTemp, NightWhiteTemp, NightFactor);
 	S.ColorSaturation = FVector4(Weather.Saturation, Weather.Saturation, Weather.Saturation, 1.f);
 }
@@ -1423,6 +1452,96 @@ void UGTPEnvironmentSubsystem::ApplyParameters()
 		* FMath::Lerp(1.f, 0.45f, NightFactor));  // night clouds sit below middle grey
 }
 
+bool UGTPEnvironmentSubsystem::MakeRainDrops(USceneComponent& Root)
+{
+	int32 LinesSwitch = 1;
+	int32 LateSwitch = 0;
+	int32 Lines = RainDropCount;
+	FParse::Value(FCommandLine::Get(), TEXT("RainLines="), LinesSwitch);
+	FParse::Value(FCommandLine::Get(), TEXT("RainLate="), LateSwitch);
+	FParse::Value(FCommandLine::Get(), TEXT("RainDrops="), Lines);
+	FParse::Value(FCommandLine::Get(), TEXT("RainStrength="), RainStrength);
+	Lines = FMath::Clamp(Lines, 0, 100000);
+	const TSoftObjectPtr<UMaterialInterface>& Wanted = LateSwitch != 0 ? RainDropLateMaterial : RainDropMaterial;
+	UMaterialInterface* DropMaterial = LinesSwitch != 0 && Lines > 0 ? Wanted.LoadSynchronous() : nullptr;
+	if (!DropMaterial)
+	{
+		GTP_TRACE(LogGTPEnvironment, TEXT("rain: the first layer, %s"), LinesSwitch != 0
+			? *FString::Printf(TEXT("%s is missing (run setup-environment-win.ps1)"), *Wanted.ToString()) : TEXT("asked for (-RainLines=0)"));
+		return false;
+	}
+	// One quad a drop: its corner in the first coordinates, its own four numbers in the next two. The card places it.
+	TArray<FVector> Places;
+	TArray<int32> Triangles;
+	TArray<FVector2D> Corners;
+	TArray<FVector2D> SeedsXY;
+	TArray<FVector2D> SeedsZPick;
+	Places.Reserve(Lines * 4);
+	Triangles.Reserve(Lines * 6);
+	Corners.Reserve(Lines * 4);
+	SeedsXY.Reserve(Lines * 4);
+	SeedsZPick.Reserve(Lines * 4);
+	GTPRainDrops::FSeeds Seeds;
+	for (int32 LineIndex = 0; LineIndex < Lines; ++LineIndex)
+	{
+		const float SeedX = Seeds.Next();
+		const float SeedY = Seeds.Next();
+		const float SeedZ = Seeds.Next();
+		const float Pick = Seeds.Next();
+		const int32 First = Places.Num();
+		for (int32 CornerIndex = 0; CornerIndex < 4; ++CornerIndex)
+		{
+			// Somewhere in the box, for the engine to know how large the whole is.
+			Places.Add(FVector(SeedX - 0.5, SeedY - 0.5, SeedZ - 0.5) * RainBoxCm);
+			Corners.Add(FVector2D(CornerIndex & 1, CornerIndex >> 1));
+			SeedsXY.Add(FVector2D(SeedX, SeedY));
+			SeedsZPick.Add(FVector2D(SeedZ, Pick));
+		}
+		Triangles.Append({First, First + 1, First + 2, First + 2, First + 1, First + 3});
+	}
+	UProceduralMeshComponent* Drops = NewObject<UProceduralMeshComponent>(Holder, TEXT("RainLines"));
+	Drops->SetMobility(EComponentMobility::Movable);
+	Drops->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Drops->SetCastShadow(false);
+	Drops->bReceivesDecals = false;
+	Drops->SetVisibleInRayTracing(false);
+	Drops->SetVisibility(false);
+	Drops->SetupAttachment(&Root);
+	Drops->RegisterComponent();
+	Drops->CreateMeshSection(0, Places, Triangles, TArray<FVector>(), Corners, SeedsXY, SeedsZPick, TArray<FVector2D>(),
+		TArray<FColor>(), TArray<FProcMeshTangent>(), false);
+	RainLinesLook = UMaterialInstanceDynamic::Create(DropMaterial, this);
+	RainLinesLook->SetVectorParameterValue(TEXT("Box"), FLinearColor(static_cast<float>(RainBoxCm.X), static_cast<float>(RainBoxCm.Y), static_cast<float>(RainBoxCm.Z)));
+	RainLinesLook->SetScalarParameterValue(TEXT("Thick"), RainThickCm);
+	RainLinesLook->SetScalarParameterValue(TEXT("Strength"), RainStrength);
+	Drops->SetMaterial(0, RainLinesLook);
+	RainLines = Drops;
+	GTP_TRACE(LogGTPEnvironment, TEXT("rain: %d lines in a storm, %s, strength %.2f"), Lines, *Wanted.ToString(), RainStrength);
+	return true;
+}
+
+void UGTPEnvironmentSubsystem::MoveRainDrops(const FVector& Eye, float Rain)
+{
+	const UWorld* World = GetWorld();
+	if (!World || !RainLines || !RainLinesLook)
+	{
+		return;
+	}
+	const GTPRainDrops::FVec EyeNow = {Eye.X, Eye.Y, Eye.Z};
+	const GTPRainDrops::FVec Fall = {RainFallCmS.X, RainFallCmS.Y, RainFallCmS.Z};
+	RainEyeSpeed = GTPRainDrops::CameraSpeed(RainEyeSpeed, RainEye, EyeNow, World->GetDeltaSeconds());
+	RainEye = EyeNow;
+	const GTPRainDrops::FVec Shift = GTPRainDrops::Phase(Fall, World->GetTimeSeconds(), EyeNow, {RainBoxCm.X, RainBoxCm.Y, RainBoxCm.Z});
+	const GTPRainDrops::FVec Streak = GTPRainDrops::Streak(Fall, RainEyeSpeed, RainShutterSeconds, RainLongestCm);
+	const AGTPVehicle* Car = Cast<AGTPVehicle>(UGameplayStatics::GetPlayerPawn(World, 0));
+	RainLines->SetWorldLocation(Eye);
+	RainLinesLook->SetVectorParameterValue(TEXT("Phase"), FLinearColor(static_cast<float>(Shift.X), static_cast<float>(Shift.Y), static_cast<float>(Shift.Z)));
+	RainLinesLook->SetVectorParameterValue(TEXT("Line"), FLinearColor(static_cast<float>(Streak.X), static_cast<float>(Streak.Y), static_cast<float>(Streak.Z)));
+	RainLinesLook->SetScalarParameterValue(TEXT("Amount"), Rain);
+	RainLinesLook->SetScalarParameterValue(TEXT("Nearest"), FMath::Max(1.f, Car && Car->IsInteriorView() ? RainNearestInCarCm : RainNearestCm));
+	RainLinesLook->SetScalarParameterValue(TEXT("SkyGlow"), GTPRainDrops::SkyGlow(ExposureTarget, NightFactor, RainSkyDay, RainSkyNight));
+}
+
 void UGTPEnvironmentSubsystem::UpdateRain()
 {
 	if (CloudDome)
@@ -1432,20 +1551,29 @@ void UGTPEnvironmentSubsystem::UpdateRain()
 			CloudDome->SetWorldLocation(Camera->GetCameraLocation());
 		}
 	}
-	if (!RainLayer)
+	UPrimitiveComponent* Shown = RainLines ? RainLines.Get() : static_cast<UPrimitiveComponent*>(RainLayer.Get());
+	if (!Shown)
 	{
 		return;
 	}
-	const bool bRaining = BlendedWeather().Rain > 0.02f;
-	if (RainLayer->IsVisible() != bRaining)
+	const float Rain = BlendedWeather().Rain;
+	const bool bRaining = Rain > 0.02f;
+	if (Shown->IsVisible() != bRaining)
 	{
-		RainLayer->SetVisibility(bRaining);
+		Shown->SetVisibility(bRaining);
 	}
 	if (bRaining)
 	{
 		if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(GetWorld(), 0))
 		{
-			RainLayer->SetWorldLocation(Camera->GetCameraLocation());
+			if (RainLines)
+			{
+				MoveRainDrops(Camera->GetCameraLocation(), Rain);
+			}
+			else
+			{
+				Shown->SetWorldLocation(Camera->GetCameraLocation());
+			}
 		}
 	}
 }
@@ -1504,8 +1632,17 @@ void UGTPEnvironmentSubsystem::FindNewCars()
 		}
 		UPointLightComponent* Tail = NewObject<UPointLightComponent>(Car);
 		Tail->SetMobility(EComponentMobility::Movable);
-		Tail->IntensityUnits = ELightUnits::Candelas;
-		Tail->Intensity = TailLightCandela;
+		if (bSoftTailLights)
+		{
+			Tail->bUseInverseSquaredFalloff = false;
+			Tail->LightFalloffExponent = TailLightFalloff;
+			Tail->Intensity = TailLightLux;
+		}
+		else
+		{
+			Tail->IntensityUnits = ELightUnits::Candelas;
+			Tail->Intensity = TailLightCandela;
+		}
 		Tail->AttenuationRadius = TailLightRadius;
 		Tail->SetLightColor(FLinearColor(1.f, 0.05f, 0.03f));
 		Tail->CastShadows = false;
@@ -1615,7 +1752,7 @@ void UGTPEnvironmentSubsystem::UpdateCarSignals()
 		if (Out.bBrake != Entry.bBrakeShown)
 		{
 			Entry.bBrakeShown = Out.bBrake;
-			Tail->SetIntensity(TailLightCandela * (Out.bBrake ? BrakeLightBoost : 1.f));
+			Tail->SetIntensity((bSoftTailLights ? TailLightLux : TailLightCandela) * (Out.bBrake ? BrakeLightBoost : 1.f));
 		}
 		const int32 Shown = Out.bReverse ? 1 : (Out.bIndicatorLit ? 2 : 0);
 		if (Shown == 2 && Out.IndicatorSide != Entry.SignalSide)
@@ -1640,7 +1777,42 @@ void UGTPEnvironmentSubsystem::UpdateCarSignals()
 			Signal->SetVisibility(Shown != 0);
 			Entry.SignalShown = Shown;
 		}
+		PutLampRight(*Signal, Shown != 0);
 	}
+}
+
+void UGTPEnvironmentSubsystem::PutLampRight(ULocalLightComponent& Lamp, bool bWantedOn)
+{
+	// The lever of the traffic's lights (-CarLightDistance=M) puts a lamp out by itself and lights it again.
+	static const FName LeverOffTag(TEXT("GTPLightLeverOff"));
+	if (Lamp.GetVisibleFlag() != bWantedOn && AGTPVehicle::AreLampsKept() && !Lamp.ComponentHasTag(LeverOffTag))
+	{
+		Lamp.SetVisibility(bWantedOn);
+		++LampsPutRight;
+	}
+}
+
+void UGTPEnvironmentSubsystem::TellCarLamps()
+{
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	if (Now < NextLampsTold)
+	{
+		return;
+	}
+	NextLampsTold = Now + 30.0;
+	int32 LitCars = 0;
+	int32 LampsOn = 0;
+	for (const FCarLights& Entry : CarLights)
+	{
+		LitCars += Entry.bOn ? 1 : 0;
+		for (const TWeakObjectPtr<ULocalLightComponent>& Lamp : Entry.Lights)
+		{
+			LampsOn += Lamp.IsValid() && Lamp->GetVisibleFlag() ? 1 : 0;
+		}
+		LampsOn += Entry.Signal.IsValid() && Entry.Signal->GetVisibleFlag() ? 1 : 0;
+	}
+	GTP_TRACE(LogGTPEnvironment, TEXT("car lamps: %d cars, %d to be lit, %d lamps on, %d put right since the last line"), CarLights.Num(), LitCars, LampsOn, LampsPutRight);
+	LampsPutRight = 0;
 }
 
 void UGTPEnvironmentSubsystem::UpdateCarLights(const FVector& CameraLocation)
@@ -1672,6 +1844,13 @@ void UGTPEnvironmentSubsystem::UpdateCarLights(const FVector& CameraLocation)
 		FCarLights& Entry = CarLights[i];
 		if (Entry.bOn == Wanted[i])
 		{
+			for (const TWeakObjectPtr<ULocalLightComponent>& Lamp : Entry.Lights)
+			{
+				if (Lamp.IsValid())
+				{
+					PutLampRight(*Lamp, Entry.bOn);
+				}
+			}
 			continue;
 		}
 		Entry.bOn = Wanted[i];
@@ -1695,6 +1874,7 @@ void UGTPEnvironmentSubsystem::UpdateNightLights()
 		CameraForward = Camera->GetCameraRotation().Vector();
 	}
 	UpdateCarLights(CameraLocation);
+	TellCarLamps();
 	if (NightLights.IsEmpty())
 	{
 		return;

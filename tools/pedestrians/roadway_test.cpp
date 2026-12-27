@@ -26,7 +26,7 @@ struct FSeen
 };
 
 /** People over a crossing 14 m long, cars on it, and the player perhaps; as the game does it, with and without the way round. */
-static FSeen Cross(const std::vector<FCarBox>& Cars, bool bRound, float Seconds, const GTPStreetThings::FThing* Player = nullptr, float LeavesAfter = 1.e9f)
+static FSeen Cross(const std::vector<FCarBox>& Cars, bool bRound, float Seconds, const GTPStreetThings::FThing* Player = nullptr, float LeavesAfter = 1.e9f, bool bDrives = false)
 {
 	constexpr float Dt = 1.f / 30.f;
 	FGraph G;
@@ -59,13 +59,27 @@ static FSeen Cross(const std::vector<FCarBox>& Cars, bool bRound, float Seconds,
 		Locate(G, W, Was, Unused);
 		double Still = 0.0;
 		bool bOver = false;
+		std::vector<FCarBox> Going = Cars;
+		std::vector<float> Waited(Cars.size(), 0.f);
 		for (float T = 0.f; T < Seconds && !bOver; T += Dt)
 		{
-			const std::vector<FCarBox>& Now = T < LeavesAfter ? Cars : std::vector<FCarBox>();
+			// Their drivers wait for whoever is in front of them, come on at a walk after 6 s, and drive off otherwise.
+			for (std::size_t Car = 0; bDrives && Car < Going.size(); ++Car)
+			{
+				const float DX = Was.X - Going[Car].Center.X, DY = Was.Y - Going[Car].Center.Y;
+				const float Nose = DX * Going[Car].Forward.X + DY * Going[Car].Forward.Y - Going[Car].HalfLength;
+				const bool bHeld = Nose > -30.f && Nose < (Going[Car].bComes ? 60.f : 400.f) && std::fabs(DY * Going[Car].Forward.X - DX * Going[Car].Forward.Y) < 150.f;
+				Waited[Car] = bHeld || Going[Car].bComes ? Waited[Car] + Dt : 0.f;
+				Going[Car].bComes = Waited[Car] > 6.f && Waited[Car] < 16.f;
+				const float Goes = bHeld || T < 2.f ? 0.f : Going[Car].bComes ? 60.f * Dt : 120.f * Dt;
+				Going[Car].Center.X += Going[Car].Forward.X * Goes;
+				Going[Car].Center.Y += Going[Car].Forward.Y * Goes;
+			}
+			const std::vector<FCarBox> Now = T < LeavesAfter ? Going : std::vector<FCarBox>();
 			std::vector<GTPStreetThings::FThing> Things;
 			for (const FCarBox& Car : Now)
 			{
-				Things.push_back(GTPRoundCar::AsThing(Car));
+				Things.push_back(GTPRoundCar::AsThing(Car, S));
 			}
 			if (Player)
 			{
@@ -75,7 +89,11 @@ static FSeen Cross(const std::vector<FCarBox>& Cars, bool bRound, float Seconds,
 			const auto MayGo = [&](const FPoint& P) { return Lanes.IsOn(P, 100.f); };
 			const float Turned = W.bForward ? 1.f : -1.f;
 			const bool bAtIt = bRound && GTPRoundCar::Take(G, W, R, Aside, Things, MayGo, S.WalkSpeed * W.SpeedScale, Dt, GTPRoundCar::FSettings(), Moved, Tally);
-			if (!bAtIt)
+			FPoint Beside{Aside.X, Aside.Y};
+			const bool bOut = !bAtIt && (W.bOut || W.AtCarTime > 0.f || std::any_of(Now.begin(), Now.end(), [](const FCarBox& Car) { return Car.bComes; })) && StepOutOfWay(G, W, Now.data(), static_cast<int>(Now.size()), S, Dt, &Beside);
+			Aside.X = Beside.X;
+			Aside.Y = Beside.Y;
+			if (!bAtIt && !bOut)
 			{
 				const FSettings& Rule = bRound ? Road : S;
 				EAround Around = EAround::Clear;
@@ -96,7 +114,7 @@ static FSeen Cross(const std::vector<FCarBox>& Cars, bool bRound, float Seconds,
 				bool bHeld = false;
 				for (const FCarBox& Car : Now)
 				{
-					bHeld |= HoldOutOfCar(G, W, Before, Car, S);
+					bHeld |= HoldOutOfCar(G, W, Before, Car, S, Dt);
 				}
 				W.HeldTime = bHeld ? W.HeldTime + Dt : std::max(0.f, W.HeldTime - Dt);
 				if (bHeld && W.HeldTime >= Rule.CarWaitSeconds)
@@ -267,6 +285,18 @@ int main(int Count, char** Values)
 	const FSeen Old = Cross(Film, false, 40.f, &Player), New = Cross(Film, true, 40.f, &Player);
 	Check(New.Over == New.People && New.Still < 2.0 && New.Deepest < 1.f, "between two cars and the player: over, the longest anybody stood", New.Still);
 	std::printf("     before: %d of %d over, stood %.1f s, turned back %d times; now %d times\n", Old.Over, Old.People, Old.Still, Old.Turns, New.Turns);
+	double Longest = 0.0;
+	float Deepest = 0.f;
+	int Left = 0;
+	for (float X = -500.f; X <= 500.f; X += 50.f)
+	{
+		const FSeen One = Cross({CarAt(X, -330.f), CarAt(-X, 330.f, 3.1416f)}, true, 40.f, nullptr, 1.e9f, true);
+		Longest = std::max(Longest, One.Still);
+		Deepest = std::max(Deepest, One.Deepest);
+		Left += One.People - One.Over;
+	}
+	Check(Left == 0 && Longest < 6.0, "a car each way whose drivers wait and drive off: everybody is over, the longest anybody stood", Longest);
+	Check(Deepest < 25.f, "and none of them walks into one that moves (cm)", static_cast<double>(Deepest));
 	// Bumper to bumper over both lanes: no way. He turns back and does not go to and fro.
 	std::vector<FCarBox> Wall;
 	for (float X = -2700.f; X < 2800.f; X += 480.f)

@@ -36,7 +36,7 @@ All settings live in `Config/DefaultGame.ini`, section
 ## 3. Exposure
 
 Histogram, EV100 bounds computed continuously: a target from the sun
-elevation (`ExposureCurve`) plus the weather offset, ± 0.5 EV. Unbound
+elevation (`ExposureCurve`) plus the weather offset, ± 0.5 EV (more in the shade by day, below). Unbound
 post-process component, priority 1000, above the map's volume. Adaptation 2
 EV/s towards bright, 1 EV/s towards dark.
 
@@ -50,6 +50,29 @@ EV/s towards bright, 1 EV/s towards dark.
 White balance 6500 K by day, 5400 K at night (warm without turning sepia).
 Saturation follows the weather (0.8 in the rain). `tools/environment/environment_model.py`
 redoes these computations outside Unreal and the tests check every state against the bible.
+
+### A shaded street by day
+
+By day the eye may open further below the target, `ExposureShadeRange` (2.5 EV), and local exposure keeps less of
+the contrast between large sunlit and shaded areas: `DayShadowContrast` 0.65, `DayHighlightContrast` 0.7, against
+0.8 at night. No GPU cost: both passes already ran.
+
+Why (23 December): on the shaded pavement of rue Édouard-Herriot at 2 pm, in clear weather, the ground was at about
+30 of 255 and the player a silhouette, with or without the photographed fronts. The average of the picture was 2.4 EV
+under middle grey, and the eye was held at 1 EV. The light itself is right: about ten to one from sun to shade.
+
+Criterion, 1080p, 15 October 2 pm, clear, mean grey level (0 to 255):
+
+1. shaded pavement along block 120, lower third of the picture: 50 or more on the paving (26 to 32 before), 40 or more
+   where dark asphalt fills it (19 to 20 before), and the player's clothes stand apart from the ground;
+2. sunlit side of the same pictures: less than 1 % of the pixels above 245, letters of the signs still legible;
+3. open, sunlit views (place Bellecour, Rolex): less than 20 levels from the picture before;
+4. night: less than 3 levels from the picture before; frame rate unchanged;
+5. from sun to shade and back on foot: no visible pumping.
+
+Worked out from the captures of the game, not yet seen in it: 52 to 60 on the paving, 42 on the asphalt, 0.1 % of
+burnt pixels; with 2.5 EV, 62 to 71 and 51. To try other values on one build (not Shipping):
+`-ini:Game:[/Script/GranTheftPraline.GTPEnvironmentSubsystem]:ExposureShadeRange=2.5`.
 
 ### Lens of the picture
 
@@ -93,7 +116,9 @@ and lets only the white balance move.
   headlights are soft (`GTPHeadlightLogic.h`): 30 lux a lamp, flat near the car,
   out at 35 m, instead of 12,000 cd and the inverse square, which gave 2,700 lux at
   3 m and burnt the ground and the legs. `-SoftHeadlights=0` gives those back,
-  `-HeadlightLux=N` tries another strength; at night only the `MaxLitCars` nearest cars are lit (m1: 4,
+  `-HeadlightLux=N` tries another strength. So is the tail light: 3 lux, 15 when
+  braking, instead of 40 and 200 cd, which painted a back one metre away bright red
+  (`-SoftTailLights=0`, `-TailLightLux=N`); at night only the `MaxLitCars` nearest cars are lit (m1: 4,
   fidelity: 6, ultra: 10).
 - **Clouds**: quality per profile (`bVolumetricClouds`, `CloudSampleScale`,
   `bCloudShadows`, `bDriveCloudCoverage`). Volumetric clouds cost about 12 ms
@@ -122,6 +147,9 @@ and lets only the white balance move.
   budget can show the 2D dome (`bCloudDomeAtNight`) or scale the cloud samples
   (`NightCloudSampleScale`); A/B: `-NightClouds=volumetric|dome|half`. Night light budget
   overrides: `-NightLights=N`, `-NightShadows=N`, `-NightDistance=cm`, `-LitCars=N`.
+  The light of a shop window is an unseen panel 60 cm before it: the window across the street showed it as a sharp white
+  rectangle (Gerard Darel, rue Émile-Zola, 26/12). Only 5 % of its light goes into what shines; the pavement and the walls
+  keep all of it. `-ShopGloss=1`: as before.
   Mac measurement in one command: `tools/environment/slot-night-mac.sh` (`MODE=clouds`).
   Measured on the M1 (2026-11-11): at night the volumetric clouds are close to invisible
   (0.9/255 mean image difference without them) but cost 4 ms at p50 and 24 ms at p95.
@@ -170,8 +198,23 @@ hours, weighted for a Lyon autumn.
   use. Until then, `GTP_ENV_WET=on` adds the same nodes to the
   existing materials (`M_City_Ground`, `M_City_Shell`, `M_City_Kit`,
   `M_Master_Surface`, `M_Sign_Fascia`), once per material.
-- **Rain**: a lit translucent cylinder of 24 m around the camera, two layers
-  of scrolling streaks, opacity × `RainIntensity`, depth fade.
+- **Rain**: 22,000 falling lines (`GTPRainDrops.h`, material `M_RainDrops`), one
+  thin quad a drop, placed by the graphics card in a box of 24 × 24 × 16 m that
+  follows the camera. A drop falls in the world, leans when the player drives,
+  is one to three pixels wide wherever it is, and fades before it changes side
+  of the box; none within 1 m of the camera (1.8 m inside a car). Its light is
+  added to the picture (sky, plus the street lamps), so that it never darkens
+  what is behind. The number of lines follows the rain of the state.
+  The first rain was a lit translucent cylinder with a texture whose texel was
+  about 10 cm wide: streaks 10 to 30 cm wide, grey, soft as flakes. It comes back
+  with `-RainLines=0`, or by itself when `M_RainDrops` is missing (run
+  `setup-environment-win.ps1` or `-mac.sh`; `GTP_ENV_ONLY=rain` makes these two
+  materials again and saves nothing else). `-RainDrops=N`, `-RainStrength=X`
+  (0.6); `-RainLate=1` draws the lines after the upscaler, if it trails them.
+  Log: "rain: ...". Rules and shader bodies are run by
+  `tools/environment/rain_drops_test.cpp`, which also draws a picture.
+  Written on 26/12/2026, neither compiled nor seen in the game at that date.
+  Known limit: it also rains under a porch or an awning, as before.
 - **Saone mist**: six local fog volumes along the Presqu'ile quays
   (`RiverFogCentres`, about 50 m accuracy, to be refitted on the extended
   map), weighted by the state plus the morning mist (5 to 10 am, peak at

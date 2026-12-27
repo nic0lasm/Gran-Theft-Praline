@@ -427,3 +427,12 @@ Filmé : le long d'une devanture, le bras du joueur la traversait à chaque coup
 3. quelqu'un à qui l'on donne une nature hardie (`GTPNature::OwnWith`), un coup léger : son poing touche le héros dans les 14 s.
 
 La personne du premier cas est tenue en place pendant les trois coups : dans le jeu, une timide court dès le premier. Celle du troisième est laissée libre dès qu'elle est frappée. Pendant ce temps le clavier et la souris ne font rien, l'arrestation est coupée et le niveau remis à zéro. Journal : « PunchTest case N (quoi): ok: ... » ou « FAILED: ... » avec les coups, leurs dégâts, la distance et ce que la personne fait, puis « PunchTest: PASS (3 of 3) » ou « FAIL ». `-PunchTestQuit` quitte le jeu ensuite. Avec `-FistsHitPeople=0` les trois doivent échouer, avec `-CrowdHitBack=0` le troisième. Ni compilé ni lancé à l'écriture.
+
+## Frapper en courant (25/12/2026)
+
+Films du 25 décembre : en course, le héros plongeait sur sa gauche, tête vers le sol, entre deux coups. C'est l'élan du deuxième coup, fait pour un homme à l'arrêt qui descend sur ses jambes. D'un coup, seuls le dos et les bras sont joués, sur des jambes qui continuent de courir.
+
+- En course, chaque vertèbre, le cou et la tête restent à 15 degrés au plus de la verticale (`PunchLeanMostDeg`) et gardent la rotation que le coup leur donne. Les bras suivent la poitrine, sauf les 20 premiers degrés : au contrôle, le poing arrive à moins de 5 cm de l'endroit d'avant (`GTPPunchPose.h`, `tools/combat/punch_pose_test.cpp`). Les jambes ne sont pas touchées, la vitesse non plus.
+- Rien ne change sous 120 cm/s, tout compte à partir de 280. La garde tenue en courant reste droite aussi. Le joueur seulement.
+- **Journal**, après chaque coup ou enchaînement en course : « melee: arms of a punch on the run, 500 cm/s: back 70 degrees off upright at most in the clip, 15 shown ».
+- `-PunchUpright=0` : les clips tels quels, comme avant ; la ligne ci-dessus est quand même écrite. Ni compilé ni joué à l'écriture.

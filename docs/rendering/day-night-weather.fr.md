@@ -36,7 +36,7 @@ Tous les réglages sont dans `Config/DefaultGame.ini`, section
 ## 3. Exposition
 
 Histogramme, bornes EV100 calculées en continu : cible selon la hauteur du
-soleil (courbe `ExposureCurve`) plus le décalage de la météo, ± 0,5 EV.
+soleil (courbe `ExposureCurve`) plus le décalage de la météo, ± 0,5 EV (davantage à l'ombre le jour, plus bas).
 Composant de post-traitement non borné, priorité 1000, au-dessus du volume de
 la map. Adaptation 2 EV/s vers le clair, 1 EV/s vers le sombre.
 
@@ -50,6 +50,29 @@ la map. Adaptation 2 EV/s vers le clair, 1 EV/s vers le sombre.
 Balance des blancs 6500 K le jour, 5400 K la nuit (chaude sans virer au
 sépia). Saturation selon la météo (0,8 sous la pluie). `tools/environment/environment_model.py`
 refait ces calculs hors Unreal et les tests vérifient chaque état contre la bible.
+
+### Une rue à l'ombre en plein jour
+
+De jour, l'œil peut s'ouvrir plus loin sous la cible, `ExposureShadeRange` (2,5 EV), et l'exposition locale garde moins de
+contraste entre les grandes zones au soleil et à l'ombre : `DayShadowContrast` 0,65 et `DayHighlightContrast` 0,7, contre
+0,8 la nuit. Aucun coût pour la carte graphique : les deux passes tournaient déjà.
+
+Pourquoi (23 décembre) : sur le trottoir à l'ombre de la rue Édouard-Herriot, à 14 h par temps clair, le sol était à
+environ 30 sur 255 et le héros en silhouette, avec ou sans les façades photographiées. La moyenne de l'image était 2,4 EV
+sous le gris moyen, et l'œil était bloqué à 1 EV. La lumière elle-même est juste : environ dix pour un du soleil à l'ombre.
+
+Critère, 1080p, 15 octobre 14 h, temps clair, niveau de gris moyen (0 à 255) :
+
+1. trottoir à l'ombre le long de l'îlot 120, tiers bas de l'image : au moins 50 sur les dalles (26 à 32 avant), au moins 40
+   là où l'asphalte sombre le remplit (19 à 20 avant), et les vêtements du héros se détachent du sol ;
+2. côté au soleil des mêmes images : moins de 1 % de pixels au-dessus de 245, lettres des enseignes toujours lisibles ;
+3. vues dégagées au soleil (place Bellecour, Rolex) : moins de 20 niveaux d'écart avec l'image d'avant ;
+4. nuit : moins de 3 niveaux d'écart avec l'image d'avant ; images par seconde inchangées ;
+5. du soleil à l'ombre et retour, à pied : pas de variation de lumière qui se remarque.
+
+Calculé à partir des captures du jeu, pas encore vu dedans : 52 à 60 sur les dalles, 42 sur l'asphalte, 0,1 % de pixels
+brûlés ; avec 2,5 EV, 62 à 71 et 51. Pour essayer d'autres valeurs sur une même version (pas en Shipping) :
+`-ini:Game:[/Script/GranTheftPraline.GTPEnvironmentSubsystem]:ExposureShadeRange=2.5`.
 
 ### Objectif de l'image
 
@@ -96,7 +119,9 @@ la bible garde le tonemapper filmique du moteur et ne laisse bouger que la balan
   phares sont doux (`GTPHeadlightLogic.h`) : 30 lux par phare, à peu près constants
   près de la voiture, éteints à 35 m, au lieu de 12 000 cd en carré inverse, qui
   donnaient 2 700 lux à 3 m et brûlaient le sol et les jambes. `-SoftHeadlights=0`
-  les rend, `-HeadlightLux=N` essaie une autre force ; la nuit, seules les `MaxLitCars` voitures les plus
+  les rend, `-HeadlightLux=N` essaie une autre force. Le feu arrière
+  aussi : 3 lux, 15 au frein, au lieu de 40 et 200 cd, qui peignaient en rouge vif un dos à un mètre
+  (`-SoftTailLights=0`, `-TailLightLux=N`) ; la nuit, seules les `MaxLitCars` voitures les plus
   proches sont allumées (m1 : 4, fidelity : 6, ultra : 10).
 - **Nuages** : qualité par profil (`bVolumetricClouds`, `CloudSampleScale`,
   `bCloudShadows`, `bDriveCloudCoverage`). Les nuages volumétriques coûtent
@@ -127,7 +152,9 @@ la bible garde le tonemapper filmique du moteur et ne laisse bouger que la balan
   budget peut afficher le dôme 2D (`bCloudDomeAtNight`) ou réduire les échantillons des
   nuages (`NightCloudSampleScale`) ; A/B : `-NightClouds=volumetric|dome|half`. Budget des
   lumières de nuit forçable : `-NightLights=N`, `-NightShadows=N`, `-NightDistance=cm`,
-  `-LitCars=N`. Mesure Mac en une commande : `tools/environment/slot-night-mac.sh` (`MODE=clouds`).
+  `-LitCars=N`. La lumière d'une vitrine est un panneau invisible à 60 cm devant elle : la vitrine d'en face le montrait,
+  un rectangle blanc aux bords nets (Gerard Darel, rue Émile-Zola, 26/12). Seuls 5 % de sa lumière vont maintenant dans ce
+  qui brille ; le trottoir et les murs la gardent toute. `-ShopGloss=1` : comme avant. Mesure Mac en une commande : `tools/environment/slot-night-mac.sh` (`MODE=clouds`).
   Mesuré sur le M1 (2026-11-11) : la nuit, les nuages volumétriques sont presque invisibles
   (0,9/255 d'écart moyen d'image sans eux) mais coûtent 4 ms au p50 et 24 ms au p95. Sans
   les assets du dôme, `bCloudDomeAtNight` masque les nuages au lieu de les garder. La nuit,
@@ -178,9 +205,25 @@ Six états qui se fondent en 60 s ; la météo automatique en tire un toutes les
   En attendant, `GTP_ENV_WET=on` applique les mêmes nœuds aux matériaux
   existants (`M_City_Ground`, `M_City_Shell`, `M_City_Kit`,
   `M_Master_Surface`, `M_Sign_Fascia`), une seule fois par matériau.
-- **Pluie** : cylindre translucide éclairé de 24 m autour de la caméra, deux
-  couches de traînées qui défilent, opacité × `RainIntensity`, fondu de
-  profondeur.
+- **Pluie** : 22 000 traits qui tombent (`GTPRainDrops.h`, matériau
+  `M_RainDrops`), un rectangle fin par goutte, placé par la carte graphique dans
+  une boîte de 24 × 24 × 16 m qui suit la caméra. Une goutte tombe dans le monde,
+  s'incline quand le joueur roule, fait un à trois pixels de large où qu'elle
+  soit, et s'efface avant de changer de côté de la boîte ; aucune à moins de 1 m
+  de la caméra (1,8 m dans une voiture). Sa lumière s'ajoute à l'image (ciel, plus
+  les réverbères) : elle n'assombrit jamais ce qui est derrière. Le nombre de
+  traits suit la pluie de l'état.
+  La première pluie était un cylindre translucide éclairé, avec une texture dont
+  un texel faisait environ 10 cm de large : des traînées de 10 à 30 cm de large,
+  grises, floues comme des flocons. Elle revient avec `-RainLines=0`, ou toute
+  seule si `M_RainDrops` manque (lancer `setup-environment-win.ps1` ou
+  `-mac.sh` ; `GTP_ENV_ONLY=rain` refait ces deux matériaux et n'enregistre rien
+  d'autre). `-RainDrops=N`, `-RainStrength=X` (0,6) ; `-RainLate=1` dessine les
+  traits après la mise à l'échelle, si elle les fait traîner. Journal :
+  « rain: ... ». Règles et corps des shaders passent dans
+  `tools/environment/rain_drops_test.cpp`, qui dessine aussi une image.
+  Écrit le 26/12/2026, ni compilé ni vu en jeu à cette date. Limite connue : il
+  pleut aussi sous un porche ou un store, comme avant.
 - **Brume de Saône** : six volumes de brouillard locaux le long des quais
   de la Presqu'île (`RiverFogCentres`, précision ≈ 50 m, à recaler sur la
   map étendue), au poids de l'état plus la brume du matin (5 h – 10 h,

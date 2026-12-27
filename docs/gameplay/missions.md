@@ -83,7 +83,7 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
 
 - **Start**: rue de la Barre (`z_start_trial`); a car waits close by, any other one will do.
 - **Objectives**: get into a car (the clock starts at the wheel only, `clock=off`), three checkpoints by rue
-  Édouard-Herriot and rue Jean-de-Tournes, finish in rue Stella. 120 s. 300 €.
+  Édouard-Herriot and rue Jean-de-Tournes, finish in rue Stella. 150 s. 300 €.
 
 ## Activity 5: courier run (`act_courier`)
 
@@ -99,6 +99,22 @@ activity offered to its end, three times: on foot along the pavements to the sta
 on foot or at the wheel. It then gives one up with the keys, and dies in the middle of another. One line a play, then
 `mission test: <id> 3/3 done` and `mission test: over, 9/9 plays done, give up ok, death ok`.
 Criterion: three out of three, or the activity goes into `HeldBack`.
+
+**The car of a mission is not left in a dead end** (25/12). The third time trial was lost against walls: its car had been
+parked in the street that ends at the edge of the map west of place Bellecour, nose to the end, and the test's driver
+went back to that end for the whole 150 s. A mission's car now stands beside a lane from which some way goes on, as
+long as such a place is free within 120 m (`-MissionCarDeadEnd=1`: as before; the street's own parked cars are unchanged). The
+test's driver no longer follows a lane that ends there: he heads for the nearest one that goes on, and backs off turning
+round the same way. Log: `traffic: parked ... N in a street that ends`. Not compiled nor played when written.
+
+**The test's driver waits in a queue** (26/12). In three runs (9 plays each) 27 to 37 cars were taken off the road before
+him. 70 of his 110 halts were at a plain red light: a lane sees red for 19 s, he lost patience after 4 and took away the car
+ahead, then the next one. Two in three of these cars went during `act_order_car`, which gives 600 s and takes about 115. He
+now stays behind the traffic for up to 45 s (`-MissionTestPatience=4`: as before), except while an activity's clock has less
+than 180 s left, as in the time trial, where he keeps on clearing his way. When he does take a car away the line names the first
+car of the queue, what stops it and, at a junction in use, who keeps it. At the end: `mission test: N car(s) taken off the road
+before him, K of them with the clock running, ...`, by cause. Criterion: fewer than 10 by his own choice; a play lasts
+longer than before. "traffic heads" names who keeps a junction too. Not compiled nor played when written.
 
 ## Scripted scenarios
 

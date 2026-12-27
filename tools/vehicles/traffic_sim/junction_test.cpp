@@ -2,6 +2,8 @@
 // (GTPTrafficHeld.h): g++ -std=c++17 -I <Public> junction_test.cpp
 #include "GTPDriveLogic.h"
 #include "GTPTrafficHeld.h"
+#include "GTPTrafficLights.h"
+#include "GTPTrafficRoom.h"
 
 #include <cstdio>
 #include <vector>
@@ -37,9 +39,11 @@ int main()
 		Table.ReleaseAll(3);
 		Check(Table.TryClaim(7, 8, 10), "then goes");
 	}
+	for (const bool bInTurn : {false, true})
 	{
 		// Nobody comes to take its turn: the lane is not kept waiting.
 		FGTPJunctionTable Table;
+		Table.bInTurn = bInTurn;
 		Table.TryClaim(7, 1, 10);
 		Table.TryClaim(7, 3, 20);
 		Table.Release(7, 1);
@@ -48,7 +52,44 @@ int main()
 		{
 			++Asks;
 		}
-		Check(Asks == Table.YieldAsks, "the car that waited has gone: the lane takes the junction again after a moment");
+		Check(Asks == (bInTurn ? Table.InTurnAsks : Table.YieldAsks), "the car that waited has gone: the lane takes the junction again after a moment");
+	}
+	{
+		// Three streets that never empty; the third one's cars are far from the player and decide four times a second.
+		// 25 December: a car stood 73 s before a junction "in use".
+		auto LongestWait = [](bool bInTurn)
+		{
+			FGTPJunctionTable Table;
+			Table.bInTurn = bInTurn;
+			int Car[3] = {1, 2, 3}, Wait[3] = {0, 0, 0}, Cross[3] = {0, 0, 0}, Longest = 0, Next = 4;
+			for (int Tick = 0; Tick < 60 * 600; ++Tick)
+			{
+				for (int Lane = 0; Lane < 3; ++Lane)
+				{
+					if (Cross[Lane] > 0)
+					{
+						// Three seconds to cross, then the next car is at the line.
+						if (--Cross[Lane] == 0)
+						{
+							Table.Release(7, Car[Lane]);
+							Car[Lane] = Next++;
+							Wait[Lane] = 0;
+						}
+						continue;
+					}
+					++Wait[Lane];
+					Longest = Wait[Lane] > Longest ? Wait[Lane] : Longest;
+					if ((Lane < 2 || Tick % 15 == 0) && Table.TryClaim(7, Car[Lane], Lane + 10))
+					{
+						Cross[Lane] = 180;
+					}
+				}
+			}
+			return Longest / 60;
+		};
+		const int Before = LongestWait(false), After = LongestWait(true);
+		std::printf("     three busy streets: longest wait %d s, in turn %d s\n", Before, After);
+		Check(Before > 60 && After <= 15, "the street that has waited longest goes first");
 	}
 	{
 		FGTPJunctionTable Table;
@@ -136,6 +177,108 @@ int main()
 		Check(!FGTPHeldLanes::ShouldTurnAway(1, 2, ExitOf0, Shut), "and no car plans again for nothing");
 		Check(FGTPHeldLanes::Pick(0, ExitOf0, Shut, [](int) { return 0; }) == -1, "no exit: none");
 		Check(Held.NumHeld(1.0) == 2 && Held.NumHeld(30.0) == 0, "held lanes are counted, and forgotten");
+	}
+
+	// --- The lanes of one street cross a junction together (GTPTrafficRoom.h) ---
+	{
+		// 0 and 1 go east side by side and on into 2 and 3; 4 comes from the south and goes north by 5 or joins 2.
+		const std::vector<std::vector<FGTPDrivePoint>> Streets = {
+			{{0.f, 0.f}, {50.f, 0.f}}, {{0.f, 3.f}, {50.f, 3.f}}, {{60.f, 0.f}, {110.f, 0.f}}, {{60.f, 3.f}, {110.f, 3.f}}, {{55.f, 50.f}, {55.f, 8.f}}, {{55.f, -8.f}, {55.f, -50.f}}};
+		const std::vector<std::vector<int>> Next = {{2, 3}, {3}, {}, {}, {5, 2}, {}};
+		std::vector<GTPTrafficRoom::FEnds> Ends;
+		for (const std::vector<FGTPDrivePoint>& Street : Streets)
+		{
+			Ends.push_back(GTPTrafficRoom::EndsOf(Street));
+		}
+		const auto VisitExits = [&Next](int Lane, const auto& Visit)
+		{
+			for (const int Exit : Next[static_cast<size_t>(Lane)])
+			{
+				Visit(Exit);
+			}
+		};
+		const auto JunctionOf = [](int Lane) { return Lane == 0 || Lane == 1 || Lane == 4 ? 7 : -1; };
+		const GTPTrafficRoom::FSettings Rules;
+		const std::vector<std::array<int, 4>> Together = GTPTrafficRoom::FindTogether(Ends, JunctionOf, VisitExits, Rules);
+		Check(Together.size() == 2 && Together[0] == std::array<int, 4>{0, 2, 1, 3} && Together[1] == std::array<int, 4>{1, 3, 0, 2},
+			"two lanes side by side keep side by side, and nothing else goes together");
+
+		FGTPJunctionTable Table;
+		Table.Together = Together;
+		Check(Table.TryClaim(7, 101, 0, 2) && Table.TryClaim(7, 102, 1, 3) && Table.NumCrossing(7) == 2 && Table.NumSideBySide() == 1, "a car of each lane crosses at the same time");
+		Check(!Table.TryClaim(7, 103, 4, 5), "not one of the street that crosses");
+		Check(Table.TryClaim(7, 104, 0, 2) && Table.TryClaim(7, 105, 1, 3) && Table.TryClaim(7, 106, 1, 3) && !Table.TryClaim(7, 107, 0, 2) && !Table.TryClaim(7, 108, 1, 3),
+			"three more of the two lanes once another street waits, then no more");
+		for (int Car = 101; Car <= 106; ++Car)
+		{
+			Table.Release(7, Car);
+		}
+		Check(!Table.TryClaim(7, 107, 0, 2) && !Table.TryClaim(7, 108, 1, 3) && Table.TryClaim(7, 103, 4, 5) && !Table.TryClaim(7, 107, 0, 2), "the street that waited has its turn");
+		Table.Release(7, 103);
+		Check(Table.TryClaim(7, 109, 0, 3) && !Table.TryClaim(7, 108, 1, 3), "a car that goes over to the other lane shuts it");
+		Table.Release(7, 109);
+		Check(Table.TryClaim(7, 108, 1, 3) && Table.TryClaim(7, 107, 0, 2) && Table.Release(7, 108) && Table.TryClaim(7, 110, 0, 2) && Table.TryClaim(7, 111, 1, 3),
+			"whichever lane was first, both go on");
+		FGTPJunctionTable Alone;
+		Check(Alone.TryClaim(7, 101, 0, 2) && !Alone.TryClaim(7, 102, 1, 3), "without the pairs, one lane at a time");
+	}
+
+	// --- A short link inside a crossroads: the car that is on it is in the crossroads already ---
+	{
+		const GTPTrafficRoom::FSettings Rules;
+		Check(GTPTrafficRoom::IsInside(20, 20, 5.f, Rules) && GTPTrafficRoom::IsInside(0, 0, 15.f, Rules), "a short lane from a junction to the same one is inside it");
+		Check(!GTPTrafficRoom::IsInside(20, 21, 5.f, Rules) && !GTPTrafficRoom::IsInside(-1, -1, 5.f, Rules) && !GTPTrafficRoom::IsInside(20, 20, 80.f, Rules),
+			"not one that goes to another, nor a plain join, nor a street that comes round to where it left");
+
+		// Lane 0 goes east into junction 20 and on by the link 1; lane 2 comes from the south.
+		const auto LightsWith = [](bool bLinkHasLight)
+		{
+			FGTPTrafficLights Lights;
+			Lights.AddApproach(0, 20, 0.f);
+			Lights.AddApproach(2, 20, 1.57f);
+			if (bLinkHasLight)
+			{
+				Lights.AddApproach(1, 20, 0.f);
+			}
+			Lights.Build(FGTPLightTimings());
+			return Lights;
+		};
+		const FGTPTrafficLights Old = LightsWith(true), New = LightsWith(false);
+		int StoppedOld = 0, StoppedNew = 0;
+		for (float Time = 0.f; Time < 120.f; Time += 1.f)
+		{
+			StoppedOld += Old.StopDistance(1, Time, 4.f, 3.f, 2.f) >= 0.f ? 1 : 0;
+			StoppedNew += New.StopDistance(1, Time, 4.f, 3.f, 2.f) >= 0.f ? 1 : 0;
+		}
+		Check(StoppedOld > 20 && StoppedNew == 0, "with a light of its own the link stops cars in the middle, without it never");
+
+		// It keeps the junction on the link however long it stands there, and gives it back once out.
+		FGTPJunctionTable Table;
+		FGTPJunctionClaims Claims;
+		Check(Claims.Update(Table, 101, 20, {0.f, 0.f}, -3.f, 0.f, 5.f, 2.f, 0.f, 0) < 0.f && !Table.TryClaim(20, 102, 2), "a car comes in, the other street waits");
+		Claims.Update(Table, 101, 20, {5.f, 0.f}, 2.f, 0.f, 0.f, 2.f, 20.f, 1);
+		Check(!Table.TryClaim(20, 102, 2), "stopped 20 s on the link: the other street still waits");
+		Claims.Update(Table, 101, -1, {60.f, 0.f}, 12.f, 0.f, 5.f, 2.f, 0.f, 3);
+		bool bGoes = false;
+		for (int Ask = 0; Ask < 200 && !bGoes; ++Ask)
+		{
+			bGoes = Table.TryClaim(20, 102, 2);
+		}
+		Check(bGoes, "out of the crossroads: the other street goes");
+	}
+
+	// --- A way that is full ---
+	{
+		const std::vector<int> CarsOn = {2, 3, 1, 9};
+		const auto Count = [&CarsOn](int Lane) { return CarsOn[static_cast<size_t>(Lane)]; };
+		const auto Length = [](int) { return 60.f; };
+		const auto Onward = [](int Lane) { return Lane < 3 ? Lane + 1 : -1; };
+		GTPTrafficRoom::FSettings Rules;
+		Check(GTPTrafficRoom::CarsAhead(0, Count, Length, Onward, Rules) == 6 && GTPTrafficRoom::CarsAhead(3, Count, Length, Onward, Rules) == 9, "the cars on the way ahead, 130 m at least or to its end");
+		Check(!GTPTrafficRoom::IsFull(6, Rules) && GTPTrafficRoom::IsFull(7, Rules), "seven cars over 130 m: full");
+		const auto Round = [](int) { return 0; };
+		const auto Short = [](int) { return 1.f; };
+		Check(GTPTrafficRoom::CarsAhead(0, Count, Short, Round, Rules) == 24, "a short lane that leads to itself ends the count");
 	}
 
 	std::printf(Failures == 0 ? "PASS\n" : "FAIL (%d)\n", Failures);

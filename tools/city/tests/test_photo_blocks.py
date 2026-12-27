@@ -3,6 +3,7 @@
 import importlib.util
 import os
 import sys
+import tempfile
 import unittest
 
 import numpy as np
@@ -42,6 +43,19 @@ class Volumes(unittest.TestCase):
             if m[1] < 0.5:
                 self.assertFalse(court.contains(shapely.Point(x, z)))
 
+    def test_the_storeys_of_a_volume_are_hollow_under_its_roofs(self):
+        plan = solid.Plan([0, 0, 30, 30])
+        roof = np.full(plan.shape, 9.0, np.float32)
+        roof[:, 60:] = 15.0
+        inner = np.zeros(plan.shape, bool)
+        inner[20:100, 20:100] = True
+        tris, normals = solid.storeys(plan, inner, roof, -2.2)
+        t, n = np.concatenate(tris), np.concatenate(normals)
+        flat = n[:, 1] > 0.5
+        area = np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1) / 2
+        self.assertAlmostEqual(area[flat].sum(), 20 * 20, delta=25)              # one roof over each place, no floor
+        self.assertEqual(sorted({round(float(y), 1) for y in t[flat][:, :, 1].ravel()}), [6.8, 12.8])
+
     def test_the_ground_floor_is_what_is_under_the_level(self):
         wall = np.array([[(0, 0, 0), (0, 10, 0), (4, 10, 0)], [(0, 0, 0), (4, 10, 0), (4, 0, 0)]], float)
         p, n = solid.below(wall, np.array([(0, 0, 1.0)] * 2), 3.0)
@@ -49,6 +63,39 @@ class Volumes(unittest.TestCase):
         self.assertAlmostEqual(area, 12.0)
         self.assertEqual(p[:, :, 1].max(), 3.0)
         self.assertEqual(len(n), len(p))
+
+    def test_a_wall_bent_by_a_hair_is_one_front(self):
+        """Its bays are drawn from the normal, 600 m from the origin of the map: a fifth of a degree moves them by 2 m."""
+        turn = np.radians([90.0, 90.2, 89.9, 0.0])                     # three pieces of a front, then the side street
+        at = [np.array([10.0, 530.0])]
+        for t in turn:
+            at.append(at[-1] + 8 * np.array([np.sin(t), -np.cos(t)]))
+        walls = [solid.prism_wall(a, b, 0, 4) for a, b in zip(at, at[1:])]
+        tris, n = np.concatenate([w[0] for w in walls]), np.concatenate([w[1] for w in walls])
+        out = solid.one_front(tris, n)
+        self.assertEqual(len(np.unique(out[:6], axis=0)), 1)
+        self.assertGreater(np.abs(out[6] - out[0]).max(), 0.5)
+        self.assertLess(np.degrees(np.arccos((out * n).sum(1).clip(-1, 1))).max(), 3)
+        along = tris[:6].reshape(-1, 3)[:, [0, 2]] @ out[0][[0, 2]]
+        self.assertEqual(len(np.unique(np.floor(along / solid.BAND))), 1)              # one building from end to end
+
+    def test_two_walls_of_a_front_keep_their_normals_in_the_file(self):
+        p = np.array([[[0, 0, 0], [0, 4, 0], [8, 4, 0]], [[8, 4, 0], [8, 0, 0], [0, 0, 0]]], float)
+        n = np.repeat(np.array([[0.0, 0, 1], [0.0018, 0, 1]])[:, None], 3, 1)
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "a.glb")
+            b.write_glb(path, "a", dict(Plain=dict(P=p, N=n)))
+            got = next(b.read_nodes(path))["N"]
+        self.assertEqual([len(np.unique(t, axis=0)) for t in got], [1, 1])
+
+    def test_a_torn_side_takes_the_wall_of_the_map_up_to_its_eaves(self):
+        wall, front = solid.prism_wall((0, 0), (0, 30), -1, 28), solid.prism_wall((0, 30), (-20, 30), -1, 28)
+        tris, n = np.concatenate([wall[0], front[0]]), np.concatenate([wall[1], front[1]])
+        level = np.maximum(3.6, b.by_a_line([[0, 0, 0, 30, 22.0]], tris))
+        low, _ = solid.below(tris, n, level)
+        side = np.abs(low[:, :, 0]).max(1) < 0.1
+        self.assertAlmostEqual(low[side][:, :, 1].max(), 22.0 + b.LAP)
+        self.assertAlmostEqual(low[~side][:, :, 1].max(), 3.6)
 
     def test_two_buildings_of_a_cell_are_told_apart(self):
         house = np.array([[(0, 0, 0), (0, 5, 0), (5, 5, 0)], [(0, 0, 0), (5, 5, 0), (5, 0, 0)]], float)
@@ -72,6 +119,41 @@ class Photographs(unittest.TestCase):
         np.testing.assert_allclose(uv, q[:, :, :2] * 40)
         self.assertLessEqual(np.linalg.norm(q - np.roll(q, 1, 1), axis=2).max(), 0.5)
         self.assertEqual(set(tex), {7})
+
+    def test_a_torn_piece_in_the_air_goes_and_a_chimney_stays(self):
+        def panel(x, y, z, side):
+            a, e, c, d = (np.array(v, float) for v in ((x, y, z), (x + side, y, z), (x + side, y + side, z), (x, y + side, z)))
+            return np.array([[a, e, c], [a, c, d]])
+        p = np.concatenate([panel(0, 4, 0, 10), panel(10.3, 4, 0, 2), panel(20, 5, 0, 2), panel(4, 17, 0, 1)])
+        self.assertEqual(b.attached(p).tolist(), [True] * 4 + [False] * 2 + [True] * 2)
+        self.assertEqual(b.attached(p, np.inf).tolist(), [True] * 4 + [False] * 4)       # in the survey itself
+
+    def test_a_tower_gets_its_missing_storey_back(self):
+        turn = np.arange(9) * np.pi / 4
+        x, z = 4 * np.cos(turn), 4 * np.sin(turn)
+        wall = [((x[k], y, z[k]), (x[k + 1], y, z[k + 1]), (x[k], y + 1, z[k])) for y in (0, 1, 2, 3, 8, 9) for k in range(8)]
+        block = b.Block.__new__(b.Block)
+        block.p = np.array(wall, float)
+        block.t, block.tex, block.ground = np.zeros((48, 3, 2)), np.zeros(48, int), np.zeros(48, bool)
+        (core, high), = b.repeat_storey(block, [[0, 0, 6, 4.0, 8.0]])
+        level = block.p[:, :, 1].min(1)
+        self.assertEqual([int((level == y).sum()) for y in range(10)], [8] * 10)        # 4 to 8 are filled
+        self.assertEqual(len(block.t), len(block.p))
+        self.assertLess(np.hypot(*np.array(core.exterior.coords).T).max(), 4)           # hidden inside the tower
+        self.assertGreater(high, 8)
+
+    def test_a_drawn_side_ends_at_its_eaves(self):
+        wall = np.array([[(0, 0, 0), (8, 0, 0), (8, 30, 0)], [(0, 0, 0), (8, 30, 0), (0, 30, 0)]], float)
+        line = (0, 0, 8, 0)
+        p, _, _ = b.cut_small(wall, np.zeros((2, 3, 2)), [np.zeros(2)], lambda q: b.torn(q, line, np.inf)
+                              & (q[:, :, 1].min(1) < 22) & (q[:, :, 1].max(1) > 22), 0.3)
+        left = p[~b.torn(p, line, 22)]
+        self.assertGreater(left[:, :, 1].min(), 21.6)
+
+    def test_a_window_without_its_wall_does_not_shine_in_the_air(self):
+        wall = np.array([[[0, 0, 0], [9, 0, 0], [9, 9, 0]], [[0, 0, 0], [9, 9, 0], [0, 9, 0]]], float)
+        pane = np.array([[2, 2, 0.1], [3, 2, 0.1], [3, 3, 0.1], [2, 2, 0.1], [3, 3, 0.1], [2, 3, 0.1]])
+        self.assertEqual(b.on_a_wall(np.array([pane, pane + [0, 0, 4]]), wall).tolist(), [True, False])
 
     def test_the_pieces_of_an_atlas_do_not_overlap(self):
         sizes = np.random.default_rng(1).integers(5, 60, (200, 2))

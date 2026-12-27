@@ -347,3 +347,75 @@ Correctif : `MakeCheap` éteint désormais les lumières du blueprint sur les vo
 Une voiture a 1 000 points de vie et perd 0,12 point par cm/s de choc au-delà de 300 cm/s : pour s'épaver d'un seul choc, il faut un écart de vitesse d'environ 310 km/h. Seul un corps de masse infinie le produit : une voiture fantôme (cinématique, téléportée le long de sa voie) qui frôle une voiture conduite. D'où 0 à 5 épaves en 90 s, caméra fixe.
 
 Règle : un choc entre deux voitures IA, ou avec un corps cinématique en mouvement, ne fait plus de dégâts, sauf si la voiture du joueur est l'une des deux. Les murs abîment toujours. `-TrafficCrashDamage=1` rend l'ancienne règle. Le journal nomme chaque choc ignoré et l'auteur de chaque épave.
+
+## 13. Les voitures lourdes quittent plus tôt leur niveau le plus fin (25/12/2026, à mesurer)
+
+À l'endroit le plus lent du trajet, une Clio du trafic était dessinée au niveau 0, 637 728 sommets. Lu dans les fichiers :
+
+| Voiture | Niveau 0 | Niveau 1 | Niveau 2 | Niveau 3 |
+| --- | --- | --- | --- | --- |
+| Clio (1,49 M de triangles ; la 208 et le Kangoo ont les mêmes parts et les mêmes tailles) | jusqu'à 11,6 m à pied, 12 m au volant | 8 %, environ 119 000 | 2,7 %, environ 40 000, imposé après 20 m | 0,8 %, environ 12 000 |
+| Voiture de City Sample, deux morceaux (pas dans le trafic aujourd'hui) | 144 000 sommets | dès 6,5 et 17 m | dès 10 et 35 m | aucun |
+| Voiture de police de City Sample, deux morceaux | 172 000 sommets | tailles du même ordre | de même | aucun |
+| Stationnée, statique | environ 6 500 triangles | la moitié | le quart | le huitième |
+
+Les distances des voitures de City Sample sont calculées pour le même rayon, et non lues en jeu.
+
+Une voiture de plus de 150 000 sommets quitte maintenant son niveau le plus fin à 6 m de son milieu, à pied (`GTPCarLevels.h`,
+vérifié par `car_levels_test` ; 8 m quand il vise, car le moteur se règle sur la taille à l'écran). Seule cette taille change, en
+mémoire, quand la première voiture du modèle démarre : aucun fichier ne change. La voiture du joueur garde son niveau le plus fin.
+Cela vaut pour l'image, les vitesses et les ombres : les fichiers du moteur lus ici n'ont pas de niveau propre aux ombres pour un
+corps animé. Un second corps plus léger pour l'ombre seule a été écarté : son ombre ferait des taches sur le corps plus fin. Dans
+le modèle, neuf voitures en file autour de la sienne passent de 3,7 à 2,4 millions de triangles ; ce qui reste est surtout la
+voiture à côté de la caméra.
+
+Nos trois voitures sont une seule surface avec une seule matière : ni intérieur, ni moteur, ni dessous à retirer. Celles de City
+Sample en ont, mais leur dessous se voit dans les passages de roue : elles restent entières, et le journal donne les triangles de
+chaque morceau.
+
+Interrupteurs : `-CarLevels=0` comme avant, `-CarFine=M` pour la distance. Journal : « car levels: ... » une fois par modèle
+(niveaux, distances, sommets, morceaux), puis toutes les 5 s les voitures dessinées par niveau, les ombres, et celles qui sont au
+plus fin. Si cela ne suffit pas, la suite se fait dans l'éditeur : un niveau d'environ 25 % entre le 0 et le 1, dans le fichier
+`LODS_` de chaque voiture, ce qui refait son `SKM_` (300 Mo chacun, hors Git : une copie d'abord). Ni compilé ni vu en jeu à
+l'écriture.
+
+## 14. Lampes allumées en plein jour sur les voitures qui reviennent à l'image (25/12/2026)
+
+Dans une rue à 14 h, 16 voitures sur 69 avaient leurs quatre lampes allumées (celles que leur donne
+`GTPEnvironmentSubsystem::FindNewCars` : deux phares, un feu arrière, une pour le clignotant ou le recul). Une voiture plus loin
+que `DrawDistance` sort de l'image, et elle y revenait par `SetVisibility(true, true)`, qui montre tout ce qui est attaché à son
+corps : les lampes avec, alors que le sous-système les croyait déjà éteintes. Le même appel remontrait les vitres cassées et les
+corps cachés exprès.
+
+`AGTPVehicle::ShowInPicture` retire maintenant de l'image ce qui y était, pièce par pièce, et ne ramène que ces pièces-là. Les
+lampes n'en font pas partie, dans les deux sens : elles appartiennent à ceux qui les commandent (le sous-système, la police pour
+son gyrophare). Le sous-système remet aussi dans son état une lampe que quelque chose d'autre a changée. La nuit, les voitures
+éclairées restent de nouveau dans la limite de `LitCars`.
+
+`-CarLampsKept=0` : comme avant. Journal, toutes les 30 s : « car lamps: N cars, N to be lit, N lamps on, N put right since the
+last line » ; le jour, le deuxième et le troisième nombre valent 0. Ni compilé ni vu en jeu à l'écriture.
+
+## 15. Bandes de roulement et ovales neutres posés par le code (26/12/2026)
+
+**Roues percées.** Sur une image de rue, une roue montrait deux flancs noirs très minces et la route entre les deux. Lu dans les
+trois modèles d'origine : les roues ont été découpées dans une voiture faite d'une seule surface, vue de dehors, et il n'y a pas
+de bande de roulement là où l'aile la cachait. Les douze roues n'en ont que sur leur moitié basse : chacune montre son trou à
+chaque tour.
+
+**Écussons.** Ils sont peints et modelés dans les voitures, et la règle des marques (`docs/qa/brands-rule.fr.md`) les écarte de
+toute build. Les modèles ne sont pas dans Git et restent tels quels.
+
+`UGTPCarTrimSubsystem` pose de petites pièces sur les voitures à moins de 30 m de la vue (`GTPCarTrim.h`, contrôlé par
+`car_trim_test`) : une bande de roulement tout autour de chaque roue, 4 mm sous celle du modèle, qui se voit encore là où elle
+existe ; un ovale neutre sur chaque écusson lisible (Clio et 208 devant et derrière, Kangoo devant), avec un mince bord de métal
+et un dôme sombre. Ces pièces portent la matière de la voiture, un seul point de ses textures chacune : même gomme, même métal,
+même lumière. Un ovale recule avec la tôle enfoncée sous lui. Laissés tels quels : les gribouillis de la 208 (bord du capot,
+droite du hayon), qui ne forment aucun mot.
+
+Coût, calculé et non mesuré : six dessins et environ 8 000 triangles par voiture proche (chaque face y est deux fois, l'une des
+deux est éliminée), pas d'ombre, pas de lancer de rayons, un regard toutes les 0,2 s, deux voitures équipées au plus à chaque fois.
+
+Interrupteurs : `-CarTyres=0` (les trous), `-CarBadges=0` (les écussons), `-CarTrimNear=M`. Journal : « car trim: ... » au
+démarrage, une fois par modèle (4 bandes et 1 ou 2 ovales attendus, ni « NOT THERE » ni « NOT AS MEASURED »), puis toutes les
+30 s. Contrôlé hors du jeu sur les modèles d'origine : aucun écusson ne traverse son ovale, aucun trou ne reste, quel que soit le
+tour de roue. Ni compilé ni vu en jeu à l'écriture.

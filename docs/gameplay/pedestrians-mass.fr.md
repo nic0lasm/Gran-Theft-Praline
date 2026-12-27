@@ -657,6 +657,57 @@ conducteur l'attendait tout ce temps. Il marche maintenant dès que son chemin n
 voitures arrêtées à un feu avec des gens qui traversent devant leur nez : 64 étaient encore là 25 s après le vert, puis aucune
 (`tools/pedestrians/car_and_people_test.cpp`).
 
+**Celui qui est devant une voiture qui l'attend s'écarte** (`-CrowdStepOut=0` comme avant) : en trente minutes de conduite, le
+26 décembre, quatre files de 33 à 52 s se sont formées derrière un conducteur qui attendait « une personne ». Entre deux
+traversées, les deux chemins de cette personne passaient devant le nez de la voiture : elle faisait demi-tour toutes les quatre
+secondes et aucune des deux ne partait. Au bout de 2,5 s, elle marche maintenant devant le capot jusqu'au flanc le plus proche,
+à 65 cm, y reste jusqu'au départ de la voiture (deux secondes sans voiture derrière elle, 40 s au plus) et revient à son chemin
+(`GTPWalk::StepOutOfWay`). Avec une autre voiture des deux côtés, elle reste. Sur les trottoirs et les voies de la carte,
+10 000 passages d'une voiture parmi 300 personnes : 64 attendaient plus de 10 s, 39 plus de 40 s, la plus longue 149 ; puis
+aucune plus de 10, la plus longue 9. Journal : « stepped out of the way of one that waited N » dans la ligne « crowd: cars: ».
+
+**Écarté pour de bon, et un conducteur qui avance** (26/12, quai Jean Moulin). En dix minutes à pied, une voiture au milieu du
+carrefour est restée plus de six minutes « pour une personne » et a fermé quatre voies. La règle ci-dessus en était la cause :
+celui qui marche à côté de sa ligne, pour contourner un banc ou quelqu'un (jusqu'à un mètre environ), s'écartait d'après sa ligne
+seulement. Il se croyait à côté de la voiture, il était devant elle sur la route, jusqu'à 40 s, puis de nouveau. Là où les
+trottoirs de la carte se rejoignent au milieu de la chaussée, d'autres prenaient le relais entre-temps. Son écart compte
+maintenant. Et un conducteur n'attend plus sans fin des gens qui traversent l'un après l'autre (`GTPPersonAhead::Wait`) : après 5 s
+d'arrêt il avance au pas, jusqu'à 1,2 m d'eux ; plus personne n'entre dans les 2,5 m devant son capot et celui qui y est s'écarte
+aussitôt ; après 15 s (25 au début) il passe à 0,7 m/s, quel que soit le passant. Un feu rouge, un carrefour occupé ou une voiture devant ne
+comptent pas : les gens traversent en paix devant lui. Le joueur à pied l'arrête toujours. `-TrafficPatience=0` : il
+attend comme avant.
+
+Sur les trottoirs et les voies de la carte, une voiture qui passe là parmi 450 personnes, 6 fois 10 minutes : plus longue attente
+226 s, 25 attentes de plus de 40 s pour 82 passages ; puis 6 s, aucune de plus de 10 pour 274. Le modèle tire au sort l'écart des
+gens à leur ligne, et n'a pas d'autre voiture qui roule. Ni compilé ni vu en jeu à l'écriture. Journal : « traffic people: ...
+comes on at a walk after 5 s: person N of the crowd, who ... » ; la ligne « traffic heads » nomme la personne, dit ce qu'elle
+fait et combien il y en a eu.
+
+**Encore jusqu'à 218 s pour une personne** (26/12, au même endroit, dix minutes avec les règles ci-dessus). Quatre causes,
+toutes corrigées :
+- Celui qui s'écarte se tenait à 65 cm du flanc de la voiture. La caisse de notre Clio fait 85 cm de chaque côté : il était à
+  1,50 m de son milieu, juste là où le conducteur l'attend encore, 25 s à chaque fois. Il se met maintenant à 1,70 m du milieu
+  au moins, à 40 cm du flanc là où une autre voiture ne laisse pas plus, et le conducteur ne le compte que là où la voiture le
+  toucherait (1,15 m). Celui qui arrive s'arrête aussi loin, et ne retient plus un conducteur qui avance.
+- Un conducteur oubliait ce qu'il avait attendu chaque fois qu'autre chose l'arrêtait, par exemple un carrefour pris à tour de
+  rôle : 219 s sans jamais avancer. Il s'en souvient maintenant, et ne pousse toujours personne à un feu rouge ni devant un
+  carrefour occupé.
+- Arrêté 2 s derrière des gens, il rendait son carrefour, et le trouvait pris une fois qu'ils étaient passés. Plus maintenant
+  quand il avance.
+- Le dernier recours vient après 15 s au lieu de 25.
+
+Et les conducteurs ne voyaient que ceux qui sont sur un passage. Sur la carte, 38 % des endroits où un trottoir passe sur une
+voie ne sont pas des passages (un trottoir qui finit au milieu de la chaussée, une rue que les gens traversent en chemin) : les
+voitures roulaient à travers ces gens. Ils comptent maintenant aussi, après la bordure comme sur un passage, ailleurs seulement
+là où la voiture les toucherait. `-CrowdTellAll=0` : comme avant.
+
+Le même modèle avec une caisse de 85 cm de chaque côté et les trottoirs tels qu'ils sont installés, 5 fois 10 minutes : plus
+longue attente 25 s, 100 s avec un carrefour pris à tour de rôle ; puis 8 s et 6 s, aucun dernier recours. Gens vus dans une
+voiture qui roule : 8,5 images par passage, puis une environ (celui qui marche dans le flanc d'une voiture qui passe). Un passage
+prend 17 à 20 s, car les conducteurs s'arrêtent maintenant pour tout le monde ; 11 à 14 s avec les seuls passages piétons. Ni
+compilé ni vu en jeu à l'écriture. Les lignes « traffic people: » et « traffic heads » du journal disent à quelle distance du
+milieu de la voie se trouve la personne et depuis combien de temps le conducteur attend des gens.
+
 **La rue vit** (`-CrowdLife=0` comme avant) : sur dix personnes, trois environ sont occupées, les autres marchent
 (`GTPErrand.h` ; modèle `tools/pedestrians/errand_test.cpp`, cinq minutes d'une rue de 70 personnes : 30 à 33 % occupées,
 personne ne saute, personne ne se tient dans un autre). Certains s'arrêtent devant une vitrine (cherchée par trois lancers vers

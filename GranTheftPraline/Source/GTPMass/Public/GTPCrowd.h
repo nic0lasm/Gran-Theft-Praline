@@ -262,6 +262,8 @@ public:
 
 	/** The drivers of the traffic are to be told who is on the road (GTPStreetPeople.h). */
 	bool TellsDrivers() const { return bSeeTraffic; }
+	/** And of everybody, not only of who is on a crossing. */
+	bool TellsAll() const { return bTellAll; }
 
 	/** From the move processor, once a frame: who waits at the kerb of a crossing, who is on one, who stopped waiting. */
 	void ReportCrossings(int32 Waiting, int32 Crossing, float LongestWait, int32 GaveUp);
@@ -271,6 +273,8 @@ public:
 	 * (GTPWalk::AvoidBox). Empty with -CrowdAvoidCars=0.
 	 */
 	const TArray<GTPWalk::FCarBox>& GetStandingCars() const { return StandingCars; }
+	/** One of them comes on at a walk (GTPWalk::FCarBox::bComes). */
+	bool HasCarThatComes() const { return bCarComes; }
 	/** What stands on the pavements, or nothing when people are to walk through it. */
 	const GTPStreetThings::FStore* GetStreetThings() const { return bThings ? &StreetScan.GetStore() : nullptr; }
 	/** People stop at windows, read their phones, talk (-CrowdLife=0: they only walk). */
@@ -311,7 +315,7 @@ public:
 	}
 
 	/** From the move processor, once a frame: people going round a car, standing in front of one, within the body of one, turned back, and heights refused as ground. */
-	void ReportCars(int32 Round, int32 Standing, int32 Inside, int32 TurnedBack, int32 GroundRefused);
+	void ReportCars(int32 Round, int32 Standing, int32 Inside, int32 TurnedBack, int32 SteppedOut, int32 GroundRefused);
 
 	/**
 	 * The cars that come fast near the player (his own from GTPWalk::FSettings::DodgeCarSpeed, the police's and the
@@ -1010,6 +1014,7 @@ private:
 
 	/** The traffic at any speed is seen from the crossings, and the drivers are told who is on the road (-CrowdTraffic=0). */
 	bool bSeeTraffic = true;
+	bool bTellAll = true;
 	FGTPCrowdWalkerFragment* WalkerOf(int32 EntityIndex);
 	FGTPCrowdLookFragment* LookOf(int32 EntityIndex);
 
@@ -1177,6 +1182,7 @@ private:
 	int32 MostRunnersAtKerb = 0;
 	/** Cars to walk round (LookAtCars), and what people do about them, now and since the start. */
 	TArray<GTPWalk::FCarBox> StandingCars;
+	bool bCarComes = false;
 	bool bAvoidCars = true;
 	/** Nobody is drawn within a standing car, nor steps into one sideways (-CrowdCarBody=0: as before). */
 	bool bCarBody = true;
@@ -1199,6 +1205,7 @@ private:
 	int32 InsideCar = 0;
 	int32 MostInsideCar = 0;
 	int32 TurnedBackAtCar = 0;
+	int32 SteppedOutOfWay = 0;
 	int32 GroundRefusals = 0;
 	int32 HighNow = 0;
 	int32 MostHigh = 0;

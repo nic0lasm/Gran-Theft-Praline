@@ -13,6 +13,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "GTPFootResponseComponent.h"
 #include "GTPLog.h"
 #include "GTPParkedCars.h"
 #include "GTPTraffic.h"
@@ -105,7 +106,7 @@ void UGTPShutInGuard::Tick(float DeltaTime)
 	}
 	WatchWalls(*PC, *Character, *Movement, DeltaTime);
 	const FVector Here = Character->GetActorLocation();
-	const bool bPushing = Movement->GetCurrentAcceleration().Size2D() > 10.0;
+	const bool bPushing = UGTPFootResponseComponent::GetPush(*Character).Size2D() > 10.0;
 	if (!GTPShutIn::Step(State, static_cast<float>(Here.X), static_cast<float>(Here.Y), bPushing, DeltaTime, Settings))
 	{
 		return;
@@ -314,7 +315,7 @@ void UGTPShutInGuard::WatchWalls(APlayerController& PC, ACharacter& Character, c
 	Seen.bInside = InsideWall.IsValid();
 	// The look round him is the other part's: only as fresh as his pushing from here.
 	Seen.bShutByWalls = bWallsAllRound && State.Pushed >= Settings.LookAfter;
-	const FVector Push = Movement.GetCurrentAcceleration();
+	const FVector Push = UGTPFootResponseComponent::GetPush(Character);
 	if (Push.Size2D() > 10.0 && Movement.GetMaxSpeed() > 10.f && !PC.IsMoveInputIgnored())
 	{
 		Seen.PushX = static_cast<float>(Push.X);

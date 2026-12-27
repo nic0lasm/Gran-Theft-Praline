@@ -62,6 +62,23 @@ classe, masse) et tague chaque composant HISM concerné : `GTP_Breakable_R` ou
 dès 3 km/h ; cassable au-delà de 400 J + 20 J/kg). Une version cassée du maillage pourra être
 désignée par le tag `GTP_BrokenMesh=<chemin>`. La carte reste rejouable par script.
 
+**Voitures, depuis le 25/12/2026** (`GTPCarFurniture.h`, `-CarFurniture=0` revient en arrière). Place Bellecour, une
+voiture s'est arrêtée net contre un banc resté debout, et s'est dressée presque à la verticale sur un autre. Trois
+causes, trois changements :
+- les bancs, lampadaires, poubelles et arceaux ajoutés par `place_square_set.py` n'ont pas de tag : un composant sans tag
+  dont le maillage est tagué ailleurs suit maintenant la même règle (journal `breakables: ... has no tag`) ;
+- l'objet était cherché par le milieu de son pied, jusqu'à 90 cm à côté d'une voiture qui prend un banc par le bout :
+  maintenant le contour de la carrosserie, avancé de 0,1 s, rencontre le contour de l'objet. Au-delà de 2 m de haut, il
+  compte comme un poteau ;
+- une fois à terre, il faisait une cale pleine sous les roues : il ne touche plus aucune voiture, ni caisse ni roues, et la
+  voiture le pousse devant elle et sur le côté, par règle, tant qu'il la gêne. De même pour le moignon ou le mât plié.
+
+La voiture perd la vitesse qu'elle donne, tremble et s'entend. Hors du jeu (`tools/vehicles/furniture_test`, de 15 à
+130 km/h, tous les angles et décalages) : 67 % des contacts avec un banc arrêtaient la voiture net, plus aucun
+maintenant ; elle garde au moins 72 % de sa vitesse. Les potelets (F) et les bancs de pierre arrêtent toujours une
+voiture, un lampadaire aussi sous 35 km/h environ : le journal nomme maintenant ce qui a arrêté le joueur
+(`hit SM_... , N km/h lost`). Pas encore vu dans le jeu.
+
 Un objet renversé reste 25 s sur la route. Les unités de police et le trafic le traversent jusqu'à 60 kg, et le poussent
 à 25 km/h au plus jusqu'à 260 kg (`GTPLooseThings.h`) ; jusqu'au 23/12 ils s'arrêtaient devant comme devant un mur.
 

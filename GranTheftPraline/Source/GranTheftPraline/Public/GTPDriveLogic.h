@@ -15,6 +15,8 @@
 // - Junctions: one car at a time crosses a junction (FGTPJunctionTable);
 //   the others wait at a stop line. Lights and priorities come in 0.9.
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <unordered_map>
@@ -517,15 +519,34 @@ public:
 	int MaxInARow = 3;
 	/** Times the lane that just held a junction is refused while it is empty, for the car that waited to take it. */
 	int YieldAsks = 12;
+	/**
+	 * An empty junction goes to the lane that has waited longest for it, not to the first that asks. A car near the player
+	 * asks sixty times a second, a far one four times: where three busy streets met, the two near ones shared the junction
+	 * and a car of the third stood 73 s before it (25 December).
+	 */
+	bool bInTurn = true;
+	/** Asks a lane lets go by for one that has waited longer, and asks after which a lane that no longer asks is forgotten. */
+	int InTurnAsks = 60;
+	int ForgottenAsks = 150;
+	/**
+	 * Two ways through a junction that keep side by side, {lane, exit, other lane, its exit}, sorted and each written
+	 * both ways round (GTPTrafficRoom::FindTogether): their cars cross at the same time. Empty: one lane at a time, as
+	 * until 25 December, when the two lanes of a street took turns at every junction as if they crossed.
+	 */
+	std::vector<std::array<int, 4>> Together;
 
-	/** True when Car, coming from Lane, may cross Junction (free, already its own, or held by its lane). Junction < 0 is always free. */
-	bool TryClaim(int Junction, int Car, int Lane = -1)
+	/**
+	 * True when Car, coming from Lane and going to Exit, may cross Junction (free, already its own, held by its lane, or by
+	 * a lane beside it that goes the same way). Junction < 0 is always free.
+	 */
+	bool TryClaim(int Junction, int Car, int Lane = -1, int Exit = -1)
 	{
 		if (Junction < 0)
 		{
 			return true;
 		}
 		FHold& Hold = Holds[Junction];
+		++Hold.Asks;
 		for (const int Holder : Hold.Cars)
 		{
 			if (Holder == Car)
@@ -539,23 +560,43 @@ public:
 			if (bPlatoons && Hold.bWaited && bSameLane && Hold.Yielded < YieldAsks)
 			{
 				++Hold.Yielded;
+				Waits(Hold, Lane);
 				return false;
+			}
+			if (bPlatoons && bInTurn && Hold.Yielded < InTurnAsks && OlderWaits(Hold, Lane))
+			{
+				++Hold.Yielded;
+				Waits(Hold, Lane);
+				return false;
+			}
+			for (size_t Index = 0; Index < Hold.Waiting.size(); ++Index)
+			{
+				if (Hold.Waiting[Index].Lane == Lane)
+				{
+					Hold.Waiting.erase(Hold.Waiting.begin() + static_cast<long>(Index));
+					break;
+				}
 			}
 			Hold.Lane = Lane;
 			Hold.Cars.push_back(Car);
+			Hold.Ways.push_back({Lane, Exit});
 			Hold.bWaited = false;
 			Hold.InARow = 0;
 			Hold.Yielded = 0;
 			return true;
 		}
-		if (bPlatoons && bSameLane && (!Hold.bWaited || Hold.InARow < MaxInARow))
+		const bool bBeside = Lane >= 0 && !bSameLane && GoesWithAll(Hold, Lane, Exit);
+		if (bPlatoons && (bSameLane ? GoesWithAll(Hold, Lane, Exit) : bBeside) && (!Hold.bWaited || Hold.InARow < MaxInARow))
 		{
 			Hold.InARow += Hold.bWaited ? 1 : 0;
 			Hold.Cars.push_back(Car);
-			++Followed;
+			Hold.Ways.push_back({Lane, Exit});
+			Followed += bSameLane ? 1 : 0;
+			SideBySide += bSameLane ? 0 : 1;
 			return true;
 		}
-		Hold.bWaited = Hold.bWaited || !bSameLane;
+		Hold.bWaited = Hold.bWaited || !(bSameLane || bBeside);
+		Waits(Hold, Lane);
 		return false;
 	}
 
@@ -608,18 +649,83 @@ public:
 	/** Cars that crossed a junction behind another car of their lane, since the start. */
 	int NumFollowed() const { return Followed; }
 
+	/** Cars that crossed a junction beside a car of another lane, since the start. */
+	int NumSideBySide() const { return SideBySide; }
+
 	/** Junctions given back by a car that stood in a queue before them, since the start. */
 	int NumGivenBack() const { return GivenBack; }
 
 private:
+	/** A lane whose first car was refused: since which ask of the junction, and its last one. */
+	struct FWaitingLane
+	{
+		int Lane;
+		int Since;
+		int Last;
+	};
+
 	struct FHold
 	{
 		int Lane = -1;          // the lane the cars crossing now came from (kept once empty: who had the last turn)
 		std::vector<int> Cars;
+		std::vector<std::array<int, 2>> Ways; // of each of them: the lane it came from and the one it goes to
 		bool bWaited = false;   // a car of another lane asked and was refused
 		int InARow = 0;         // cars of the lane let in since then
 		int Yielded = 0;
+		int Asks = 0;
+		std::vector<FWaitingLane> Waiting;
 	};
+
+	/** A car from Lane to Exit crosses with every car that holds the junction now: behind one of its lane, or beside it. */
+	bool GoesWithAll(const FHold& Hold, int Lane, int Exit) const
+	{
+		for (const std::array<int, 2>& Way : Hold.Ways)
+		{
+			if (Way[0] != Lane && !std::binary_search(Together.begin(), Together.end(), std::array<int, 4>{Lane, Exit, Way[0], Way[1]}))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	void Waits(FHold& Hold, int Lane) const
+	{
+		if (Lane < 0)
+		{
+			return;
+		}
+		for (size_t Index = 0; Index < Hold.Waiting.size(); ++Index)
+		{
+			FWaitingLane& Each = Hold.Waiting[Index];
+			if (Each.Lane == Lane)
+			{
+				// Silent for a while (a red light, a car gone): it waits from now.
+				Each.Since = Hold.Asks - Each.Last > ForgottenAsks ? Hold.Asks : Each.Since;
+				Each.Last = Hold.Asks;
+				return;
+			}
+		}
+		Hold.Waiting.push_back({Lane, Hold.Asks, Hold.Asks});
+	}
+
+	/** Another lane, still asking, has waited longer than Lane. */
+	bool OlderWaits(const FHold& Hold, int Lane) const
+	{
+		int Mine = Hold.Asks;
+		for (const FWaitingLane& Each : Hold.Waiting)
+		{
+			Mine = Each.Lane == Lane && Hold.Asks - Each.Last <= ForgottenAsks ? Each.Since : Mine;
+		}
+		for (const FWaitingLane& Each : Hold.Waiting)
+		{
+			if (Each.Lane != Lane && Hold.Asks - Each.Last <= ForgottenAsks && Each.Since < Mine)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 
 	bool Remove(FHold& Hold, int Car)
 	{
@@ -628,6 +734,7 @@ private:
 			if (Hold.Cars[Index] == Car)
 			{
 				Hold.Cars.erase(Hold.Cars.begin() + static_cast<long>(Index));
+				Hold.Ways.erase(Hold.Ways.begin() + static_cast<long>(Index));
 				return true;
 			}
 		}
@@ -636,6 +743,7 @@ private:
 
 	std::unordered_map<int, FHold> Holds;
 	int Followed = 0;
+	int SideBySide = 0;
 	int GivenBack = 0;
 };
 
@@ -667,9 +775,9 @@ struct FGTPJunctionClaims
 	std::vector<FClaim> Claims;
 
 	/** StoppedSeconds: how long the car has been standing still. Lane: the lane it is on. bBehind: what stops it is
-	 *  on its own way (not a light, not this junction taken by another). */
+	 *  on its own way (not a light, not this junction taken by another). Exit: the lane it takes after the junction. */
 	float Update(FGTPJunctionTable& Table, int Car, int NextJunction, const FGTPDrivePoint& LaneEnd,
-		float X, float Y, float Speed, float ComfortDecel, float StoppedSeconds = 0.f, int Lane = -1, bool bBehind = false)
+		float X, float Y, float Speed, float ComfortDecel, float StoppedSeconds = 0.f, int Lane = -1, bool bBehind = false, int Exit = -1)
 	{
 		if (NextJunction >= 0 && bBehind && HeldUpSeconds >= 0.f && StoppedSeconds > HeldUpSeconds)
 		{
@@ -699,7 +807,7 @@ struct FGTPJunctionClaims
 		{
 			return -1.f;
 		}
-		if (Table.TryClaim(NextJunction, Car, Lane))
+		if (Table.TryClaim(NextJunction, Car, Lane, Exit))
 		{
 			bool bKnown = false;
 			for (const FClaim& Claim : Claims)

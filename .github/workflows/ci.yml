@@ -131,6 +131,12 @@ jobs:
           /tmp/police_rush_test
           printf '#include "GTPPoliceRush.h"\nint main() { return 0; }\n' > /tmp/hdr_rush.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_rush.cpp
+      - name: Police cars that drive the lanes without the jogs between them
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/wanted_sim/path_ease_test.cpp -o /tmp/path_ease_test
+          /tmp/path_ease_test
+          printf '#include "GTPPathEase.h"\nint main() { return 0; }\n' > /tmp/hdr_ease.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_ease.cpp
       - name: Officers who walk to the player where no road leads
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/wanted_sim/police_foot_test.cpp -o /tmp/police_foot_test
@@ -338,6 +344,12 @@ jobs:
           /tmp/flight_circuit_test
           printf '#include "GTPFlightCircuit.h"\nint main() { return 0; }\n' > /tmp/hdr.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr.cpp
+      - name: Which touch of the player's car is a crime
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/wanted_sim/car_crash_test.cpp -o /tmp/car_crash_test
+          /tmp/car_crash_test
+          echo '#include "GTPCarCrash.h"' > /tmp/hdr.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr.cpp
       - name: Witnesses of a crime
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/wanted_sim/witness_test.cpp -o /tmp/witness_test
@@ -381,9 +393,19 @@ jobs:
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr.cpp
       - name: Build and run the traffic reactions test (horn, going round, panic, fleeing)
         run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/demo_held_test/demo_held_test.cpp -o /tmp/demo_held_test
+          /tmp/demo_held_test
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/go_round_test/go_round_test.cpp -o /tmp/go_round_test
+          /tmp/go_round_test
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/car_rest_test/car_rest_test.cpp -o /tmp/car_rest_test
+          /tmp/car_rest_test
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/car_levels_test/car_levels_test.cpp -o /tmp/car_levels_test
+          /tmp/car_levels_test
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/car_trim_test/car_trim_test.cpp -o /tmp/car_trim_test
+          /tmp/car_trim_test
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/react_test/react_test.cpp -o /tmp/react_test
           /tmp/react_test
-          for h in GTPTrafficReactLogic GTPHornSynth; do
+          for h in GTPTrafficReactLogic GTPHornSynth GTPDemoHeld GTPGoRound GTPCarRest GTPCarLevels GTPCarTrim; do
             printf '#include "%s.h"\nint main() { return 0; }\n' "$h" > /tmp/hdr.cpp
             clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr.cpp
           done
@@ -404,6 +426,18 @@ jobs:
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/feel_test/feel_test.cpp -o /tmp/feel_test
           /tmp/feel_test
           printf '#include "GTPDriveFeel.h"\n#include "GTPFootFeel.h"\nint main() { return 0; }\n' > /tmp/hdr.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr.cpp
+      - name: On foot against a bench, a wall, a corner (nobody runs on the spot)
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/foot_block_test/foot_block_test.cpp -o /tmp/foot_block_test
+          /tmp/foot_block_test
+          printf '#include "GTPFootBlock.h"\nint main() { return 0; }\n' > /tmp/hdr.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr.cpp
+      - name: A car against street furniture (no dead stop, nothing to climb on)
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/furniture_test/furniture_test.cpp -o /tmp/furniture_test
+          /tmp/furniture_test
+          printf '#include "GTPCarFurniture.h"\nint main() { return 0; }\n' > /tmp/hdr.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr.cpp
       - name: Car following (IDM)
         run: |
@@ -459,6 +493,12 @@ jobs:
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/combat/combat_logic_test.cpp -o /tmp/combat_logic_test
           /tmp/combat_logic_test
+      - name: Punching on the run, the back stays upright and the fist lands where it did
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/combat/punch_pose_test.cpp -o /tmp/punch_pose_test
+          /tmp/punch_pose_test
+          printf '#include "GTPPunchPose.h"\nint main() { return 0; }\n' > /tmp/hdr_punch.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_punch.cpp
       - name: Bullets and standing people, how long the player lasts under fire
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/combat/bullet_body_test.cpp -o /tmp/bullet_body_test
@@ -514,6 +554,12 @@ jobs:
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/environment/headlight_test.cpp -o headlight_test
           ./headlight_test
+      - name: Rain lines outside Unreal (rules and shader bodies)
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/environment/rain_drops_test.cpp -o rain_drops_test
+          ./rain_drops_test
+          printf '#include "GTPRainDrops.h"\nint main() { return 0; }\n' > /tmp/hdr.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr.cpp
       - name: Lens rules of the picture outside Unreal
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/environment/picture_lens_test.cpp -o picture_lens_test

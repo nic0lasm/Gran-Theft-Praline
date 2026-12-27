@@ -64,6 +64,20 @@ hit instance for a physics actor (thresholds: toppleable from 3 km/h; breakable 
 reach after hitting the static mesh. A broken mesh can be named with a `GTP_BrokenMesh=<path>` tag. The map stays
 replayable by script.
 
+**Cars, since 2026-12-25** (`GTPCarFurniture.h`, `-CarFurniture=0` goes back). On place Bellecour a car stopped dead
+against a bench that stayed up, and stood almost upright on another. Three causes, three changes:
+- the benches, lamps, bins and bike racks added by `place_square_set.py` carry no tag: a component without a tag whose
+  mesh is tagged elsewhere now follows the same rule (log `breakables: ... has no tag`);
+- the thing was looked for by the middle of its foot, up to 90 cm beside a car that meets a bench by its end: now the
+  outline of the car's body, swept 0.1 s ahead, meets the outline of the thing. Over 2 m tall it counts as a post;
+- once down it was a solid wedge under the wheels: now it touches no car, neither body nor wheels, and the car shoves it
+  ahead and aside by rule while it is in its way. The same for the stump or the bent pole that stays.
+
+The car loses the speed it gives away, shakes and is heard. Outside the game (`tools/vehicles/furniture_test`, 15 to
+130 km/h, every angle and offset): 67 % of the contacts with a bench stopped the car dead, now none; it keeps 72 % of its
+speed at least. Bollards (F) and stone benches still stop a car, a lamp under about 35 km/h too: the log now names what
+stopped the player (`hit SM_... , N km/h lost`). Not yet seen in the game.
+
 A thing knocked over stays on the road for 25 s. The police units and the traffic drive through it up to 60 kg, and push
 it at 25 km/h or less up to 260 kg (`GTPLooseThings.h`); until 23/12 they stopped for it as for a wall.
 

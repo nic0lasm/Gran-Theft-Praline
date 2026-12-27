@@ -9,9 +9,11 @@
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "GTPCarFurniture.h"
 #include "GTPGraphicsProfile.h"
 #include "GTPLog.h"
 #include "GTPVehicle.h"
+#include "GTPVehicleAudioComponent.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "TimerManager.h"
@@ -22,6 +24,38 @@ namespace
 {
 const FName TagTippable(TEXT("GTP_Breakable_R"));
 const FName TagBreakable(TEXT("GTP_Breakable_C"));
+
+GTPCarFurniture::FVec FurnitureFlat(const FVector& V)
+{
+	return {static_cast<float>(V.X), static_cast<float>(V.Y)};
+}
+
+/** What a box in Transform covers seen from above, however it lies, and the heights it takes. */
+GTPCarFurniture::FOutline FurnitureOutline(const FBox& Local, const FTransform& Transform, double& OutLow, double& OutHigh)
+{
+	const FVector Half = Local.GetExtent() * Transform.GetScale3D().GetAbs();
+	const FVector Axes[3] = {Transform.GetUnitAxis(EAxis::X) * Half.X, Transform.GetUnitAxis(EAxis::Y) * Half.Y, Transform.GetUnitAxis(EAxis::Z) * Half.Z};
+	const FVector Middle = Transform.TransformPosition(Local.GetCenter());
+	int32 Longest = 0;
+	double Tall = 0.0;
+	for (int32 Axis = 0; Axis < 3; ++Axis)
+	{
+		Longest = Axes[Axis].SizeSquared2D() > Axes[Longest].SizeSquared2D() ? Axis : Longest;
+		Tall += FMath::Abs(Axes[Axis].Z);
+	}
+	OutLow = Middle.Z - Tall;
+	OutHigh = Middle.Z + Tall;
+	const FVector Along = Axes[Longest].GetSafeNormal2D();
+	const FVector Across(-Along.Y, Along.X, 0.0);
+	double Length = 0.0;
+	double Width = 0.0;
+	for (const FVector& Axis : Axes)
+	{
+		Length += FMath::Abs(Axis | Along);
+		Width += FMath::Abs(Axis | Across);
+	}
+	return {FurnitureFlat(Middle), FurnitureFlat(Along), static_cast<float>(Length), static_cast<float>(Width)};
+}
 }
 
 bool UGTPBreakableSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -46,6 +80,9 @@ int32 UGTPBreakableSubsystem::MaxLive() const
 void UGTPBreakableSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
+	int32 Value = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("-CarFurniture="), Value);
+	bCarFurniture = Value != 0;
 	Collect();
 	GTP_TRACE(LogGTPBreakables, TEXT("breakables: %d groups"), Groups.Num());
 	if (Groups.Num() > 0)
@@ -68,6 +105,7 @@ void UGTPBreakableSubsystem::Deinitialize()
 
 void UGTPBreakableSubsystem::Collect()
 {
+	TArray<UHierarchicalInstancedStaticMeshComponent*> Untagged;
 	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
 	{
 		TArray<UHierarchicalInstancedStaticMeshComponent*> Components;
@@ -78,6 +116,10 @@ void UGTPBreakableSubsystem::Collect()
 			const bool bC = Component->ComponentHasTag(TagBreakable);
 			if ((!bR && !bC) || !Component->GetStaticMesh())
 			{
+				if (Component->GetStaticMesh() && Component->IsCollisionEnabled())
+				{
+					Untagged.Add(Component);
+				}
 				continue;
 			}
 			FGroup Group;
@@ -102,6 +144,161 @@ void UGTPBreakableSubsystem::Collect()
 			}
 			Groups.Add(Group);
 		}
+	}
+	if (!bCarFurniture)
+	{
+		return;
+	}
+	// The same bench placed by another script, without its tags: it gives way all the same.
+	const int32 Tagged = Groups.Num();
+	int32 Things = 0;
+	for (UHierarchicalInstancedStaticMeshComponent* Component : Untagged)
+	{
+		for (int32 Index = 0; Index < Tagged; ++Index)
+		{
+			const UHierarchicalInstancedStaticMeshComponent* Known = Groups[Index].Component.Get();
+			if (Known && Known->GetStaticMesh() == Component->GetStaticMesh())
+			{
+				FGroup Same = Groups[Index];
+				Same.Component = Component;
+				Groups.Add(Same);
+				Things += Component->GetInstanceCount();
+				GTP_TRACE(LogGTPBreakables, TEXT("breakables: %s has no tag, %d of %s taken as elsewhere (%.0f kg)"), *GetNameSafe(Component->GetOwner()), Component->GetInstanceCount(),
+					*Component->GetStaticMesh()->GetName(), Same.MassKg);
+				break;
+			}
+		}
+	}
+	GTP_TRACE(LogGTPBreakables, TEXT("breakables: %d tagged groups, %d more by their mesh (%d things)"), Tagged, Groups.Num() - Tagged, Things);
+}
+
+bool UGTPBreakableSubsystem::FindRule(const UPrimitiveComponent& Body, GTPBreak::EKind& OutKind, float& OutMassKg) const
+{
+	for (const FGroup& Group : Groups)
+	{
+		if (Group.Component.Get() == &Body)
+		{
+			OutKind = Group.Kind;
+			OutMassKg = Group.MassKg;
+			return true;
+		}
+	}
+	return false;
+}
+
+void UGTPBreakableSubsystem::LetCarsThrough(UPrimitiveComponent& Body)
+{
+	Body.SetCollisionResponseToChannel(ECC_Vehicle, ECR_Ignore);
+	// The wheels feel the ground by traces on this channel.
+	Body.SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Ignore);
+}
+
+void UGTPBreakableSubsystem::TellCar(AGTPVehicle& Car, const FVector& Direction, float LossCmS, const FVector& Where, bool bFirst) const
+{
+	if (LossCmS > 0.5f)
+	{
+		if (UPrimitiveComponent* Root = Cast<UPrimitiveComponent>(Car.GetRootComponent()); Root && Root->IsSimulatingPhysics())
+		{
+			Root->AddImpulse(-Direction * LossCmS, NAME_None, true);
+		}
+	}
+	if (bFirst)
+	{
+		Car.FeelFurniture(LossCmS);
+		if (UGTPVehicleAudioComponent* Sound = Car.FindComponentByClass<UGTPVehicleAudioComponent>())
+		{
+			Sound->PlayImpact(EGTPImpactKind::Metal, LossCmS > 60.f ? 2 : 1, Where);
+		}
+	}
+}
+
+void UGTPBreakableSubsystem::CheckCar(AGTPVehicle& Car, const FVector& Velocity, float MassKg)
+{
+	const FTransform At = Car.GetActorTransform();
+	FBox Chassis(ForceInit);
+	if (!Car.GetChassisBox(Chassis))
+	{
+		Chassis = FBox(FVector(-200.0, -88.0, 20.0), FVector(200.0, 88.0, 145.0));
+	}
+	double Low = 0.0;
+	double High = 0.0;
+	const GTPCarFurniture::FOutline Outline = FurnitureOutline(Chassis, At, Low, High);
+	// Down to the ground: a kerb's height under the body still meets the bumper or the wheels.
+	Low -= 15.0;
+	const GTPCarFurniture::FSettings Rules;
+	const float LeadTime = GTPCarFurniture::Lead(CheckInterval, GetWorld()->GetDeltaSeconds(), Rules);
+	const FVector Move = Velocity * LeadTime;
+	const GTPCarFurniture::FVec Speed = FurnitureFlat(Velocity);
+	const FVector Direction = Velocity.GetSafeNormal2D();
+	const FVector Middle = At.TransformPosition(Chassis.GetCenter());
+	const float Radius = static_cast<float>(Chassis.GetExtent().Size2D() + Move.Size2D()) + 60.f;
+
+	// What is already down first: what goes down in this look has its speed already.
+	ShoveFallen(Car, Outline, Velocity, MassKg, LeadTime, Low, High);
+	for (FGroup& Group : Groups)
+	{
+		UHierarchicalInstancedStaticMeshComponent* Component = Group.Component.Get();
+		const UStaticMesh* Mesh = Component ? Component->GetStaticMesh() : nullptr;
+		if (!Mesh)
+		{
+			continue;
+		}
+		const FBox Local = Mesh->GetBoundingBox();
+		TArray<int32> Near = Component->GetInstancesOverlappingSphere(Middle, Radius, true);
+		// Highest index first: removing an instance moves the last one into its place.
+		Near.Sort([](int32 A, int32 B) { return A > B; });
+		for (const int32 Index : Near)
+		{
+			FTransform Transform;
+			if (!Component->GetInstanceTransform(Index, Transform, true))
+			{
+				continue;
+			}
+			double Foot = 0.0;
+			double Top = 0.0;
+			const GTPCarFurniture::FOutline Whole = FurnitureOutline(Local, Transform, Foot, Top);
+			if (Foot > High || Top < Low)
+			{
+				continue;
+			}
+			const GTPCarFurniture::FOutline Thing = GTPCarFurniture::OutlineOf(Whole.At, FurnitureFlat(Transform.GetLocation()), Whole.Along, Whole.HalfLength, Whole.HalfWidth,
+				static_cast<float>(Top - Foot), Rules);
+			if (GTPCarFurniture::Touches(Outline, FurnitureFlat(Move), Thing, Rules.RoomCm) < 0.f)
+			{
+				continue;
+			}
+			const GTPCarFurniture::FShove Blow = GTPCarFurniture::Shove(Outline, Speed, MassKg, Thing, GTPCarFurniture::FVec(), Group.MassKg, true, Rules);
+			if (Hit(Group, Index, Direction, static_cast<float>(Velocity.Size2D()), MassKg, &Car, &Blow))
+			{
+				TellCar(Car, Direction, Blow.CarLoss, Transform.GetLocation() + FVector(0.0, 0.0, 50.0), true);
+			}
+		}
+	}
+}
+
+void UGTPBreakableSubsystem::ShoveFallen(AGTPVehicle& Car, const GTPCarFurniture::FOutline& Outline, const FVector& Velocity, float MassKg, float LeadTime, double Low, double High)
+{
+	const GTPCarFurniture::FSettings Rules;
+	for (const TWeakObjectPtr<AStaticMeshActor>& Weak : Thrown)
+	{
+		AStaticMeshActor* Fallen = Weak.Get();
+		UStaticMeshComponent* Body = Fallen ? Fallen->GetStaticMeshComponent() : nullptr;
+		const UStaticMesh* Mesh = Body ? Body->GetStaticMesh() : nullptr;
+		if (!Mesh || !Body->IsSimulatingPhysics() || FVector::DistSquared2D(Fallen->GetActorLocation(), Car.GetActorLocation()) > FMath::Square(1200.0))
+		{
+			continue;
+		}
+		double Foot = 0.0;
+		double Top = 0.0;
+		const GTPCarFurniture::FOutline Thing = FurnitureOutline(Mesh->GetBoundingBox(), Body->GetComponentTransform(), Foot, Top);
+		if (Foot > High || Top < Low || GTPCarFurniture::Touches(Outline, FurnitureFlat(Velocity * LeadTime), Thing, Rules.RoomCm) < 0.f)
+		{
+			continue;
+		}
+		const FVector Was = Body->GetPhysicsLinearVelocity();
+		const GTPCarFurniture::FShove More = GTPCarFurniture::Shove(Outline, FurnitureFlat(Velocity), MassKg, Thing, FurnitureFlat(Was), Body->GetMass(), false, Rules);
+		Body->SetPhysicsLinearVelocity(FVector(More.Speed.X, More.Speed.Y, Was.Z));
+		TellCar(Car, Velocity.GetSafeNormal2D(), More.CarLoss, Fallen->GetActorLocation(), false);
 	}
 }
 
@@ -152,6 +349,11 @@ void UGTPBreakableSubsystem::Check()
 		}
 		else if (Impactor != PlayerPawn)
 		{
+			continue;
+		}
+		if (bCar && bCarFurniture)
+		{
+			CheckCar(*CastChecked<AGTPVehicle>(Impactor), Velocity, Mass);
 			continue;
 		}
 		FVector Origin, Extent;
@@ -209,21 +411,26 @@ void UGTPBreakableSubsystem::SpawnFixed(UHierarchicalInstancedStaticMeshComponen
 		Visual->SetMaterial(Slot, Source->GetMaterial(Slot));
 	}
 	Visual->SetCollisionProfileName(TEXT("BlockAll"));
+	if (bCarFurniture)
+	{
+		// A stump or a bent pole would stop the car that has just broken it, or lift it.
+		LetCarsThrough(*Visual);
+	}
 	Actor->SetMobility(EComponentMobility::Static);
 }
 
-void UGTPBreakableSubsystem::Hit(FGroup& Group, int32 InstanceIndex, const FVector& Direction, float ClosingCmS, float ImpactorMassKg, AActor* Impactor)
+bool UGTPBreakableSubsystem::Hit(FGroup& Group, int32 InstanceIndex, const FVector& Direction, float ClosingCmS, float ImpactorMassKg, AActor* Impactor, const GTPCarFurniture::FShove* Blow)
 {
 	UHierarchicalInstancedStaticMeshComponent* Component = Group.Component.Get();
 	const GTPBreak::FResult R = GTPBreak::Resolve(Group.Kind, Group.MassKg, ImpactorMassKg, ClosingCmS);
 	if (!Component || (R.Outcome != GTPBreak::EOutcome::Topple && R.Outcome != GTPBreak::EOutcome::Break))
 	{
-		return;
+		return false;
 	}
 	FTransform Transform;
 	if (!Component->GetInstanceTransform(InstanceIndex, Transform, true))
 	{
-		return;
+		return false;
 	}
 	UStaticMesh* Mesh = Component->GetStaticMesh();
 	bool bInstanceStillThere = true;
@@ -240,7 +447,8 @@ void UGTPBreakableSubsystem::Hit(FGroup& Group, int32 InstanceIndex, const FVect
 			bInstanceStillThere = false;
 			if (!Top)
 			{
-				return;
+				GTP_TRACE(LogGTPBreakables, TEXT("breakables: %s broken by %s at %s, %.0f km/h"), *GetNameSafe(Mesh), *GetNameSafe(Impactor), *Transform.GetLocation().ToCompactString(), ClosingCmS * 0.036f);
+				return true;
 			}
 			Mesh = Top;
 		}
@@ -251,7 +459,7 @@ void UGTPBreakableSubsystem::Hit(FGroup& Group, int32 InstanceIndex, const FVect
 	AStaticMeshActor* Body = GetWorld()->SpawnActor<AStaticMeshActor>(Transform.GetLocation(), Transform.Rotator(), Params);
 	if (!Body)
 	{
-		return;
+		return !bInstanceStillThere;
 	}
 	Body->SetMobility(EComponentMobility::Movable);
 	UStaticMeshComponent* Visual = Body->GetStaticMeshComponent();
@@ -262,14 +470,19 @@ void UGTPBreakableSubsystem::Hit(FGroup& Group, int32 InstanceIndex, const FVect
 		Visual->SetMaterial(Slot, Component->GetMaterial(Slot));
 	}
 	Visual->SetCollisionProfileName(TEXT("PhysicsActor"));
+	if (Blow)
+	{
+		LetCarsThrough(*Visual);
+	}
 	Visual->SetSimulatePhysics(true);
 	Visual->SetMassOverrideInKg(NAME_None, Group.MassKg, true);
-	const FVector Throw = Direction * R.ThrowCmS + FVector(0.f, 0.f, R.ThrowCmS * 0.25f);
+	const FVector Throw = Blow ? FVector(Blow->Speed.X, Blow->Speed.Y, Blow->Up) : Direction * R.ThrowCmS + FVector(0.f, 0.f, R.ThrowCmS * 0.25f);
 	Visual->SetPhysicsLinearVelocity(Throw);
-	Visual->SetPhysicsAngularVelocityInRadians(FVector::CrossProduct(FVector::UpVector, Direction) * 4.f);
+	const float Tumble = Blow && Group.MassKg > 40.f ? 1.5f : 4.f;
+	Visual->SetPhysicsAngularVelocityInRadians(FVector::CrossProduct(FVector::UpVector, Direction) * Tumble + FVector::UpVector * (Blow ? Blow->Spin : 0.f));
 	Body->SetLifeSpan(ThrownLifetime);
-	GTP_TRACE(LogGTPBreakables, TEXT("breakables: %s, %s of %.0f kg, knocked over by %s at %s"), *Body->GetName(), *GetNameSafe(Mesh), Group.MassKg, *GetNameSafe(Impactor),
-		*Transform.GetLocation().ToCompactString());
+	GTP_TRACE(LogGTPBreakables, TEXT("breakables: %s, %s of %.0f kg, knocked over by %s at %s, %.0f km/h, %.1f lost"), *Body->GetName(), *GetNameSafe(Mesh), Group.MassKg, *GetNameSafe(Impactor),
+		*Transform.GetLocation().ToCompactString(), ClosingCmS * 0.036f, Blow ? Blow->CarLoss * 0.036f : R.ImpactorLossKmh);
 	if (bInstanceStillThere)
 	{
 		Component->RemoveInstance(InstanceIndex);
@@ -288,11 +501,12 @@ void UGTPBreakableSubsystem::Hit(FGroup& Group, int32 InstanceIndex, const FVect
 	}
 
 	// The car gives up a little speed for the momentum it hands over.
-	if (R.ImpactorLossKmh > 0.01f && Impactor->IsA<AGTPVehicle>())
+	if (!Blow && R.ImpactorLossKmh > 0.01f && Impactor->IsA<AGTPVehicle>())
 	{
 		if (UPrimitiveComponent* Root = Cast<UPrimitiveComponent>(Impactor->GetRootComponent()))
 		{
 			Root->AddImpulse(-Direction * (R.ImpactorLossKmh / 0.036f), NAME_None, true);
 		}
 	}
+	return true;
 }

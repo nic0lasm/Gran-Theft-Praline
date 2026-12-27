@@ -405,3 +405,12 @@ Filmed: along a shop front, the player's arm went through it at every blow. The 
 3. somebody given a bold nature (`GTPNature::OwnWith`), one light blow: his fist meets the hero within 14 s.
 
 The one of the first case is held in place through the three blows: in the game a timid one runs after the first. The one of the third is let go as soon as he is hit. The keys and the mouse do nothing, the arrest is off and the level cleared meanwhile. Log: "PunchTest case N (what): ok: ..." or "FAILED: ..." with the blows, their damage, the distance and what he does, then "PunchTest: PASS (3 of 3)" or "FAIL". `-PunchTestQuit` leaves the game after it. With `-FistsHitPeople=0` all three must fail, with `-CrowdHitBack=0` the third. Not compiled nor run when written.
+
+## Punching on the run (2026-12-25)
+
+Films of 25 December: running, the hero dived to his left, head towards the ground, between two blows. That is the swing of the second punch, made for a man who stands and goes down on his legs. Only the back and the arms of a punch are played, over legs that keep running.
+
+- On the run every vertebra, the neck and the head stay within 15 degrees of upright (`PunchLeanMostDeg`), and keep the way the punch turns them. The arms follow the chest but for the first 20 degrees: the fist lands within 5 cm of where it did in the check (`GTPPunchPose.h`, `tools/combat/punch_pose_test.cpp`). The legs are not touched, nor is the speed.
+- Nothing changes under 120 cm/s, everything counts from 280. The guard held on the run is kept upright too. The player only.
+- **Log**, after each blow or combo on the run: "melee: arms of a punch on the run, 500 cm/s: back 70 degrees off upright at most in the clip, 15 shown".
+- `-PunchUpright=0`: the clips as they are, as before; the line above is still written. Not compiled nor played when written.

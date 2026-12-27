@@ -5,6 +5,8 @@
 
 #include "GTPCabin.h"
 #include "GTPCameraModeComponent.h"
+#include "GTPCarCrash.h"
+#include "GTPCarDetail.h"
 #include "GTPCarjackVictim.h"
 #include "GTPDriverLook.h"
 #include "GTPLog.h"
@@ -27,6 +29,8 @@
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "ChaosVehicleWheel.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/LightComponentBase.h"
+#include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAsset.h"
@@ -871,6 +875,11 @@ void AGTPVehicle::BeginPlay()
 		Body->OnComponentHit.AddDynamic(this, &AGTPVehicle::OnBodyHit);
 	}
 	KeepChassisBodyOnly();
+	GTPCarDetail::Prepare(GetMesh());
+	for (USkeletalMeshComponent* LookPart : LookComponents)
+	{
+		GTPCarDetail::Prepare(LookPart);
+	}
 	if (USkeletalMeshComponent* Body = GetMesh())
 	{
 		// Only the wheels are animated, and Chaos does not read them back: no pose off screen,
@@ -1024,6 +1033,27 @@ void AGTPVehicle::SetAIDriveInput(float Throttle, float Brake, float Steering, b
 	// the brake at a light or in a queue otherwise backed away (front-wheel drive, the
 	// handbrake holds only the rear wheels). The player's pedals keep reverse-as-brake.
 	Move->bReverseAsBrake = bReverse;
+	if (bMayRest)
+	{
+		const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+		const float Since = LastRestStep < 0.0 ? 0.f : FMath::Clamp(static_cast<float>(Now - LastRestStep), 0.f, 0.5f);
+		LastRestStep = Now;
+		const bool bStands = bHandbrake && !bReverse && Throttle < 0.01f && Brake > 0.5f;
+		const GTPCarRest::EHeld Held = Standing.Step(Since, bStands, GetSpeedKmh() / 3.6f, IsBodyAwake());
+		HoldPose(Held == GTPCarRest::EHeld::Asleep);
+		if (Held != GTPCarRest::EHeld::Foot)
+		{
+			// Else Chaos holds a car that stands with no pedal down on the foot brake, and the body never sleeps.
+			Move->bReverseAsBrake = GTPCarRest::BrakeBacksCar(Held, bReverse);
+			// The wheels stay turned as they are: a move of the steering wakes the body too.
+			ThrottleAmount = 0.f;
+			Move->SetThrottleInput(0.f);
+			Move->SetBrakeInput(0.f);
+			Move->SetHandbrakeInput(true);
+			TraceDriveDiag(0.f, true);
+			return;
+		}
+	}
 	// Out of reverse when the AI no longer asks for it: the automatic gearbox keeps gear -1
 	// after backing out, and the throttle then drove the car backwards (-45 km/h measured).
 	if (!bReverse && Move->GetCurrentGear() < 0)
@@ -1070,6 +1100,123 @@ bool AGTPVehicle::IsDriveDiagWanted()
 		return Switch != 0;
 	}();
 	return bWanted;
+}
+
+void AGTPVehicle::SetMayRest(bool bInMayRest)
+{
+	bMayRest = bInMayRest;
+	Standing = GTPCarRest::FRest();
+	LastRestStep = -1.0;
+	HoldPose(false);
+}
+
+GTPCarRest::FNotes AGTPVehicle::TakeRestNotes()
+{
+	const GTPCarRest::FNotes Taken = Standing.Notes;
+	Standing.Notes = GTPCarRest::FNotes();
+	return Taken;
+}
+
+bool AGTPVehicle::IsBodyAwake() const
+{
+	const USkeletalMeshComponent* Body = GetMesh();
+	const FBodyInstance* Chassis = Body ? Body->GetBodyInstance() : nullptr;
+	return !Chassis || !Body->IsSimulatingPhysics() || Chassis->IsInstanceAwake();
+}
+
+bool AGTPVehicle::AreLampsKept()
+{
+	static const bool bKept = []
+	{
+		int32 LampsSwitch = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("CarLampsKept="), LampsSwitch);
+		GTP_TRACE(LogGTPVehicle, TEXT("car lamps: %s"), LampsSwitch != 0 ? TEXT("a car that comes back into the picture keeps its lamps as they should be")
+			: TEXT("all shown with the car when it comes back into the picture (-CarLampsKept=0)"));
+		return LampsSwitch != 0;
+	}();
+	return bKept;
+}
+
+void AGTPVehicle::ShowInPicture(bool bDrawn)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	if (!Body || Body->IsVisible() == bDrawn)
+	{
+		return;
+	}
+	if (!AreLampsKept())
+	{
+		Body->SetVisibility(bDrawn, true);
+		return;
+	}
+	Body->SetVisibility(bDrawn, false);
+	if (!bDrawn)
+	{
+		HiddenWithBody.Reset();
+		TArray<USceneComponent*> OnBody;
+		Body->GetChildrenComponents(true, OnBody);
+		for (USceneComponent* Piece : OnBody)
+		{
+			if (Piece && !Piece->IsA<ULightComponentBase>() && Piece->IsVisible())
+			{
+				Piece->SetVisibility(false, false);
+				HiddenWithBody.Add(Piece);
+			}
+		}
+		return;
+	}
+	for (const TWeakObjectPtr<USceneComponent>& Hidden : HiddenWithBody)
+	{
+		USceneComponent* Piece = Hidden.Get();
+		if (!Piece)
+		{
+			continue;
+		}
+		bool bBrokenMeanwhile = false;
+		for (int32 ZoneIndex = 0; ZoneIndex < UE_ARRAY_COUNT(bGlassBroken); ++ZoneIndex)
+		{
+			bBrokenMeanwhile |= bGlassBroken[ZoneIndex] && Piece->ComponentHasTag(TEXT("Glass")) && Piece->ComponentHasTag(ZoneTag(static_cast<EGTPDamageZone>(ZoneIndex)));
+		}
+		if (!bBrokenMeanwhile)
+		{
+			Piece->SetVisibility(true, false);
+		}
+	}
+	HiddenWithBody.Reset();
+}
+
+void AGTPVehicle::HoldPose(bool bHold)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	if (!Body || bHold == bPoseHeld || (bHold && GFrameCounter < HoldFromFrame))
+	{
+		return;
+	}
+	bPoseHeld = bHold;
+	HoldFromFrame = GFrameCounter + 4;
+	Body->bNoSkeletonUpdate = bHold;
+	if (bHold)
+	{
+		HeldLod = Body->GetPredictedLODLevel();
+		// While physics weighs in the pose, the engine blends the two at the end of physics, body asleep or not.
+		HeldWeights.Reset();
+		for (const FBodyInstance* Part : Body->Bodies)
+		{
+			HeldWeights.Add(Part ? Part->PhysicsBlendWeight : 0.f);
+		}
+		Body->SetAllBodiesPhysicsBlendWeight(0.f);
+	}
+	else if (Body->IsSimulatingPhysics())
+	{
+		for (int32 Index = 0; Index < Body->Bodies.Num() && Index < HeldWeights.Num(); ++Index)
+		{
+			if (FBodyInstance* Part = Body->Bodies[Index])
+			{
+				Part->PhysicsBlendWeight = HeldWeights[Index];
+			}
+		}
+		Body->SetEnablePhysicsBlending(true);
+	}
 }
 
 void AGTPVehicle::TraceDriveDiag(float Brake, bool bHandbrake)
@@ -1134,6 +1281,22 @@ FBox AGTPVehicle::CollisionBoxInComponent(USkeletalMeshComponent& Body, const FB
 	const int32 BoneIndex = Body.GetBoneIndex(Setup->BoneName);
 	const FTransform BoneInComponent = BoneIndex != INDEX_NONE ? Body.GetBoneTransform(BoneIndex, FTransform::Identity) : FTransform::Identity;
 	return Setup->AggGeom.CalcAABB(BoneInComponent);
+}
+
+bool AGTPVehicle::GetChassisBox(FBox& OutBox) const
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	const FBodyInstance* Chassis = Body ? Body->GetBodyInstance() : nullptr;
+	OutBox = Chassis ? CollisionBoxInComponent(*Body, *Chassis) : FBox(ForceInit);
+	return OutBox.IsValid ? true : false;
+}
+
+void AGTPVehicle::FeelFurniture(float LossCmS)
+{
+	if (bPlayerAssist)
+	{
+		ImpactShake = FMath::Max(ImpactShake, FMath::Clamp(LossCmS / 400.f, 0.08f, 0.5f));
+	}
 }
 
 float AGTPVehicle::WheelContactZ(const UChaosWheeledVehicleMovementComponent& Move, USkeletalMeshComponent& Body, float& OutMaxRaise) const
@@ -1987,12 +2150,30 @@ void AGTPVehicle::PossessedBy(AController* NewController)
 	}
 	// The player's car gets the arcade torque (GTA pick-up); AI cars keep the real one.
 	bPlayerAssist = Cast<APlayerController>(NewController) != nullptr;
+	ShowFinestLevel(bPlayerAssist);
 	AppliedPower = -1.f;
 	bChasePivotKnown = false;
 	ChaseAccel = 0.f;
 	ReverseSeconds = 0.f;
 	LastCarYaw = static_cast<float>(GetActorRotation().Yaw);
 	ChaseArm->SetComponentTickEnabled(bPlayerAssist);
+}
+
+void AGTPVehicle::ShowFinestLevel(bool bFinest)
+{
+	TArray<USkeletalMeshComponent*, TInlineAllocator<4>> Parts;
+	Parts.Add(GetMesh());
+	for (USkeletalMeshComponent* LookPart : LookComponents)
+	{
+		Parts.Add(LookPart);
+	}
+	for (USkeletalMeshComponent* Part : Parts)
+	{
+		if (Part)
+		{
+			Part->SetForcedLOD(bFinest ? GTPCarDetail::LevelForPlayer(Part) : 0);
+		}
+	}
 }
 
 void AGTPVehicle::UnPossessed()
@@ -2003,6 +2184,7 @@ void AGTPVehicle::UnPossessed()
 	if (bPlayerAssist)
 	{
 		bPlayerAssist = false;
+		ShowFinestLevel(false);
 		SetRearGrip(RearGripBase);
 		SetFrontGrip(FrontGripBase);
 		SetForHands(false);
@@ -2037,6 +2219,8 @@ void AGTPVehicle::SetInteriorEyes(const FVector& Eyes)
 void AGTPVehicle::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	VelocityBefore = GetVelocity();
+	VelocityBeforeTime = GetWorld() ? static_cast<float>(GetWorld()->GetTimeSeconds()) : 0.f;
 	if (const UWorld* World = GetWorld(); World && World->GetTimeSeconds() >= NextBodyCheckTime)
 	{
 		NextBodyCheckTime = World->GetTimeSeconds() + 1.f;
@@ -2044,9 +2228,21 @@ void AGTPVehicle::Tick(float DeltaSeconds)
 		CentreMassOverOrigin();
 		TellIfLeftCarMoves();
 	}
+	if (bPoseHeld)
+	{
+		// Touched, taken, wrecked, or drawn with another level of detail (more bones): its pose is worked out again.
+		const USkeletalMeshComponent* Body = GetMesh();
+		if (IsBodyAwake() || !HasAIDriver() || bWrecked || (Body && Body->GetPredictedLODLevel() != HeldLod))
+		{
+			HoldPose(false);
+		}
+	}
 	RunLaunchTest();
 	ProbeDrive();
-	TurnWheels();
+	if (!bPoseHeld)
+	{
+		TurnWheels();
+	}
 	if ((State == EGTPVehicleState::Driven && IsLocallyControlled() && bPlayerAssist) || HasAIDriver())
 	{
 		PutBackOnWheels(DeltaSeconds);
@@ -2557,6 +2753,11 @@ bool AGTPVehicle::BeginEnter(ACharacter* Character, AController* DriverControlle
 		return false;
 	}
 	SetParkedAsleep(false);
+	HoldPose(false);
+	if (DriverController->IsPlayerController())
+	{
+		UGTPCabinComponent::Prepare(this);
+	}
 	PendingEntry = GetEntryKind();
 	EnteringCharacter = Character;
 	EnteringController = DriverController;
@@ -2777,6 +2978,23 @@ void AGTPVehicle::AttachToSeat(ACharacter* Character)
 	}
 }
 
+void AGTPVehicle::ShowPutAwayCar()
+{
+	static const bool bUnseen = []
+	{
+		int32 UnseenSwitch = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("DriverUnseen="), UnseenSwitch);
+		GTP_TRACE(LogGTPVehicle, TEXT("vehicle: the driver of a car that comes back on the road %s"), UnseenSwitch != 0 ? TEXT("stays unseen at the wheel")
+			: TEXT("is shown, standing in his seat (-DriverUnseen=0)"));
+		return UnseenSwitch != 0;
+	}();
+	SetActorHiddenInGame(false);
+	if (Driver)
+	{
+		Driver->SetActorHiddenInGame(bUnseen && !bShowDriverInside);
+	}
+}
+
 void AGTPVehicle::KeepDriverSeated()
 {
 	// Gate 86, long take, 75 to 91 s: a head and a shoulder out of the driver's door, riding with the car at 18 km/h.
@@ -2929,6 +3147,7 @@ void AGTPVehicle::SetParkedAsleep(bool bAsleep)
 		return;
 	}
 	bParkedAsleep = bAsleep;
+	HoldPose(false);
 	USkeletalMeshComponent* Body = GetMesh();
 	if (UChaosWheeledVehicleMovementComponent* Move = GetWheeledMovement())
 	{
@@ -3253,6 +3472,67 @@ void AGTPVehicle::NoteIgnoredImpact(const AActor* OtherActor, float DeltaV, cons
 	IgnoredMaxDeltaV = 0.f;
 }
 
+void AGTPVehicle::JudgeTouch(const AActor& Other, const FVector& At, const FVector& Normal)
+{
+	const bool bPerson = Other.IsA<ACharacter>();
+	const bool bPolice = Other.ActorHasTag(GTPPolice::PoliceTag);
+	const EGTPCrimeKind Kind = bPerson ? EGTPCrimeKind::HitPedestrian : (bPolice ? EGTPCrimeKind::HitPolice : EGTPCrimeKind::HitVehicle);
+	// -CrashFault=0: any touch above 12 km/h, as until 25 December.
+	static const bool bFault = []
+	{
+		int32 Switch = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("CrashFault="), Switch);
+		return Switch != 0;
+	}();
+	if (!bFault)
+	{
+		if (FMath::Abs(GetSpeedKmh()) > 12.f)
+		{
+			ReportPlayerCrime(this, Kind, bPerson);
+		}
+		return;
+	}
+	const float Now = GetWorld() ? static_cast<float>(GetWorld()->GetTimeSeconds()) : 0.f;
+	// After the touch the speeds are those it left: the ones of the start of the frame are asked, unless they are old.
+	const AGTPVehicle* Car = Cast<AGTPVehicle>(&Other);
+	const FVector Mine = Now - VelocityBeforeTime < 0.25f ? VelocityBefore : GetVelocity();
+	const FVector Theirs = Car && Now - Car->VelocityBeforeTime < 0.25f ? Car->VelocityBefore : Other.GetVelocity();
+	// Across the touch, away from this car. A touch from above or below has no side: from middle to middle.
+	const FVector Outwards = At - GetActorLocation();
+	FVector Toward(Normal.X, Normal.Y, 0.0);
+	if (Toward.SizeSquared() < 0.1)
+	{
+		Toward = Other.GetActorLocation() - GetActorLocation();
+	}
+	else if (FVector::DotProduct(Toward, Outwards) < 0.0)
+	{
+		Toward = -Toward;
+	}
+	GTPCarCrash::FTouch Touch;
+	Touch.MineX = static_cast<float>(Mine.X) * 0.01f;
+	Touch.MineY = static_cast<float>(Mine.Y) * 0.01f;
+	Touch.OtherX = static_cast<float>(Theirs.X) * 0.01f;
+	Touch.OtherY = static_cast<float>(Theirs.Y) * 0.01f;
+	Touch.TowardX = static_cast<float>(Toward.X);
+	Touch.TowardY = static_cast<float>(Toward.Y);
+	const GTPCarCrash::FVerdict Verdict = GTPCarCrash::Judge(Touch, bPerson ? GTPCarCrash::EOther::Person : (bPolice ? GTPCarCrash::EOther::Police : GTPCarCrash::EOther::Car));
+	if (Verdict.bCrime)
+	{
+		// Said before the report: who, how hard. The wanted level says what comes of it.
+		if (Now - SmallTouchTime > 0.5f)
+		{
+			SmallTouchTime = Now;
+			GTP_TRACE(LogGTPVehicle, TEXT("crash: a crime, %s run into at %.0f km/h, %.0f of them his"), *Other.GetName(), Verdict.ClosingKmh, Verdict.MineKmh);
+		}
+		ReportPlayerCrime(this, Kind, bPerson);
+	}
+	else if (Verdict.ClosingKmh > 5.f && Now - SmallTouchTime > 0.5f)
+	{
+		SmallTouchTime = Now;
+		GTP_TRACE(LogGTPVehicle, TEXT("crash: no crime, %s touched at %.0f km/h, %.0f of them his"), *Other.GetName(), Verdict.ClosingKmh, Verdict.MineKmh);
+	}
+}
+
 void AGTPVehicle::OnBodyHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
 {
 	// Two bodies of the same car touching each other is no impact.
@@ -3290,16 +3570,10 @@ void AGTPVehicle::OnBodyHit(UPrimitiveComponent* HitComponent, AActor* OtherActo
 			Hit.ImpactNormal.X, Hit.ImpactNormal.Y, Hit.ImpactNormal.Z, NormalImpulse.Size(), GetActorUpVector().Z, GetSpeedKmh());
 	}
 	// Crimes by the player at the wheel: running into people, cars and police.
-	if (OtherActor && State == EGTPVehicleState::Driven && Cast<APlayerController>(GetController()) && FMath::Abs(GetSpeedKmh()) > 12.f)
+	if (OtherActor && State == EGTPVehicleState::Driven && Cast<APlayerController>(GetController())
+		&& (OtherActor->IsA<ACharacter>() || OtherActor->IsA<AGTPVehicle>()))
 	{
-		if (OtherActor->IsA<ACharacter>())
-		{
-			ReportPlayerCrime(this, EGTPCrimeKind::HitPedestrian, true);
-		}
-		else if (OtherActor->IsA<AGTPVehicle>())
-		{
-			ReportPlayerCrime(this, OtherActor->ActorHasTag(GTPPolice::PoliceTag) ? EGTPCrimeKind::HitPolice : EGTPCrimeKind::HitVehicle);
-		}
+		JudgeTouch(*OtherActor, Hit.ImpactPoint, Hit.ImpactNormal);
 	}
 	// Rammed or touched by the player: the traffic driver reacts (GTPTrafficReactLogic.h).
 	if (const AGTPVehicle* Rammer = Cast<AGTPVehicle>(OtherActor))
@@ -3363,6 +3637,15 @@ void AGTPVehicle::OnBodyHit(UPrimitiveComponent* HitComponent, AActor* OtherActo
 		return;
 	}
 	LastImpactTime = Now;
+	// What does not give way under the player's car is named: a bench without a tag stopped it dead and no line said so.
+	if (FixedHitsTold < 20 && Cast<APlayerController>(GetController()) && OtherComp && !OtherCar)
+	{
+		++FixedHitsTold;
+		const UStaticMeshComponent* Fixed = Cast<UStaticMeshComponent>(OtherComp);
+		GTP_TRACE(LogGTPVehicle, TEXT("%s: hit %s of %s at %s, %.0f km/h lost, %.0f km/h now, normal %.2f %.2f %.2f, simulating %d"), *GetName(),
+			*GetNameSafe(Fixed ? Fixed->GetStaticMesh() : nullptr), *GetNameSafe(OtherActor), *Hit.ImpactPoint.ToCompactString(), DeltaV * 0.036f, GetSpeedKmh(),
+			Hit.ImpactNormal.X, Hit.ImpactNormal.Y, Hit.ImpactNormal.Z, OtherComp->IsSimulatingPhysics() ? 1 : 0);
+	}
 	const float HealthBefore = Health;
 	ApplyZoneDamage(ZoneFromWorldLocation(Hit.ImpactPoint), (DeltaV - MinImpactSpeed) * DamagePerImpactSpeed);
 	if (bWrecked && HealthBefore > 0.f)
@@ -3411,6 +3694,7 @@ void AGTPVehicle::ApplyZoneDamage(EGTPDamageZone Zone, float Amount)
 	if (const FName* Morph = DentMorphTargets.Find(Zone))
 	{
 		const float Dent = FullDentDamage > 0.f ? FMath::Clamp(ZoneDamage[Index] / FullDentDamage, 0.f, 1.f) : 1.f;
+		HoldPose(false);
 		GetMesh()->SetMorphTarget(*Morph, Dent);
 	}
 	if (!bGlassBroken[Index] && ZoneDamage[Index] >= GlassBreakDamage)

@@ -55,6 +55,10 @@ One key: **F** on keyboard, **Y** (top face button) on gamepad.
 4. The player takes control of the car; the character is attached to the
    seat (`seat_driver` socket). It stays hidden until we have a seated pose
    for our character (`bShowDriverInside` option).
+   A car that comes back from the traffic's pool or from the far cars keeps
+   its driver unseen too (`AGTPVehicle::ShowPutAwayCar`): until 26/12/2026
+   it showed him, standing in his seat, and his two white legs hung under
+   the floor. `-DriverUnseen=0`: as before.
 
 One animation per case (montage) plugs in without code: when the montage
 exists, its length replaces the default duration.
@@ -799,6 +803,64 @@ Driving among the cars for eight minutes ended in a jam that never cleared: 74 %
 
 On the real lanes, 32 runs of 15 minutes: the player held up for three minutes or more in 3 runs against 32, cars moving 50 % against 30, jams of a minute or more in 2 runs against 9. The model has no walls, no parked cars and no people. Not seen in the game when written. `-TrafficUnjam=0` goes back. Log: "traffic jam: N cars wait for each other...", and the end of the "traffic cars" line.
 
+**The player on foot (25/12).** Ten minutes on foot in the middle of place Bellecour: 15 to 25 % of the cars moving, up to
+28 stopped of 28, no stop at the head of a queue over 35 s. Two causes, read in the log and found again in the model
+(24 % moving, the same lane 192 full):
+
+- Every way round the square goes through the same four junctions in a row, and a junction belonged to one lane at a time.
+  The two lanes of rue de la Barre, side by side for the same way, took turns as if they crossed. Lanes that go on side by
+  side now cross together (`GTPTrafficRoom.h`). `-TrafficTogether=0`: one lane at a time.
+- A car that got out at the end of the queue became a far car, and a far car that came in behind the queue took its part:
+  197 times in the ten minutes. As many came in as got out. A way that has a car every 20 m over 130 m is full: no car is
+  put there, and a far car that reaches one goes elsewhere when the player does not see it. `-TrafficRoom=0`: as before.
+
+In the model, 12 runs of 10 minutes: 57 % moving instead of 24, 11.8 cars moving within 100 m of him instead of 6, never all
+stopped, still 28 on the road. With the player driving, 16 runs of 15 minutes: 50 % instead of 45. The model has no walls, no
+parked cars and no people. Tried there and left out: a driver who takes the emptier of two lanes at a junction. Not compiled nor
+seen in the game when written. The end of the "traffic cars" line counts the three: places left empty on full ways, far cars sent
+elsewhere, cars that crossed side by side.
+
+**A red light in the middle of a crossroads (26/12).** Test drive, place des Cordeliers: four cars waited 21 to 46 s for each
+other in the middle of the crossroads. Nine lanes of the map are links of 5 to 15 m that leave a junction and come to the same
+one. The light of that junction was applied again at their end: a car that came in at the end of the green stopped for the red in
+the middle, gave the junction back, and the other streets came in against it. Such a link now has no light and no line, and its
+car keeps the junction until it is out (`GTPTrafficRoom::IsInside`). `-TrafficInside=0`: as before.
+
+In the model, 16 runs of 15 minutes on foot at each place: at Cordeliers, stops of over 30 s in the crossroads 26 instead of
+170, 66 % of the cars moving instead of 59; on quai Jean Moulin (370, -235 m), 64 % moving instead of 31. On foot at
+Bellecour nothing changes. With the player driving, 32 runs: 58 % moving instead of 54, long stops down by a quarter; but his
+own car stood three minutes or more in three runs instead of two, once for 758 s. That one is not the links' doing: he
+and a car that turned stood nose to nose at another corner, and the model's player never reverses. Not compiled nor seen in the
+game when written. Log: "traffic: no light inside a crossroads (9 short links)".
+
+**Going round the player's car (25/12).** Ten minutes at the wheel: seven moves round something that stands, five given up
+half way. In the log, his car had set off meanwhile in four of the five that were given up, at walking pace in a queue or for
+good. The car beside him held to its plan, found him where it meant to come back, stood 4 s in the other lane, then made the
+queue go back. Now (`GTPGoRound.h`):
+
+- When what it goes round drives off, it lets it go and comes back into the lane behind it, as soon as 4 m of it are free.
+- Held up on its way for a second, it plans again from where it stands.
+
+`go_round_test` plays both ways with his speeds as read in the log, 200 scenes: 3 moves given up instead of 41, and fewer
+cars that touch. `-TrafficLetGo=0`: the plan is kept to. The model has no kerbs, no walls and no people in those scenes. Not
+compiled nor seen in the game when written. Log: "traffic round: ... lets ... go", "... goes on another way", and for one given
+up, what held it; the "traffic cars" line counts them. The fifth one, beside his standing car, is not explained: the log did not
+say what was in the way.
+
+**Standing cars sleep (25/12).** Where everybody runs away, the traffic queues round the player: cars slide without physics
+beyond 90 m of him and get it back within 70, so those with physics went from 4 to 26 while 20 of them stood still. Chaos
+puts a standing car to sleep by itself, but not with a pedal down, and the driver of a stopped car kept his foot on the brake. A
+car of the traffic that has stood for 0.6 s now keeps the handbrake alone (`GTPCarRest.h`, checked by `car_rest_test`): its body
+sleeps, its pose is kept as it is, brake lights stay lit. Anything that touches it wakes it and it is pushed as before. Where
+the handbrake does not hold it, the foot goes back on the brake for 10 s. Police cars are left as they were.
+`-TrafficRest=0`: as before. Log: the "traffic budget" line counts those asleep.
+
+In its first game none slept, in 688 readings of 713. The brake pedal of a traffic car is not the one that backs it
+(`bReverseAsBrake` off), and Chaos then puts the foot brake on by itself in a car that stands with no pedal down: that brake
+woke the body at each frame. On the handbrake alone the option is now on, and with no pedal down it changes nothing else. A new
+log line, "traffic rest: ...", counts the cars that stand, those on the handbrake, those asleep, and why the foot went back on
+the brake (touched, rolled, body still awake). Not compiled nor seen in the game when written.
+
 ### 8.13 Inside the car (24/12)
 
 Seen in the game: with V, the hero's chest hid the road. Two causes: he stood in the seat, through the floor, with the
@@ -817,7 +879,34 @@ camera inside his chest; and our three cars are shells, with neither dashboard n
 
 Not compiled nor seen in the game when written. `-CabinView=0` goes back, `-CabinMesh=0` leaves the cabin out,
 `-DriverPose=0` leaves him standing, `-CabinEyes=X,Y,Z` moves the camera. Log: "cabin: ...", when it is built, then a second
-after the first look inside. No mirror shows a reflection, and the seat is not fitted to him.
+after the first look inside. The seat is not fitted to him.
+
+**Seen in the game on 25/12** (three cars): the road, the wheel and the hands are right. The
+windscreen was covered with pale splinters. They are not broken glass: the panes of our cars are copies of the painted
+windows pushed 4 mm out (section 9.2), a push that folds the finest triangles over, and those face the driver. The panes are no
+longer drawn from inside (`-CabinGlass=0`: as before).
+
+No door, thin lines for pillars, torn edges under the windscreen: the shell of our cars is modelled to be seen from outside.
+From inside its faces look the other way and are not drawn, but for the odd ones. Nothing good can be made of it. While the view is
+inside, the body and the two front doors of the car the cabin comes from (`Body`, `DoorLeft`, `DoorRight`) take its place, at
+the same size and place, painted with the colour of the car (`Paint`): pillars, roof, door cards, bonnet, and mirrors with a
+reflecting material. The car's own shell, glass and wheels are not drawn meanwhile, and the body casts its
+shadow, so the cabin has a roof over it. Outside nothing changes. `-CabinShell=0`: the car's own shell, as before. Log:
+"cabin: round it, SM_Frame_vehCar_vehicle02 and its doors, top 23 cm over the eyes, ..." or "NOT LOADED". Not compiled nor
+seen in the game when written.
+
+**Seen again on 25/12** (five cars): pillars and doors are right. Three faults left:
+
+- The dashboard of the Clio and of the Kangoo was nearly black. On the film the cabin is well lit for 0.9 s, until the borrowed
+  body appears: its shadow did it, and the bright patches by the sill are the sun on the carpet, not holes. That body and its
+  doors now let the light in, as the car's own shell already did while the view is inside. `-CabinLight=0`: as before.
+- The pillars were missing for a moment at the first look, with a drop in frame rate: the engine draws a part once what its
+  materials need is compiled, and only begins when the part is made. The cabin is now read and built, hidden, when the game
+  offers to take the car or when he opens the door. `-CabinAhead=0`: at the first look. Log: "cabin: ..., before anybody drives it".
+- Out of the car the hero stayed in first person. The view from the seat now stays with the cars: on foot he finds the view he
+  had there, and the next car opens on the view last chosen in a car. `-ExitView=0`: as before. Log: "camera: out of the car, ...".
+
+Not compiled nor seen in the game when written.
 
 ## 9. Making a drivable car
 
@@ -880,8 +969,8 @@ car. Known limits:
 - **M1 profile LODs**: generated by Unreal's skeletal mesh reduction on
   import (LOD 1 ≈ 120 k triangles); Blender's decimation breaks the shading
   of these surfaces at that ratio.
-- Logos: painted into the texture by Tripo, kept; their decal version out of
-  Git is still to do.
+- Logos: painted into the texture by Tripo; in the game a plain oval covers
+  each (docs/performance/vehicle-cost.md, section 15; `-CarBadges=0` shows them).
 
 ## 10. Models to generate (proposal sent to the Tripo thread)
 

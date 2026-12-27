@@ -25,6 +25,10 @@ class Perched(unittest.TestCase):
     def test_a_place_next_to_the_edge_of_a_cell_is_found(self):
         self.assertEqual(perched.perched([("e", "T", 149.0, 0.0, 200.0)], [("T", 151.0, 0.0, 0.0)]), [("e", 0.0)])
 
+    def test_far_from_the_square_the_streets_are_left_alone(self):
+        rows = [("W1-01", 465.0, 55761.0, -106.0), ("W1-01", 465.0, -90000.0, -900.0)]
+        self.assertEqual(perched.within(rows), rows[:1])
+
 
 if __name__ == "__main__":
     unittest.main()

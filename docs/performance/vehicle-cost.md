@@ -307,3 +307,67 @@ Fix: `MakeCheap` now switches the blueprint's lights off on traffic cars, puppet
 A car has 1,000 health and loses 0.12 per cm/s of impact above 300 cm/s: wrecking in a single hit takes a speed change of about 310 km/h. Only an infinite-mass body produces that: a ghost car (kinematic, teleported along its lane) brushing a driven car. Hence 0 to 5 wrecks in 90 s with a fixed camera.
 
 Rule: a hit between two AI cars, or from a moving kinematic body, no longer deals damage unless the player's car is one of the two. Walls still damage. `-TrafficCrashDamage=1` restores the old rule. The log names every ignored hit and who caused each wreck.
+
+## 13. Heavy cars leave their finest level sooner (25/12/2026, to measure)
+
+At the slowest place of the drive, one Clio of the traffic was drawn at level 0, 637,728 vertices. Read in the assets:
+
+| Car | Level 0 | Level 1 | Level 2 | Level 3 |
+| --- | --- | --- | --- | --- |
+| Clio (1.49 M triangles; 208 and Kangoo have the same shares and sizes) | up to 11.6 m on foot, 12 m driving | 8 %, about 119,000 | 2.7 %, about 40,000, forced past 20 m | 0.8 %, about 12,000 |
+| City Sample car, two parts (not in the traffic today) | 144,000 vertices | parts from 6.5 and 17 m | from 10 and 35 m | none |
+| City Sample police car, two parts | 172,000 vertices | same kind of sizes | same | none |
+| Parked, static | about 6,500 triangles | half | quarter | eighth |
+
+The distances of City Sample's cars are reckoned for the same radius and are not read in the game.
+
+A mesh of more than 150,000 vertices now leaves its finest level at 6 m from its middle, on foot (`GTPCarLevels.h`, checked by
+`car_levels_test`; 8 m when he aims, since the engine goes by the size on the screen). Only that size is changed, in memory,
+when the first car of the kind starts: no asset changes. The player's car keeps its finest level. In the picture, the
+velocities and the shadows alike: the engine files read here have no level of their own for the shadows of a skinned mesh.
+A second, lighter body for the shadow alone was left out: its shadow would fall on the finer body in stains. In the model, nine
+cars queueing round his go from 3.7 to 2.4 million triangles; what is left is mostly the one car beside the camera.
+
+Our three cars are one surface with one material: they have no inside, engine or underbody to leave out. City Sample's have,
+but their underbody shows in the wheel arches: they are left whole, and the log gives the triangles of each piece.
+
+Switches: `-CarLevels=0` as before, `-CarFine=M` for the distance. Log: "car levels: ..." once per mesh (levels, distances,
+vertices, pieces), then every 5 s the cars drawn by level, the shadows, and which are at their finest. If that is not enough,
+the next step is in the editor: a level of about 25 % between 0 and 1, in the `LODS_` asset of each car, which rebuilds its
+`SKM_` (300 MB each, not in Git: a copy first). Not compiled nor seen in the game when written.
+
+## 14. Lamps lit by day on cars that come back into the picture (25/12/2026)
+
+In a street at 2 pm, 16 cars of 69 had their four lamps on (`GTPEnvironmentSubsystem::FindNewCars` gives them: two headlights,
+one tail light, one for the indicator or reverse). A car past `DrawDistance` leaves the picture, and it came back by
+`SetVisibility(true, true)`, which shows all that is attached to its body: the lamps with it, while the subsystem took them for
+out already. The same call showed again broken windows and bodies hidden on purpose.
+
+`AGTPVehicle::ShowInPicture` now puts out of the picture what was in it, piece by piece, and brings back those pieces only.
+Lamps are left out of it both ways: they belong to those who switch them (the subsystem, the police for its light bar). The
+subsystem also puts right a lamp that something else has switched. By night the lit cars stay within `LitCars` again.
+
+`-CarLampsKept=0`: as before. Log, every 30 s: "car lamps: N cars, N to be lit, N lamps on, N put right since the last line"; by
+day the second and third are 0. Not compiled nor seen in the game when written.
+
+## 15. Treads and plain ovals put on by the code (26/12/2026)
+
+**Holed wheels.** On a picture of a street a wheel showed two thin black sidewalls with the road between them. Read in the
+three source models: the wheels were cut out of a car made as one surface, seen from outside, and there is no tread where the
+wing hid it. The twelve wheels have one on their lower half only, so that each shows its hole at every turn.
+
+**Badges.** They are painted and modelled in the cars, and the brands rule (`docs/qa/brands-rule.md`) keeps them out of any
+build. The models are not in Git and stay as they are.
+
+`UGTPCarTrimSubsystem` puts small pieces on the cars within 30 m of the view (`GTPCarTrim.h`, checked by `car_trim_test`): a
+tread all round each wheel, 4 mm under the modelled one, which still shows where there is one; a plain oval over each badge
+that can be read (Clio and 208 front and rear, Kangoo front), a thin metal rim and a dark dome. They wear the car's own
+material, one point of its textures each: same rubber, same metal, same light. An oval goes in with the dent under it. Left as
+they are: the scribbles of the 208 (edge of the bonnet, right of the tailgate), which spell nothing.
+
+Cost, reckoned and not measured: six draws and about 8,000 triangles per car near the view (each face is there twice, one of
+them culled), no shadow, no ray tracing, one look round every 0.2 s, two cars fitted at most each time.
+
+Switches: `-CarTyres=0` (the holes), `-CarBadges=0` (the badges), `-CarTrimNear=M`. Log: "car trim: ..." at the start, once per
+model (4 treads and 1 or 2 ovals expected, no "NOT THERE" nor "NOT AS MEASURED"), then every 30 s. Checked on the source models
+outside the game: no badge comes through its oval, no hole left at any turn. Not compiled nor seen in the game when written.
