@@ -52,7 +52,7 @@ A unit within 7 m, for three seconds, of a player on foot who gives up: under 5 
 
 **At the wheel, the time to drive on or to get out** (27/12, `-WheelArrest=0`: three seconds under 12 km/h, as before). A
 player stopped in a queue, behind cars, was taken in three seconds. The bar now fills in 6 s with an officer on foot at the
-door (3.5 m), in 12 s with only a police car within 7 m, and under 5 km/h only: at a crawl in a queue he drives. The screen
+door (3.5 m), in 20 s with only a police car within 7 m, and under 5 km/h only: at a crawl in a queue he drives. The screen
 says "Police! Drive on or get out: arrest in N s". It empties as soon as he drives on; getting out he keeps a quarter of it at
 most. The arrests at the wheel of `-GTARun` before that date no longer compare.
 

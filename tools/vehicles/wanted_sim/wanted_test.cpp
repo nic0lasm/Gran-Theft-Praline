@@ -123,7 +123,7 @@ int main()
 		bool Busted = false;
 		for (int I = 0; I < 100 && !Busted; ++I) Busted = S.UpdateArrest(0.1f, AtTheWheel(5.f, 60.f));
 		CHECK(!Busted); // fast car: no arrest
-		for (int I = 0; I < 130 && !Busted; ++I) Busted = S.UpdateArrest(0.1f, AtTheWheel(5.f, 3.f));
+		for (int I = 0; I < 210 && !Busted; ++I) Busted = S.UpdateArrest(0.1f, AtTheWheel(5.f, 3.f));
 		CHECK(Busted);
 		FGTPWantedState Free;
 		for (int I = 0; I < 100; ++I) CHECK(!Free.UpdateArrest(0.1f, OnFoot(2.f, 0.f))); // no stars: never
@@ -131,17 +131,17 @@ int main()
 	{
 		// At the wheel, in a queue at 0 km/h (27 December): the time to drive on or to get out, less with an officer at the door.
 		FGTPArrestLook Queue = AtTheWheel(2.6f, 0.f);
-		CHECK(ArrestedAfter(2, Queue) > 11.8f && ArrestedAfter(2, Queue) < 12.2f);
+		CHECK(ArrestedAfter(2, Queue) > 19.8f && ArrestedAfter(2, Queue) < 20.2f);
 		Queue.NearestOfficerMetres = 2.6f;
 		CHECK(ArrestedAfter(2, Queue) > 5.8f && ArrestedAfter(2, Queue) < 6.2f);
 		Queue.NearestOfficerMetres = 6.f; // on his way, not at the door
-		CHECK(ArrestedAfter(2, Queue) > 11.8f);
+		CHECK(ArrestedAfter(2, Queue) > 19.8f);
 		CHECK(ArrestedAfter(2, AtTheWheel(2.6f, 8.f)) < 0.f); // the queue moves at a crawl
 		CHECK(ArrestedAfter(2, AtTheWheel(8.f, 0.f)) < 0.f);  // nobody near enough
-		// The officer comes to the door half way: what had filled stays, the rest goes twice as fast.
+		// The officer comes to the door half way: what had filled stays, the rest goes faster.
 		FGTPWantedState S;
 		S.ForceStars(2);
-		for (int I = 0; I < 60; ++I) CHECK(!S.UpdateArrest(0.1f, AtTheWheel(5.f, 0.f)));
+		for (int I = 0; I < 100; ++I) CHECK(!S.UpdateArrest(0.1f, AtTheWheel(5.f, 0.f)));
 		CHECK(S.GetArrestProgress() > 0.49f && S.GetArrestProgress() < 0.51f);
 		Queue.NearestOfficerMetres = 2.f;
 		CHECK(S.GetArrestSecondsLeft(Queue) > 2.9f && S.GetArrestSecondsLeft(Queue) < 3.1f);

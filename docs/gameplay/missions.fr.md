@@ -144,8 +144,10 @@ Avec `-Story=1`, la mission d'histoire est jouée comme les autres (donc 12 part
 2. il meurt dans la fuite puis réessaie avec Entrée, et passe les répliques avec la touche ; 3. il s'arrête, se fait arrêter,
 puis réessaie. `-MissionTestTrips=0` : tout droit à chaque fois. `-MissionTestKmh=<n>` : sa vitesse (45), 25 pour quelqu'un
 de lent. Seule : `-Story=1 -MissionTestOnly=story_pralus_van`. À 60 m de chez Nono la police est
-remise à ses trousses s'il l'avait semée, et il attend la fin d'une arrestation avant la partie suivante, pour que la cachette soit vue avec elle. Le temps dit à la fin sépare celui de l'échec voulu. Journal : `mission test: lost in the chase (...)`, `taken up again at
-objective 1`, `heard out in N s, N person(s) there`.
+remise à ses trousses s'il l'avait semée, pour que la cachette soit vue avec elle. Poursuivi, il double une file par la voie
+ou le trottoir libre au lieu d'y attendre (`-MissionTestPass=0` : il y reste ; journal `he passes it on the left`,
+`past the queue`). Il attend la fin d'une arrestation avant la partie suivante. Le temps dit à la fin sépare celui de l'échec
+voulu. Journal : `mission test: lost in the chase (...)`, `taken up again at objective 1`, `heard out in N s, N person(s) there`.
 
 **La voiture d'une mission n'est plus laissée dans une impasse** (25/12). Le troisième contre-la-montre a été perdu contre
 des murs : sa voiture était garée dans la rue qui finit au bord de la carte à l'ouest de la place Bellecour, le nez vers le bout,

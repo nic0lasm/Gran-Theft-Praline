@@ -64,7 +64,7 @@ struct FGTPWantedSettings
 	/** At the wheel: an officer at the door is this near (m) to the middle of the car; how long it then takes, and with a car alone (s). */
 	float DoorRange = 3.5f;
 	float WheelSeconds = 6.f;
-	float WheelCarSeconds = 12.f;
+	float WheelCarSeconds = 20.f;
 	/** Faster than this he drives: at a crawl in a queue he is not told to drive on while he does. */
 	float WheelMaxSpeedKmh = 5.f;
 	/** Out of the car he keeps this much at most of what had filled. */

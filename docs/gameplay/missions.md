@@ -144,7 +144,10 @@ With `-Story=1` the story mission is played with the others (12 plays then, 9 wi
 chase, tries again with Enter, and passes the lines with the key; 3. he stops, is arrested, and tries again.
 `-MissionTestTrips=0`: straight through each time. `-MissionTestKmh=<n>`: how fast he drives (45), 25 for somebody slow. By
 itself: `-Story=1 -MissionTestOnly=story_pralus_van`. 60 m from Nono's the police are put after him again when he had lost
-them, and he waits for the end of an arrest before the next play, so that the hideout is seen with them there. The time said at the end sets apart that of the failure asked for. Log: `mission test: lost in the chase (...)`, `taken up again at objective 1`,
+them, so that the hideout is seen with them there. Chased, he passes a queue by the lane or the pavement that is free instead
+of waiting in it (`-MissionTestPass=0`: he stays; log `he passes it on the left`, `past the queue`). He waits for the end of
+an arrest before the next play. The time said at the end sets apart that of the failure asked for. Log: `mission test: lost in
+the chase (...)`, `taken up again at objective 1`,
 `heard out in N s, N person(s) there`.
 
 **The car of a mission is not left in a dead end** (25/12). The third time trial was lost against walls: its car had been

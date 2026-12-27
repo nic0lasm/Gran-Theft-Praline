@@ -506,17 +506,17 @@ void UGTPStorySubsystem::SetDown(int32 Index, double Away)
 	{
 		return;
 	}
-	const FVector Move(0.0, 0.0, Street - At.Z);
+	const FVector Lift(0.0, 0.0, Street - At.Z);
 	if (AActor* Stand = Actor->GetAttachParentActor())
 	{
-		Stand->AddActorWorldOffset(Move);
+		Stand->AddActorWorldOffset(Lift);
 	}
 	else
 	{
-		Actor->AddActorWorldOffset(Move);
+		Actor->AddActorWorldOffset(Lift);
 	}
 	GTP_TRACE(LogGTPStory, TEXT("story: %s set down again, %.0f cm %s, %.0f m from the player"), *FromStd(Book.People[static_cast<std::size_t>(Standing[Index].Row)].Id),
-		FMath::Abs(Move.Z), Move.Z > 0.0 ? TEXT("up") : TEXT("down"), Away / 100.0);
+		FMath::Abs(Lift.Z), Lift.Z > 0.0 ? TEXT("up") : TEXT("down"), Away / 100.0);
 }
 
 void UGTPStorySubsystem::SendAway(int32 Index)

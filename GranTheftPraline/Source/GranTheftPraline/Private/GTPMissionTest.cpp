@@ -40,6 +40,13 @@ namespace
 	/** In the chase for this long before it goes wrong (s), and how long he waits at most for the police to take him. */
 	constexpr double TripAfter = 8.0;
 	constexpr double LongestArrest = 90.0;
+	/** Past a queue: this much free beside it (m), this fast, this long at most, and not again before that (s). */
+	constexpr float PassRoomM = 18.f;
+	constexpr float PassKmh = 18.f;
+	constexpr double LongestPass = 14.0;
+	constexpr double NextPassAfter = 3.0;
+	/** With the police after him he stops this much further from the car ahead (m), to be able to turn out. */
+	constexpr float PassGapM = 3.5f;
 	/** This near the hideout the police are after him, whatever happened on the way (cm). */
 	constexpr double ChasedInCm = 6000.0;
 	/** The slowing down before a stop (cm/s2). */
@@ -65,6 +72,9 @@ void UGTPMissionTest::Initialize(FSubsystemCollectionBase& Collection)
 		FParse::Value(FCommandLine::Get(), TEXT("MissionTestPatience="), LongestInQueue);
 		FParse::Value(FCommandLine::Get(), TEXT("MissionTestKmh="), DriveKmh);
 		DriveKmh = FMath::Clamp(DriveKmh, 10.f, 90.f);
+		int32 Pass = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("MissionTestPass="), Pass);
+		bPasses = Pass != 0;
 		int32 Trips = 1;
 		FParse::Value(FCommandLine::Get(), TEXT("MissionTestTrips="), Trips);
 		bTrips = Trips != 0;
@@ -202,6 +212,7 @@ void UGTPMissionTest::Over()
 	}
 	GTP_TRACE(LogGTPMissionTest, TEXT("mission test: %d car(s) taken off the road before him, %d of them with the clock running, %d by his own choice after %.0f s in a queue; the first car of the queue stood for: %s; queues waited out: %d, longest %.0f s"),
 		NumTaken, TakenOnClock, NumTaken - TakenOnClock, LongestInQueue, Causes.IsEmpty() ? TEXT("none") : *Causes, QueuesWaited, LongestStood);
+	GTP_TRACE(LogGTPMissionTest, TEXT("mission test: with the police after him, %d queue(s) passed of %d tried"), PassesDone, PassesTried);
 	Go(EPhase::Done);
 	if (bQuit)
 	{
@@ -358,6 +369,36 @@ double UGTPMissionTest::LeaveQueue()
 	return Stood;
 }
 
+float UGTPMissionTest::FreeBeside(const AGTPVehicle& Car, float To) const
+{
+	// A car's box over the height of a kerb, from beside him forwards. Anything in it counts: a wall, a post, a car, a person.
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPMissionTestPass), false, &Car);
+	Params.AddIgnoredActor(Car.GetDriver());
+	const FVector Along = Car.GetActorForwardVector().GetSafeNormal2D();
+	const FVector From = Car.GetActorLocation() + Car.GetActorRightVector().GetSafeNormal2D() * To + Along * 250.0 + FVector(0.0, 0.0, 95.0);
+	constexpr double Reach = 3000.0;
+	FHitResult Hit;
+	const bool bHit = GetWorld()->SweepSingleByObjectType(Hit, From, From + Along * Reach, Along.Rotation().Quaternion(), FCollisionObjectQueryParams(FCollisionObjectQueryParams::InitType::AllObjects),
+		FCollisionShape::MakeBox(FVector(100.0, 105.0, 55.0)), Params);
+	return static_cast<float>(bHit ? Hit.Distance : Reach) / 100.f;
+}
+
+bool UGTPMissionTest::FindWayPast(const AGTPVehicle& Car, float& OutAside) const
+{
+	float Most = PassRoomM;
+	bool bFound = false;
+	for (const float To : {-300.f, 300.f, -380.f, 380.f, -460.f, 460.f})
+	{
+		if (const float Free = FreeBeside(Car, To); Free > Most)
+		{
+			Most = Free;
+			OutAside = To;
+			bFound = true;
+		}
+	}
+	return bFound;
+}
+
 void UGTPMissionTest::DriveTo(AGTPVehicle& Car, const FVector& Goal)
 {
 	const FVector At = Car.GetActorLocation();
@@ -370,6 +411,8 @@ void UGTPMissionTest::DriveTo(AGTPVehicle& Car, const FVector& Goal)
 		QueueSince = 0.0;
 		BackUntil = 0.0;
 		HeldUps = 0;
+		Aside = 0.f;
+		NextPass = 0.0;
 		NextJoin = 0.0;
 		JoinYaw = Yaw;
 		Follower = FGTPLaneFollower();
@@ -398,15 +441,54 @@ void UGTPMissionTest::DriveTo(AGTPVehicle& Car, const FVector& Goal)
 			JoinYaw = static_cast<float>((Join - At).Rotation().Yaw);
 		}
 	}
+	// The police behind and a queue ahead: he does not wait to be arrested (27 December, twice at the same red light).
+	const UGTPWantedComponent* Police = UGTPWantedComponent::Find(this);
+	const bool bChased = bPasses && Police && Police->GetStars() > 0;
+	if (Aside != 0.f)
+	{
+		const double Gone = FVector::Dist2D(At, PassFrom);
+		const bool bPast = Gone > 1000.0 && FreeBeside(Car, -Aside) > PassRoomM;
+		const bool bHeld = LastTime - PassSince > 4.0 && FMath::Abs(Kmh) < 1.f;
+		if (bPast || bHeld || LastTime - PassSince > LongestPass)
+		{
+			PassesDone += bPast ? 1 : 0;
+			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: %s after %.0f m and %.0f s"), bPast ? TEXT("past the queue") : TEXT("NOT past the queue"), Gone / 100.0, LastTime - PassSince);
+			Aside = 0.f;
+			NextPass = LastTime + NextPassAfter;
+		}
+		SlowSince = 0.0;
+	}
+	else if (bChased && Follower.IsActive() && LastTime - AtWheelSince > 3.0 && LastTime >= NextPass && FMath::Abs(Kmh) < 4.f)
+	{
+		NextPass = LastTime + 1.0;
+		AActor* Before = nullptr;
+		UGTPAIDriverComponent::ProbeAhead(&Car, 1000.f, 90.f, &Before);
+		float Beside = 0.f;
+		if (Cast<AGTPVehicle>(Before) && FindWayPast(Car, Beside))
+		{
+			Aside = Beside;
+			PassRight = Car.GetActorRightVector().GetSafeNormal2D();
+			PassSince = LastTime;
+			PassFrom = At;
+			++PassesTried;
+			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: %d star(s) and a queue at %s, he passes it on the %s, %.1f m aside"), Police->GetStars(), *At.ToCompactString(),
+				Beside < 0.f ? TEXT("left") : TEXT("right"), FMath::Abs(Beside) / 100.f);
+		}
+		else if (Cast<AGTPVehicle>(Before))
+		{
+			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: %d star(s) and a queue at %s, no way past it: %.0f m free on the left, %.0f m on the right"), Police->GetStars(), *At.ToCompactString(),
+				FreeBeside(Car, -380.f), FreeBeside(Car, 380.f));
+		}
+	}
 	// Held up: behind the traffic he waits as a player does, unless the clock presses. Else he backs off with the wheels
 	// turned; what still stands there of the traffic then goes, the rest is said.
-	if (LastTime - AtWheelSince > 3.0 && FMath::Abs(Kmh) < 3.f)
+	if (Aside == 0.f && LastTime - AtWheelSince > 3.0 && FMath::Abs(Kmh) < 3.f)
 	{
 		SlowSince = SlowSince <= 0.0 ? LastTime : SlowSince;
 		AActor* Ahead = nullptr;
 		if (LastTime - SlowSince > HeldUpAfter)
 		{
-			UGTPAIDriverComponent::ProbeAhead(&Car, 800.f, 90.f, &Ahead);
+			UGTPAIDriverComponent::ProbeAhead(&Car, 1100.f, 90.f, &Ahead);
 		}
 		AGTPVehicle* Other = Cast<AGTPVehicle>(Ahead);
 		if (Other && WaitsInQueue(*Other))
@@ -457,8 +539,21 @@ void UGTPMissionTest::DriveTo(AGTPVehicle& Car, const FVector& Goal)
 		SlowSince = 0.0;
 	}
 	FGTPDriveCommand Command;
-	const float Free = LastTime - AtWheelSince < 3.0 ? 1000.f : UGTPAIDriverComponent::ProbeAhead(&Car, 3000.f, 80.f, nullptr, true);
-	if (Follower.IsActive() && Follower.Step(At, Yaw, Kmh, FMath::Min(DriveKmh, CapKmh), Free, Command))
+	float Free = LastTime - AtWheelSince < 3.0 ? 1000.f : UGTPAIDriverComponent::ProbeAhead(&Car, 3000.f, 80.f, nullptr, true);
+	if (Aside != 0.f)
+	{
+		// Turning out, the car ahead is before his nose until he is beside it: he stops short of touching only. Once there he
+		// brakes for whatever comes in the way, as on the road.
+		const bool bBeside = FMath::Abs(FVector::DotProduct(At - PassFrom, PassRight)) > 0.7 * FMath::Abs(Aside);
+		Free = bBeside || (Free >= 0.f && Free < 1.5f) ? Free : 1000.f;
+	}
+	else if (bChased && Free >= 0.f && Free < 30.f)
+	{
+		Free = FMath::Max(0.f, Free - PassGapM);
+	}
+	// The lane is followed from as far beside it as he wants to be.
+	const FVector Seen = At - PassRight * Aside;
+	if (Follower.IsActive() && Follower.Step(Seen, Yaw, Kmh, FMath::Min3(DriveKmh, CapKmh, Aside != 0.f ? PassKmh : 1000.f), Free, Command))
 	{
 		Pedals(Car, Command.Throttle, Command.Brake, GTPFlightPedals::SteeringSent(Command.Steering, Kmh), false);
 	}

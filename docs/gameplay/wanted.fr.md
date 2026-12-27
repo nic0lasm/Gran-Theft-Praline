@@ -53,7 +53,7 @@ Une unité à moins de 7 m, pendant trois secondes, d'un joueur à pied qui se r
 
 **Au volant, le temps de repartir ou de descendre** (27/12, `-WheelArrest=0` : trois secondes sous 12 km/h, comme avant).
 Un joueur arrêté dans une file, derrière des voitures, était pris en trois secondes. La barre se remplit maintenant en 6 s
-avec un policier à pied à la portière (3,5 m), en 12 s avec une simple voiture de police à moins de 7 m, sous 5 km/h
+avec un policier à pied à la portière (3,5 m), en 20 s avec une simple voiture de police à moins de 7 m, sous 5 km/h
 seulement : au pas dans une file, il roule. L'écran dit « Police ! Repartez ou descendez : arrestation dans N s ». Elle se vide
 dès qu'il repart ; en descendant il n'en garde qu'un quart au plus. Les arrestations au volant de `-GTARun` d'avant cette
 date ne se comparent plus.

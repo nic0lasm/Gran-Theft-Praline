@@ -23,7 +23,8 @@ class UGTPMissionSubsystem;
  *
  * A mission that is taken up again at a checkpoint (the story) is played three ways, a round each: straight through; with a
  * death in the chase, then Enter on the card; with an arrest, the car stopped until the police have him, then Enter again. Near the hideout the police are put after him
- * again when they had lost him, so that each round shows the hideout with them there.
+ * again when they had lost him, so that each round shows the hideout with them there. With the police after him he does not
+ * stay in a queue: he passes it where a car's width is free beside it, a lane or a pavement with nobody on it.
  * In the second round he also passes every line said to him with the key. -MissionTestTrips=0: straight through each time.
  * -MissionTestKmh=<n> (45): how fast he drives, 25 for somebody slow.
  *
@@ -83,6 +84,10 @@ private:
 	EWalk WalkTo(ACharacter& Character, const FVector& Goal, float RadiusCm);
 	/** The first free way of 80 cm from Towards round; what stands straight ahead is kept in WalkBlocker. */
 	FVector FreeWay(const ACharacter& Character, const FVector& Towards);
+	/** The police after him and a queue before him: the side of it that is free, for a car's width (cm to the right of his lane). False: none. */
+	bool FindWayPast(const AGTPVehicle& Car, float& OutAside) const;
+	/** Metres free beside where he stands, To to the right (cm), the way the car faces. */
+	float FreeBeside(const AGTPVehicle& Car, float To) const;
 	/** One frame at the wheel towards Goal, along the traffic lanes. */
 	void DriveTo(AGTPVehicle& Car, const FVector& Goal);
 	void Pedals(AGTPVehicle& Car, float Throttle, float Brake, float Steering, bool bReverse) const;
@@ -160,6 +165,15 @@ private:
 	double LostAt = 0.0;
 	double TakenUntil = 0.0;
 	double HeardSince = 0.0;
+	/** Passing a queue with the police after him (-MissionTestPass=0: he stays in it): how far aside, until when, and how often. */
+	bool bPasses = true;
+	float Aside = 0.f;
+	double PassSince = 0.0;
+	double NextPass = 0.0;
+	FVector PassFrom = FVector::ZeroVector;
+	FVector PassRight = FVector::RightVector;
+	int32 PassesTried = 0;
+	int32 PassesDone = 0;
 	double NextSkip = 0.0;
 	/** Seconds the clock of the activity leaves him; negative: no clock runs. */
 	float ClockLeft = -1.f;

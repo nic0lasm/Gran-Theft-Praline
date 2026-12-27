@@ -375,7 +375,7 @@ void UGTPWantedComponent::BeginPlay()
 		State.SetForgetSeconds(0.f); // with the old rule of the touches (GTPCarCrash.h)
 	}
 	GTP_TRACE(LogGTPWanted, TEXT("wanted: on foot the police arrest %s"), ArrestStill != 0 ? TEXT("a player who stands still without a fight, or lies there") : TEXT("a player within 7 m whatever he does"));
-	GTP_TRACE(LogGTPWanted, TEXT("wanted: at the wheel the police arrest %s"), WheelArrest != 0 ? TEXT("a player stopped for 6 s with an officer at the door, 12 s with a car beside him") : TEXT("a player stopped for 3 s within 7 m"));
+	GTP_TRACE(LogGTPWanted, TEXT("wanted: at the wheel the police arrest %s"), WheelArrest != 0 ? TEXT("a player stopped for 6 s with an officer at the door, 20 s with a car beside him") : TEXT("a player stopped for 3 s within 7 m"));
 	BindCombat();
 }
 
