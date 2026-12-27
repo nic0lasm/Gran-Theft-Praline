@@ -267,6 +267,23 @@ bool AGTPPedestrian::FacesReady()
 	return bReady;
 }
 
+bool AGTPPedestrian::HeadsKept()
+{
+	static const bool bKept = []()
+	{
+		int32 Asked = 1;
+		GTPCrowdSwitch::Read(TEXT("CrowdHeadsKept"), Asked);
+		return Asked != 0;
+	}();
+	return bKept;
+}
+
+bool AGTPPedestrian::IsHeadLeftBehind() const
+{
+	const UGTPFaceMesh* Own = Cast<UGTPFaceMesh>(FaceComponent);
+	return Own && !bFaceAlive && Own->IsLeftBehind();
+}
+
 bool AGTPPedestrian::TakeFaceCost(double& Game, double& Whole)
 {
 	UGTPFaceMesh::FCost Cost;
@@ -288,11 +305,16 @@ bool AGTPPedestrian::SetFaceAlive(bool bAlive)
 		return bFaceAlive;
 	}
 	bFaceAlive = bWanted;
+	// A part made to spare its pose while nobody sees it asks its own tick whether it was seen. Asleep it has no tick: put
+	// to sleep out of sight, it would be drawn in the pose of that day for good, the head beside the neck. A garment always
+	// sends its own, and so does a face; those that live are few, and in front of the camera.
+	const EVisibilityBasedAnimTickOption Sends = HeadsKept() ? EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones
+		: EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
 	if (UGTPFaceMesh* Own = Cast<UGTPFaceMesh>(FaceComponent))
 	{
 		if (bWanted)
 		{
-			Own->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+			Own->VisibilityBasedAnimTickOption = Sends;
 			// The head is where the body has it in the same frame: the body first.
 			Own->AddTickPrerequisiteComponent(Body);
 			Own->LetGo();
@@ -310,7 +332,7 @@ bool AGTPPedestrian::SetFaceAlive(bool bAlive)
 		return false;
 	}
 	FaceComponent->SetLeaderPoseComponent(nullptr);
-	FaceComponent->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+	FaceComponent->VisibilityBasedAnimTickOption = Sends;
 	// The head is where the body has it in the same frame: the body first.
 	FaceComponent->AddTickPrerequisiteComponent(Body);
 	if (!Cast<UGTPFaceAnim>(FaceComponent->GetAnimInstance()))

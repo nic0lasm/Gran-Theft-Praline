@@ -518,6 +518,14 @@ threads (`UGTPFaceMesh`). One wakes at a time, every half second at most, the ne
 `crowd: faces waking: ...`, with the time of a first pose and how many of the frames that made one were slow.
 `CrowdFacesReady=0`: as before.
 
+**A head stays on its neck** (`CrowdHeadsKept`, 1). Seen once in the pictures of a tour of the square: a man standing with
+his head beside his shoulder. A face that lives was made to spare its pose while nobody sees it, and the engine asks the
+part's own tick whether it was seen. Put to sleep it has no tick any more: the answer stays what it was, and a face put to
+sleep out of sight (all of them at the start, but those in the picture) was drawn in the pose of that moment from then on,
+whatever the body did; a few centimetres on somebody who walks, a head beside the neck on somebody who stands another way. A
+face always sends its pose now, as the garments do. Log: `crowd: heads kept: ...`, with how many faces asleep are drawn in
+an old pose: 0. `CrowdHeadsKept=0`: as before.
+
 **The foot that is down stays where it landed (`GTPFootHold.h`, tested by `tools/pedestrians/foot_hold_test.cpp`).** A foot slipped 4
 to 5 cm a step on average in the films of 26/12, three quarters of it across the way he goes, hardly less with the walks of
 their own: most steps were clean and one in eight slipped by over 10 cm. Those belong to whoever is moved while his loop

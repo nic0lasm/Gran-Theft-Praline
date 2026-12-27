@@ -565,6 +565,14 @@ prêt ; et un visage qui s'éveille calcule sa première pose dans son propre to
 Journal : `crowd: faces waking: ...`, avec le temps d'une première pose et le nombre d'images lentes parmi celles qui en ont
 fait une. `CrowdFacesReady=0` : comme avant.
 
+**Une tête reste sur son cou** (`CrowdHeadsKept`, 1). Vu une fois sur les images d'un tour de la place : un homme debout, la
+tête à côté de l'épaule. Un visage qui vit était réglé pour s'épargner sa pose quand personne ne le voit, et le moteur
+demande au tour de la pièce elle-même si elle a été vue. Endormi, il n'a plus de tour : la réponse reste celle d'avant, et
+un visage endormi hors de vue (tous au démarrage, sauf ceux qui sont dans l'image) était dessiné dans la pose de ce
+moment-là, quoi que fasse le corps ; quelques centimètres sur quelqu'un qui marche, une tête à côté du cou sur quelqu'un qui
+se tient autrement. Un visage envoie maintenant toujours sa pose, comme les habits. Journal : `crowd: heads kept: ...`, avec
+le nombre de visages endormis dessinés dans une vieille pose : 0. `CrowdHeadsKept=0` : comme avant.
+
 **Le pied posé reste où il s'est posé (`GTPFootHold.h`, vérifié par `tools/pedestrians/foot_hold_test.cpp`).** Un pied glissait de 4 à
 5 cm par pas en moyenne dans les films du 26/12, dont les trois quarts en travers de sa marche, et à peine moins avec les
 marches propres à chacun : la plupart des pas étaient nets et un sur huit glissait de plus de 10 cm. Ce sont ceux de

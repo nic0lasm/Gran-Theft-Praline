@@ -130,6 +130,10 @@ public:
 	static bool FacesLive();
 	/** All a living face needs is made with the body, its first pose on the animation threads (CrowdFacesReady=0: all when it wakes). */
 	static bool FacesReady();
+	/** A face asleep is drawn where the body has the head, even one put to sleep out of sight (CrowdHeadsKept=0: as before). */
+	static bool HeadsKept();
+	/** His face is asleep and drawn in an old pose: the head may be beside the neck. For the log. */
+	bool IsHeadLeftBehind() const;
 	/** What the last first pose of his face cost (ms), once: of the game thread, and until it was there. */
 	bool TakeFaceCost(double& Game, double& Whole);
 	/** What a living face is made of at its level, for the log. */

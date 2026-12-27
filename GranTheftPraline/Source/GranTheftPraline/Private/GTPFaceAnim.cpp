@@ -162,6 +162,13 @@ void UGTPFaceMesh::Follow(USkinnedMeshComponent* Body)
 	}
 }
 
+bool UGTPFaceMesh::IsLeftBehind() const
+{
+	// The engine's own condition, in USkinnedMeshComponent::SendRenderDynamicData_Concurrent.
+	return LeaderPoseComponent.IsValid() && !IsComponentTickEnabled() && !bRecentlyRendered
+		&& VisibilityBasedAnimTickOption != EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+}
+
 bool UGTPFaceMesh::TakeCost(FCost& Out)
 {
 	if (!bCost)

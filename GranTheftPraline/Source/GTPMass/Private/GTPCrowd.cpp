@@ -3946,6 +3946,15 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: faces waking: %s; the first pose takes %.2f ms of the game thread on average (%.2f at most), it is there after %.2f (%.2f at most); %d of the %d frames that made one were under 58 a second; %d faces made one at the start, there after %.2f ms (%.2f at most)"),
 				AGTPPedestrian::FacesReady() ? TEXT("prepared, one at a time") : TEXT("all at once (CrowdFacesReady=0)"), WakesTimed > 0 ? WakeSum / WakesTimed : 0.0, SlowestWake,
 				WakesTimed > 0 ? WakeWhole / WakesTimed : 0.0, SlowestWhole, SlowWakes, WakesTimed, AheadTimed, AheadTimed > 0 ? AheadSum / AheadTimed : 0.0, SlowestAhead);
+			int32 HeadsAsleep = 0, HeadsBehind = 0;
+			for (const AGTPPedestrian* Whose : NearActors)
+			{
+				HeadsAsleep += Whose && Whose->GetFace() && !Whose->IsFaceAlive() ? 1 : 0;
+				HeadsBehind += Whose && Whose->IsHeadLeftBehind() ? 1 : 0;
+			}
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: heads kept: %s; %d faces asleep now, %d of them drawn in an old pose%s"),
+				AGTPPedestrian::HeadsKept() ? TEXT("on") : TEXT("off (CrowdHeadsKept=0)"), HeadsAsleep, HeadsBehind,
+				HeadsBehind > 0 ? TEXT(": A HEAD MAY BE BESIDE ITS NECK") : TEXT(""));
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: street things: %s; %d known around the player in %d squares, looking for them takes %.2f ms at most; %d people beside their line for one now, %d without a way past; %d drawn within one now (most at once %d)"),
 				bThings ? TEXT("walked round") : TEXT("walked through (-CrowdThings=0)"), static_cast<int32>(StreetScan.GetStore().Num()), static_cast<int32>(StreetScan.GetStore().NumSquares()),
 				StreetScan.GetSlowest(), GoingRoundThing, NoWayPastThing, DrawnInThing, MostDrawnInThing);
