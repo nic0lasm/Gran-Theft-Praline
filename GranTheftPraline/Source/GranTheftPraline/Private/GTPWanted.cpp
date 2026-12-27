@@ -2832,6 +2832,23 @@ void AGTPPoliceDirector::RemoveOfficer(int32 Index, UGTPWantedComponent& Wanted)
 	Officers.RemoveAtSwap(Index);
 }
 
+void AGTPPoliceDirector::SendAllAway()
+{
+	const int32 Cars = Units.Num(), OnFoot = Officers.Num();
+	for (int32 Index = Units.Num() - 1; Index >= 0; --Index)
+	{
+		RemoveUnit(Index);
+	}
+	if (UGTPWantedComponent* Wanted = UGTPWantedComponent::Find(this))
+	{
+		for (int32 Index = Officers.Num() - 1; Index >= 0; --Index)
+		{
+			RemoveOfficer(Index, *Wanted);
+		}
+	}
+	GTP_TRACE(LogGTPWanted, TEXT("police: all sent away, %d car(s), %d on foot"), Cars, OnFoot);
+}
+
 void AGTPPoliceDirector::DropLeftOfficers(UGTPWantedComponent& Wanted, const APawn& Player, float DeltaSeconds)
 {
 	for (int32 Index = Officers.Num() - 1; Index >= 0; --Index)

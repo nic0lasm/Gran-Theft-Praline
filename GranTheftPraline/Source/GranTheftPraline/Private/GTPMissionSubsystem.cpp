@@ -295,6 +295,64 @@ bool UGTPMissionSubsystem::RetryMission()
 	return bOk;
 }
 
+void UGTPMissionSubsystem::LosePolice()
+{
+	if (UGTPWantedComponent* Wanted = UGTPWantedComponent::Find(this))
+	{
+		GTP_TRACE(LogGTPMission, TEXT("mission: hidden, the police lose him at %d star(s), %s"), Wanted->GetStars(), Wanted->IsSeenNow() ? TEXT("seen") : TEXT("not seen"));
+		Wanted->ClearWanted();
+	}
+}
+
+void UGTPMissionSubsystem::FallCurtain(FName TextKey)
+{
+	const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	CurtainText = TextKey;
+	CurtainCar = PC ? Cast<AGTPVehicle>(PC->GetPawn()) : nullptr;
+	Curtain.Fall();
+	if (AGTPVehicle* Car = CurtainCar.Get())
+	{
+		Car->DisableInput(nullptr);
+		Car->SetScriptedDriveInput(0.f, 0.f, 0.f, true);
+	}
+}
+
+void UGTPMissionSubsystem::TendCurtain(float DeltaTime)
+{
+	if (!Curtain.IsOn())
+	{
+		return;
+	}
+	if (Curtain.Tick(DeltaTime))
+	{
+		LosePolice();
+		if (TActorIterator<AGTPPoliceDirector> Police(GetWorld()); Police)
+		{
+			Police->SendAllAway();
+		}
+	}
+	if (!Curtain.IsOn())
+	{
+		LiftCurtain();
+	}
+	else if (AGTPVehicle* Car = CurtainCar.Get(); Car && Car->GetDriver())
+	{
+		Car->SetScriptedDriveInput(0.f, 0.f, 0.f, true);
+	}
+}
+
+void UGTPMissionSubsystem::LiftCurtain()
+{
+	Curtain.Stop();
+	if (AGTPVehicle* Car = CurtainCar.Get())
+	{
+		// Whoever is at its wheel by now: its pedals answer again.
+		Car->EnableInput(nullptr);
+		Car->SetScriptedDriveInput(0.f, 0.f, 0.f, false);
+	}
+	CurtainCar.Reset();
+}
+
 void UGTPMissionSubsystem::AbortMission()
 {
 	if (Runner)
@@ -309,6 +367,7 @@ void UGTPMissionSubsystem::AbortMission()
 		{
 			Story->StopTalking();
 		}
+		LiftCurtain();
 		UnheardDialogues.Reset();
 		Runner->Abort();
 		Execute(Runner->TakeCommands());
@@ -459,7 +518,8 @@ GTPMission::FContext UGTPMissionSubsystem::BuildContext()
 #endif
 	if (const UGTPWantedComponent* Wanted = UGTPWantedComponent::Find(this))
 	{
-		Ctx.Stars = Wanted->GetStars();
+		// Behind the curtain they have lost him already.
+		Ctx.Stars = Curtain.IsOn() ? 0 : Wanted->GetStars();
 	}
 	if (const AGTPVehicle* Car = Cast<AGTPVehicle>(Pawn))
 	{
@@ -558,6 +618,7 @@ void UGTPMissionSubsystem::Tick(float DeltaTime)
 	{
 		ReportEvent(TEXT("dialogue.done"), Dialogue);
 	}
+	TendCurtain(DeltaTime);
 	const GTPMission::FContext Ctx = BuildContext();
 	Runner->Tick(DeltaTime, Ctx);
 	Execute(Runner->TakeCommands());
@@ -724,10 +785,13 @@ void UGTPMissionSubsystem::Execute(const std::vector<GTPMission::FCommand>& Comm
 			}
 			break;
 		case ECommand::LosePolice:
-			if (UGTPWantedComponent* Wanted = UGTPWantedComponent::Find(this))
+			if (Command.Key.empty())
 			{
-				GTP_TRACE(LogGTPMission, TEXT("mission: hidden, the police lose him at %d star(s), %s"), Wanted->GetStars(), Wanted->IsSeenNow() ? TEXT("seen") : TEXT("not seen"));
-				Wanted->ClearWanted();
+				LosePolice();
+			}
+			else
+			{
+				FallCurtain(FName(*ToFString(Command.Key)));
 			}
 			break;
 		case ECommand::StartDialogue:
@@ -783,6 +847,7 @@ void UGTPMissionSubsystem::Execute(const std::vector<GTPMission::FCommand>& Comm
 			{
 				Story->StopTalking();
 			}
+			LiftCurtain();
 			OnFailed.Broadcast(ResultReason);
 			break;
 		}

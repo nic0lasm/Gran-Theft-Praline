@@ -310,6 +310,22 @@ void GTPHudMissions::Draw(UCanvas* Canvas, const APlayerController* Controller, 
 	{
 		return;
 	}
+	if (const float Dark = Missions->GetDarkness(); Dark > 0.f)
+	{
+		FCanvasTileItem Tile(FVector2D::ZeroVector, FVector2D(Canvas->ClipX, Canvas->ClipY), FLinearColor(0.f, 0.f, 0.f, Dark));
+		Tile.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(Tile);
+		if (Dark > 0.5f)
+		{
+			const float Px = FMath::Max(Scale, LeastTextScale);
+			TArray<FHudLine> Lines;
+			AddWrapped(Lines, Controller, Loc(Missions->GetCurtainText()), TitlePx * Px, FLinearColor::White, Canvas->ClipX * 0.6f);
+			const FVector2D Size = PanelSize(Controller, Lines, 0.f, Px);
+			DrawLines(Canvas, Controller, Lines, FVector2D((Canvas->ClipX - Size.X) * 0.5, Canvas->ClipY * 0.42), Size, 0.f, Px);
+			DrawSaid(Canvas, Controller, Scale);
+			return;
+		}
+	}
 	DrawSaid(Canvas, Controller, Scale);
 	const float CentreX = Canvas->ClipX * 0.5f;
 	const float TextScale = FMath::Max(Scale, LeastTextScale);
@@ -460,6 +476,10 @@ bool GTPHudMissions::HandleKey(APlayerController* Controller, const FKey& Key)
 			return true;
 		}
 	}
+	if (Missions->IsBehindCurtain() && (Key == EKeys::F || Key == EKeys::Gamepad_FaceButton_Top || Key == EKeys::Tab || Key == EKeys::Gamepad_LeftShoulder))
+	{
+		return true; // Neither out of the car nor a weapon in the dark.
+	}
 	if (Missions->HasActiveMission() && (Key == EKeys::BackSpace || Key == EKeys::Gamepad_DPad_Left))
 	{
 		// Twice within three seconds: a key touched by mistake does not lose what he has done.
@@ -486,6 +506,12 @@ bool GTPHudMissions::HandleKey(APlayerController* Controller, const FKey& Key)
 	return false;
 }
 
+bool GTPHudMissions::HidesAll(const UWorld* World)
+{
+	const UGTPMissionSubsystem* Missions = World ? UGTPMissionSubsystem::Get(World) : nullptr;
+	return Missions && Missions->GetDarkness() > 0.5f;
+}
+
 bool GTPHudMissions::TellsDeath(const UWorld* World)
 {
 	const UGTPMissionSubsystem* Missions = World ? UGTPMissionSubsystem::Get(World) : nullptr;
@@ -497,6 +523,7 @@ bool GTPHudMissions::TellsDeath(const UWorld* World)
 void GTPHudMissions::Update(const UWorld*, const APlayerController*) {}
 void GTPHudMissions::Draw(UCanvas*, const APlayerController*, float) {}
 bool GTPHudMissions::HandleKey(APlayerController*, const FKey&) { return false; }
+bool GTPHudMissions::HidesAll(const UWorld*) { return false; }
 bool GTPHudMissions::TellsDeath(const UWorld*) { return false; }
 
 #endif

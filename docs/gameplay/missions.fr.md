@@ -59,8 +59,9 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
   rues finies : le vol se fait donc sur la camionnette.
 - **Objectifs** : 1. parler à Lulu. 2. aller rue Édouard-Herriot (point de reprise). 3. voler la camionnette. 4. semer la
   police, deux étoiles. 5. livrer rue de la Barre, sans étoile. 6. descendre et parler à Lulu. 1 200 €, payés une fois par passage.
-- **Semer la police** : arrêter la camionnette chez Nono, à moins de 10 m du point et sous 12 km/h pendant 2 s : la police
-  le perd, qu'elle le voie ou non. Ou bien se cacher seul hors de leur vue, comme partout. La règle est écrite à l'écran.
+- **Semer la police** : arrêter la camionnette chez Nono, à moins de 10 m du point et sous 12 km/h pendant 2 s. L'image
+  devient noire 5 s (« Nono baisse son rideau de fer et change les plaques. Un quart d'heure plus tard... », `hide_text`) ; dans
+  le noir, les étoiles tombent et la police s'en va, qu'elle l'ait vu ou non. Ou bien se cacher seul hors de leur vue, comme partout. La règle est écrite à l'écran.
   Une étoile gagnée pendant la livraison ramène chez Nono.
 - **Échec** : arrêté, mort, camionnette détruite, sous 20 % de santé ou laissée à plus de 150 m pendant 25 s. Réessayer
   reprend au vol, avec une camionnette à sa place. Pas de chronomètre. Une partie quittée en cours est reproposée depuis Lulu.

@@ -330,6 +330,9 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 
+	/** All of them, cars and officers, are gone at once, wherever they are: only while the player's picture is dark (missions). */
+	void SendAllAway();
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

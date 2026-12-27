@@ -59,8 +59,9 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
   streets yet, so it is the van that is stolen.
 - **Objectives**: 1. talk to Lulu. 2. go to rue Édouard-Herriot (checkpoint). 3. steal the van. 4. lose the police, two
   stars. 5. deliver in rue de la Barre, with no star. 6. get out and talk to Lulu. 1,200 €, paid once a run.
-- **Losing the police**: stop the van at Nono's, within 10 m of the point and under 12 km/h for 2 s: the police lose him,
-  seen or not. Or hide out of their sight, as everywhere. The rule is written on the screen. A star earned during the delivery
+- **Losing the police**: stop the van at Nono's, within 10 m of the point and under 12 km/h for 2 s. The picture goes dark
+  for 5 s ("Nono pulls down his shutter and swaps the plates. A quarter of an hour later...", `hide_text`); in the dark the stars
+  fall and the police leave, whether they saw him or not. Or hide out of their sight, as everywhere. The rule is written on the screen. A star earned during the delivery
   leads back to Nono.
 - **Failure**: arrested, dead, van destroyed, under 20 % health or left over 150 m away for 25 s. Retry takes up the theft
   again, with a van in its place. No clock. A game left in the middle offers it again from Lulu.

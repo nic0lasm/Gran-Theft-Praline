@@ -445,6 +445,7 @@ inline std::vector<std::string> MissingStringKeys(const FTables& Tables, const s
 		{
 			Need(Objective.HintKey);
 			Need(Objective.ParamStr("wanted_hint"));
+			Need(Objective.ParamStr("hide_text"));
 		}
 	}
 	return std::vector<std::string>(Missing.begin(), Missing.end());

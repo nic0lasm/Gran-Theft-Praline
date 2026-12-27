@@ -27,6 +27,9 @@ namespace GTPHudMissions
 
 	void Draw(UCanvas* Canvas, const APlayerController* Controller, float Scale);
 
+	/** The picture is dark while the police lose him (hide_text): nothing else is to be drawn over it. */
+	bool HidesAll(const UWorld* World);
+
 	/** An activity was lost by the player's death: its result card says so itself. */
 	bool TellsDeath(const UWorld* World);
 

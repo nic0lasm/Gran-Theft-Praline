@@ -589,6 +589,10 @@ void UGTPMissionTest::StepPlay(UGTPMissionSubsystem& Missions, APawn& Pawn)
 		Finish(false, TEXT("never ends"));
 		return;
 	}
+	if (Missions.IsBehindCurtain())
+	{
+		return; // the picture is dark, he has no pedals
+	}
 	if (Missions.IsTalking())
 	{
 		// He listens; every other round he passes the lines with the key.

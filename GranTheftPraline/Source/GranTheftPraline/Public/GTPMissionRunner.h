@@ -61,7 +61,7 @@ enum class ECommand
 	ClearWaypoint,
 	/** Make the player wanted: Amount stars at least (through the police API, ReportCrime). */
 	EnsureStars,
-	/** The police lose the player: he is hidden. */
+	/** The police lose the player: he is hidden. Key: what is written over the dark picture meanwhile (hide_text), empty for none. */
 	LosePolice,
 	/** Make sure a vehicle tagged Key exists near zone Extra. */
 	SpawnVehicle,
@@ -271,7 +271,7 @@ public:
 		}
 		if (Hides(Objective, Ctx, Dt))
 		{
-			Emit(ECommand::LosePolice, std::string());
+			Emit(ECommand::LosePolice, Objective.ParamStr("hide_text"));
 			Say(Objective, "done_hideout");
 			HideTime = 0.f;
 			if (Objective.Type == EObjectiveType::LoseWanted)

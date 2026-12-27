@@ -521,7 +521,7 @@ static void TestVan(const std::string& Dir)
 	R.Tick(1.f, Ctx);
 	R.Tick(1.1f, Ctx);
 	Out = R.TakeCommands();
-	CHECK(R.GetObjectiveIndex() == 4 && Has(Out, ECommand::LosePolice));
+	CHECK(R.GetObjectiveIndex() == 4 && Has(Out, ECommand::LosePolice) && Get(Out, ECommand::LosePolice)->Key == "mission.van.curtain");
 	CHECK(Get(Out, ECommand::StartDialogue)->Key == "dlg_van_plates");
 	CHECK(Get(Out, ECommand::SetWaypoint)->Key == "z_van_end");
 	// A new star on the way: nobody takes the van, the way goes back to the hideout, which works again.
@@ -662,6 +662,17 @@ static void TestLinePlayer()
 	P.Start("d", {2.f}, true);
 	P.Stop();
 	CHECK(!P.IsOn() && !P.Tick(5.f));
+
+	FCurtain Curtain;
+	CHECK(!Curtain.IsOn() && !Curtain.Tick(1.f) && Curtain.Darkness() == 0.f);
+	Curtain.Fall();
+	CHECK(!Curtain.Tick(0.3f) && Curtain.Darkness() > 0.4f && Curtain.Darkness() < 0.6f);
+	CHECK(Curtain.Tick(0.4f) && Curtain.Darkness() == 1.f);
+	CHECK(!Curtain.Tick(1.f) && Curtain.Darkness() == 1.f); // told once
+	CHECK(!Curtain.Tick(FCurtain::Down - 0.8f) && Curtain.IsOn() && Curtain.Darkness() < 1.f);
+	CHECK(!Curtain.Tick(1.f) && !Curtain.IsOn() && Curtain.Darkness() == 0.f);
+	Curtain.Fall();
+	CHECK(Curtain.Tick(60.f) && !Curtain.IsOn()); // one long frame: what is to be done is done all the same
 
 	FBook Bad;
 	LoadDialogues("dialogue_id,index,speaker,text_key,gesture,seconds\na,0,x,k,talk,0\na,2,x,k,,0\nb,0,,k,,0\nc,0,x,k,dance,0\n", Bad);

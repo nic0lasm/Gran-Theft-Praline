@@ -279,4 +279,55 @@ private:
 	float Shown = 0.f;
 	bool bWaitedFor = false;
 };
+
+/**
+ * The picture goes dark, stays so while something is done that is not shown, and comes back. It lasts what it lasts whatever
+ * happens in the game: it cannot stay down.
+ */
+class FCurtain
+{
+public:
+	static constexpr float Falls = 0.6f;
+	static constexpr float Down = 3.6f;
+	static constexpr float Rises = 0.8f;
+
+	void Fall()
+	{
+		At = 0.f;
+		bTold = false;
+	}
+	void Stop() { At = -1.f; }
+	bool IsOn() const { return At >= 0.f; }
+
+	/** True once, when all is dark: the time to do what is not to be seen. */
+	bool Tick(float Dt)
+	{
+		if (!IsOn())
+		{
+			return false;
+		}
+		At += Dt;
+		const bool bDark = !bTold && At >= Falls;
+		bTold = bTold || bDark;
+		if (At >= Falls + Down + Rises)
+		{
+			Stop();
+		}
+		return bDark;
+	}
+
+	/** 0: the picture as it is; 1: black. */
+	float Darkness() const
+	{
+		if (!IsOn())
+		{
+			return 0.f;
+		}
+		return At < Falls ? At / Falls : At < Falls + Down ? 1.f : std::max(0.f, 1.f - (At - Falls - Down) / Rises);
+	}
+
+private:
+	float At = -1.f;
+	bool bTold = false;
+};
 } // namespace GTPDialogue

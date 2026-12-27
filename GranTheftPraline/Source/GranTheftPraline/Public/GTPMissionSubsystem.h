@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "GTPDialogue.h"
 #include "GTPMissionRunner.h"
 #include "GTPVehicle.h"
 #include "GTPMissionSubsystem.generated.h"
@@ -68,6 +69,10 @@ public:
 	int32 GetObjectiveIndex() const { return Runner ? Runner->GetObjectiveIndex() : 0; }
 	/** Somebody speaks to him and the mission waits for the end of it. */
 	bool IsTalking() const { return Runner && Runner->IsTalking(); }
+	/** He is hidden and the picture is dark meanwhile: how dark, 0 to 1, and what is written on it. */
+	float GetDarkness() const { return Curtain.Darkness(); }
+	bool IsBehindCurtain() const { return Curtain.IsOn(); }
+	FName GetCurtainText() const { return CurtainText; }
 	/** Lost now, it would be taken up again at a checkpoint further than its start. */
 	bool RetriesAtCheckpoint() const;
 	/** What the player has to do now, for the automatic player. */
@@ -150,6 +155,14 @@ private:
 	FName MissionCarTag;
 	/** Where it was put (cm). */
 	FVector MissionCarSpot = FVector::ZeroVector;
+	/** The police lose him behind a dark picture: his car stands and he has no pedals, then they are gone. */
+	void FallCurtain(FName TextKey);
+	void TendCurtain(float DeltaTime);
+	void LiftCurtain();
+	void LosePolice();
+	GTPDialogue::FCurtain Curtain;
+	FName CurtainText;
+	TWeakObjectPtr<AGTPVehicle> CurtainCar;
 	/** Dialogues that could not be played: told as over at the next frame, so that the mission goes on. */
 	TArray<FName> UnheardDialogues;
 	TArray<TWeakObjectPtr<AGTPVehicle>> LeftCars;
