@@ -170,7 +170,7 @@ int main()
 		Check(North.bFound && std::fabs(North.DistanceCm - 321.f) < 3.f, "a car that faces north: the pavement on the east side, 3.2 m from it");
 		const float Shift = GTPKerbSide::ToKerb(North, 92.f, 25.f, 200.f);
 		Check(std::fabs(Shift - 104.f) < 4.f, "it goes a metre further, 25 cm from the kerb");
-		const GTPWalk::FPoint Man = GTPKerbSide::StandsOn(North, 0.f, 100.f);
+		const GTPWalk::FPoint Man = GTPKerbSide::StandsOn(North, 92.f, 0.f, 100.f);
 		Check(Man.X > 4580.f + Shift + 92.f + 100.f && Man.X < 5050.f && std::fabs(Man.Y - 43800.f) < 5.f, "the driver stands on the pavement, clear of the car and of the wall");
 		const GTPKerbSide::FPavement South = GTPKerbSide::RightOf(Walkways, {4200.f, 43700.f}, 90.f, 700.f);
 		Check(South.bFound && South.Middle.X < 3950.f && South.Away.X < -0.9f, "a car that faces south: the pavement on the west side");
@@ -179,6 +179,12 @@ int main()
 		Check(GTPKerbSide::ToKerb(GTPKerbSide::FPavement(), 92.f, 25.f, 200.f) == 0.f, "no pavement known: it stays where it is");
 		const GTPKerbSide::FPavement Close = GTPKerbSide::RightOf(Walkways, {4800.f, 43700.f}, -90.f, 700.f);
 		Check(Close.bFound && GTPKerbSide::ToKerb(Close, 92.f, 25.f, 200.f) == 0.f, "half on the pavement already: it stays there");
+		// The first game played (27 December): the van stood on the walkway's own line, 2 cm to its left, and no pavement was found.
+		const GTPKerbSide::FPavement On = GTPKerbSide::RightOf(Walkways, {4903.f, 43701.f}, -90.f, 700.f);
+		Check(On.bFound && std::fabs(On.DistanceCm) < 5.f && GTPKerbSide::ToKerb(On, 92.f, 25.f, 200.f) == 0.f, "on the pavement's middle line: found, and it stays there");
+		const GTPWalk::FPoint Beside = GTPKerbSide::StandsOn(On, 92.f, 0.f, 100.f);
+		Check(Beside.X > 4903.f + 92.f + 40.f && Beside.X < 5060.f, "its driver stands clear of it, on the side of the fronts");
+		Check(!GTPKerbSide::RightOf(Walkways, {5080.f, 43700.f}, -90.f, 700.f).bFound, "past the pavement: none on the right");
 	}
 
 	std::printf("%d failure(s)\n", Failures);

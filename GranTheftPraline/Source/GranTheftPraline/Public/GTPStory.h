@@ -19,7 +19,7 @@ struct FGTPCharacterLook
 {
 	uint32 Number = 1;
 	bool bWoman = false;
-	/** Where he stands (cm); the height comes back, on the ground. */
+	/** Where he stands (cm). */
 	FVector Where = FVector::ZeroVector;
 	/** The loop of somebody who stands, for his skeleton. */
 	UAnimSequenceBase* Idle = nullptr;
@@ -27,6 +27,9 @@ struct FGTPCharacterLook
 
 /** Dresses a character of the story as somebody of the crowd. False when nothing could be put on. */
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FGTPDressCharacter, AGTPPedestrian* /*Person*/, FGTPCharacterLook& /*Look*/);
+
+/** The street at a place, near the player: its height comes back (cm). False: what is there is not the street, and the height is that of the player's. */
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FGTPStreetGround, const FVector& /*Where*/, float& /*OutZ*/);
 
 /**
  * The story told over the missions (docs/gameplay/missions.md): the lines said, one after the other as subtitles, and the
@@ -36,7 +39,7 @@ DECLARE_DELEGATE_RetVal_TwoParams(bool, FGTPDressCharacter, AGTPPedestrian* /*Pe
  * Nobody is there but within PersonNear of the player, and nothing is done when no mission needs anybody. Nobody of the
  * story can be hurt: cars and bullets go through him, only somebody on foot is stopped by him.
  *
- * -Story=0: no story mission is offered and none of this exists. Log: "story: ...".
+ * Offered or not by Story in DefaultGame.ini; -Story=1 and -Story=0 win. At 0 none of this exists. Log: "story: ...".
  */
 UCLASS()
 class GRANTHEFTPRALINE_API UGTPStorySubsystem : public UTickableWorldSubsystem
@@ -55,6 +58,8 @@ public:
 
 	/** Who dresses the people: bound by the crowd (GTPMass), which this module does not know. */
 	static FGTPDressCharacter& Dresser();
+	/** Who knows the ground: the crowd too. */
+	static FGTPStreetGround& Ground();
 
 	/** The lines of a dialogue from now on, in place of those being said. bWaitedFor: the mission waits for their end. False: no such dialogue. */
 	bool Play(FName Dialogue, bool bWaitedFor);
@@ -86,6 +91,8 @@ private:
 		float Yaw = 0.f;
 		float HeadYaw = 0.f;
 		bool bTurns = false;
+		/** The ground under him was looked at from near: he stays at this height. */
+		bool bFirm = false;
 		GTPFaceLife::FLife Face;
 		/** The car he stands beside, for who has his place there. */
 		TWeakObjectPtr<const AGTPVehicle> Car;
@@ -99,6 +106,8 @@ private:
 	void TendPeople(const FVector& Player);
 	void Bring(int32 Row, const FVector& Player);
 	void SendAway(int32 Index);
+	/** Up or down to the street, looked at again as the player comes: from afar it may not all have been there. */
+	void SetDown(int32 Index, double Away);
 	/** Beside the car, on the side away from the road, where he stands in nothing. */
 	bool PlaceAtCar(const AGTPVehicle& Car, FVector& OutWhere, float& OutYaw);
 	/** The lamp of who waits by a wall: on the wall behind him, with a little of it on his face. Gone with him. */
@@ -117,5 +126,7 @@ private:
 	TArray<FStanding> Standing;
 	/** Rows of people who could not be dressed: not tried again and again. */
 	TSet<int32> GivenUp;
+	/** Rows of people who wait for the street to be there. */
+	TSet<int32> NoStreet;
 	float TendTimer = 0.f;
 };

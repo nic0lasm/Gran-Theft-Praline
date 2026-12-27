@@ -20,7 +20,10 @@ namespace GTPKerbSide
 		float WidthCm = 0.f;
 	};
 
-	/** The nearest pavement on the right of a car that stands at Car and faces YawDegrees, within WithinCm of its middle. */
+	/**
+	 * The nearest pavement on the right of a car that stands at Car and faces YawDegrees, within WithinCm of its middle. The
+	 * middle line may pass under the car: parked with its wheels on a narrow pavement, it stands on that line, and none was found.
+	 */
 	inline FPavement RightOf(const GTPWalk::FGraph& Walkways, const GTPWalk::FPoint& Car, float YawDegrees, float WithinCm)
 	{
 		FPavement Out;
@@ -53,7 +56,7 @@ namespace GTPKerbSide
 				const float ToX = On.X - Car.X, ToY = On.Y - Car.Y;
 				const float Aside = ToX * RightX + ToY * RightY;
 				const float Along = std::fabs(ToX * RightY - ToY * RightX);
-				if (Aside <= 0.f || Aside >= Best || Along > 200.f)
+				if (Aside <= -0.5f * Edge.Width || Aside >= Best || Along > 200.f)
 				{
 					continue;
 				}
@@ -74,10 +77,14 @@ namespace GTPKerbSide
 		return Pavement.bFound ? std::clamp(Pavement.DistanceCm - 0.5f * Pavement.WidthCm - CarHalfWidthCm - GapCm, 0.f, MostCm) : 0.f;
 	}
 
-	/** Where somebody stands on it: a little further than its middle, so that people pass before him. */
-	inline GTPWalk::FPoint StandsOn(const FPavement& Pavement, float AlongX, float AlongY)
+	/**
+	 * Where somebody stands on it: a little further than its middle, so that people pass before him, and clear of the car,
+	 * which may stand on it itself.
+	 */
+	inline GTPWalk::FPoint StandsOn(const FPavement& Pavement, float CarHalfWidthCm, float AlongX, float AlongY)
 	{
-		const float Further = 0.25f * Pavement.WidthCm;
+		constexpr float Room = 45.f;
+		const float Further = std::max(0.25f * Pavement.WidthCm, CarHalfWidthCm + Room - Pavement.DistanceCm);
 		return {Pavement.Middle.X + Pavement.Away.X * Further + AlongX, Pavement.Middle.Y + Pavement.Away.Y * Further + AlongY};
 	}
 }

@@ -395,6 +395,7 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	{
 		UGTPDriverLookComponent::Dresser().BindUObject(this, &UGTPCrowdSubsystem::DressFromCitySample);
 		UGTPStorySubsystem::Dresser().BindUObject(this, &UGTPCrowdSubsystem::DressCharacter);
+		UGTPStorySubsystem::Ground().BindUObject(this, &UGTPCrowdSubsystem::StreetAt);
 	}
 	// Hear the shots even when no near character could be dressed (no mesh yet): the far crowd still runs.
 	if (UGTPAudioWorld* Audio = InWorld.GetSubsystem<UGTPAudioWorld>())
@@ -414,6 +415,7 @@ void UGTPCrowdSubsystem::Deinitialize()
 	if (UGTPStorySubsystem::Dresser().IsBoundToObject(this))
 	{
 		UGTPStorySubsystem::Dresser().Unbind();
+		UGTPStorySubsystem::Ground().Unbind();
 	}
 	if (UGTPAudioWorld* Audio = GetWorld() ? GetWorld()->GetSubsystem<UGTPAudioWorld>() : nullptr)
 	{
@@ -834,7 +836,7 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 	if (const APawn* Pawn = UGameplayStatics::GetPlayerPawn(&InWorld, 0))
 	{
 		PlayerLocation = Pawn->GetActorLocation();
-		PlayerGroundZ = PlayerLocation.Z - 90.f;
+		PlayerGroundZ = GTPFirmGround::StreetUnder(static_cast<float>(PlayerLocation.Z), Pawn->IsA<AGTPVehicle>());
 	}
 	UMassEntitySubsystem* Mass = InWorld.GetSubsystem<UMassEntitySubsystem>();
 	if (!Mass)
@@ -996,7 +998,7 @@ void UGTPCrowdSubsystem::Tick(float DeltaTime)
 	if (const APawn* Pawn = UGameplayStatics::GetPlayerPawn(GetWorld(), 0))
 	{
 		PlayerLocation = Pawn->GetActorLocation();
-		PlayerGroundZ = PlayerLocation.Z - 90.f;
+		PlayerGroundZ = GTPFirmGround::StreetUnder(static_cast<float>(PlayerLocation.Z), Pawn->IsA<AGTPVehicle>());
 	}
 	LookThroughCamera();
 	if (bPassBy)
@@ -5663,7 +5665,17 @@ bool UGTPCrowdSubsystem::DressCharacter(AGTPPedestrian* Actor, FGTPCharacterLook
 	Actor->ApplyLook(1.f, FLinearColor::White, {FName(TEXT("Tint"))});
 	Actor->SetDetail(true, true, -1);
 	Look.Idle = Idle;
-	Look.Where.Z = GroundAt(Look.Where);
+	return true;
+}
+
+bool UGTPCrowdSubsystem::StreetAt(const FVector& Where, float& OutZ) const
+{
+	OutZ = GroundAt(Where);
+	if (!GTPFirmGround::IsStreet(OutZ, PlayerGroundZ))
+	{
+		OutZ = PlayerGroundZ;
+		return false;
+	}
 	return true;
 }
 
