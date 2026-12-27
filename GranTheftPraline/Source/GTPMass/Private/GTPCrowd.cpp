@@ -297,6 +297,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 FirmGround = 1;
 	GTPCrowdSwitch::Read(TEXT("CrowdFirmGround"), FirmGround);
 	bFirmGround = FirmGround != 0;
+	int32 WalkGround = 1;
+	GTPCrowdSwitch::Read(TEXT("CrowdWalkGround"), WalkGround);
+	bWalkGround = WalkGround != 0;
 	// Crossings: in groups when a car is about to go over one (GTPCrowd.h, CrossingCycleSeconds).
 	int32 CrossingWait = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdCrossingWait="), CrossingWait);
@@ -526,6 +529,195 @@ float UGTPCrowdSubsystem::GroundUnder(const FVector& Where, float Reference, flo
 	return Height;
 }
 
+float UGTPCrowdSubsystem::GroundOf(const FGTPCrowdWalkerFragment& Person, bool bPlaced, bool& bOutKnown, bool* bOutUnderSomething)
+{
+	bOutKnown = false;
+	const GTPWalk::FWalker& Walker = Person.Walker;
+	const int32 RaisedBefore = BroughtUp;
+	float Ground = Person.GroundZ;
+	if (bWalkGround && Graph.IsValidEdge(Walker.Edge))
+	{
+		AskWalkway(Walker.Edge);
+		const GTPWalkGround::FProfile& Profile = WalkHeights[static_cast<size_t>(Walker.Edge)].Profile;
+		if (Profile.IsKnown())
+		{
+			bOutKnown = true;
+			const float Along = Walker.bForward ? Walker.S : Graph.Edges[static_cast<size_t>(Walker.Edge)].Length - Walker.S;
+			const float Found = GroundUnder(Person.Location, Profile.At(Along), 150.f, bOutUnderSomething);
+			bool bHeld = false;
+			Ground = GTPWalkGround::Hold(Profile, Along, Found, bHeld);
+			if (bHeld)
+			{
+				++HeldAtHeight;
+				if (FMath::Abs(Found - Ground) > HeldMost)
+				{
+					HeldMost = FMath::Abs(Found - Ground);
+					HeldMostPlace = FVector(Person.Location.X, Person.Location.Y, Found);
+				}
+			}
+		}
+	}
+	if (!bOutKnown)
+	{
+		Ground = bPlaced ? GroundAt(Person.Location) : GroundUnder(Person.Location, Person.GroundZ, 150.f, bOutUnderSomething);
+		PlacedUnknown += bPlaced ? 1 : 0;
+	}
+	if (bPlaced)
+	{
+		// Not somebody who had sunk while he walked.
+		PlacedRaised += BroughtUp - RaisedBefore;
+		BroughtUp = RaisedBefore;
+	}
+	return Ground;
+}
+
+float UGTPCrowdSubsystem::DistanceToWalkway(int32 Edge) const
+{
+	float Least = 1.e9f;
+	for (const GTPWalk::FPoint& Point : Graph.Edges[static_cast<size_t>(Edge)].Points)
+	{
+		Least = FMath::Min(Least, GTPWalk::Distance(Point, GTPWalk::FPoint{static_cast<float>(PlayerLocation.X), static_cast<float>(PlayerLocation.Y)}));
+	}
+	return Least;
+}
+
+void UGTPCrowdSubsystem::AskWalkway(int32 Edge)
+{
+	if (WalkHeights.size() != Graph.Edges.size())
+	{
+		WalkHeights.assign(Graph.Edges.size(), FWalkHeight());
+	}
+	FWalkHeight& Height = WalkHeights[static_cast<size_t>(Edge)];
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	if (Height.bAsked || Now < Height.NextTry)
+	{
+		return;
+	}
+	// Known: once more only when it was seen from afar, where the town may not all be there, and the player is near now.
+	if (Height.bWhole && (Height.MadeFrom < 5000.f || DistanceToWalkway(Edge) > 4000.f))
+	{
+		return;
+	}
+	Height.bAsked = true;
+	AskedWalkways.push_back(Edge);
+}
+
+void UGTPCrowdSubsystem::LookAlongWalkways(double Seconds)
+{
+	if (!bWalkGround || (LookingAlong == INDEX_NONE && AskedWalkways.empty()))
+	{
+		return;
+	}
+	const double Started = FPlatformTime::Seconds();
+	const GTPWalkGround::FSettings Rules;
+	do
+	{
+		if (LookingAlong == INDEX_NONE)
+		{
+			size_t Nearest = 0;
+			float Least = 1.e9f;
+			for (size_t Index = 0; Index < AskedWalkways.size(); ++Index)
+			{
+				const float Away = DistanceToWalkway(AskedWalkways[Index]);
+				if (Away < Least)
+				{
+					Least = Away;
+					Nearest = Index;
+				}
+			}
+			LookingAlong = AskedWalkways[Nearest];
+			LookingFrom = Least;
+			AskedWalkways[Nearest] = AskedWalkways.back();
+			AskedWalkways.pop_back();
+			WalkLooks.clear();
+		}
+		const float Length = Graph.Edges[static_cast<size_t>(LookingAlong)].Length;
+		const int32 Looks = FMath::Clamp(FMath::CeilToInt(Length / Rules.Step), 1, Rules.Most - 1) + 1;
+		LookAtWalkway(LookingAlong, Length * static_cast<float>(WalkLooks.size()) / static_cast<float>(Looks - 1));
+		if (static_cast<int32>(WalkLooks.size()) >= Looks)
+		{
+			EndWalkway(LookingAlong);
+			LookingAlong = INDEX_NONE;
+		}
+	}
+	while ((LookingAlong != INDEX_NONE || !AskedWalkways.empty()) && FPlatformTime::Seconds() - Started < Seconds);
+	if (bRunning)
+	{
+		MostWalkGround = FMath::Max(MostWalkGround, FPlatformTime::Seconds() - Started);
+	}
+}
+
+void UGTPCrowdSubsystem::LookAtWalkway(int32 Edge, float Along)
+{
+	GTPWalkGround::FSample& Sample = WalkLooks.emplace_back();
+	Sample.Along = Along;
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	GTPWalk::FPoint Where, Way;
+	GTPWalk::SampleEdge(Graph.Edges[static_cast<size_t>(Edge)], Along, Where, Way);
+	// Every surface of the town over and under the walkway, as for the lanes of the cars (AGTPTrafficNetwork::RoadHeight).
+	const FCollisionObjectQueryParams Town(ECC_WorldStatic);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPCrowdWalkway), false);
+	for (int32 Met = 0; Met < 8; ++Met)
+	{
+		FHitResult Hit;
+		if (!World->LineTraceSingleByObjectType(Hit, FVector(Where.X, Where.Y, 500.0), FVector(Where.X, Where.Y, -2000.0), Town, Params))
+		{
+			break;
+		}
+		Sample.Surfaces.push_back({static_cast<float>(Hit.ImpactPoint.Z), false});
+		const UPrimitiveComponent* Component = Hit.GetComponent();
+		if (!Component)
+		{
+			break;
+		}
+		Params.AddIgnoredComponent(Component);
+	}
+	GTPWalkGround::Merge(Sample.Surfaces);
+	const FCollisionQueryParams Around(SCENE_QUERY_STAT(GTPCrowdWalkwayAround), false);
+	const auto Look = [World, &Around, &Town](float X, float Y, float Top, float Bottom, float& OutHeight)
+	{
+		FHitResult Met;
+		if (!World->LineTraceSingleByObjectType(Met, FVector(X, Y, Top), FVector(X, Y, Bottom), Town, Around))
+		{
+			return false;
+		}
+		OutHeight = static_cast<float>(Met.ImpactPoint.Z);
+		return true;
+	};
+	for (size_t Index = 0; Index < Sample.Surfaces.size(); ++Index)
+	{
+		Sample.Surfaces[Index].bThing = GTPWalkGround::IsAsked(Sample.Surfaces, Index) && !GTPFirmGround::GoesOn(Where.X, Where.Y, Sample.Surfaces[Index].Height, Look);
+	}
+}
+
+void UGTPCrowdSubsystem::EndWalkway(int32 Edge)
+{
+	FWalkHeight& Height = WalkHeights[static_cast<size_t>(Edge)];
+	GTPWalkGround::FProfile Profile = GTPWalkGround::Work(WalkLooks);
+	Height.bAsked = false;
+	const bool bWhole = Profile.IsKnown() && Profile.Met * 10 >= static_cast<int32>(WalkLooks.size()) * 9;
+	if (Profile.IsKnown() && (bWhole || Profile.Met >= Height.Profile.Met))
+	{
+		WalkwaysKnown += Height.Profile.IsKnown() ? 0 : 1;
+		Height.Profile = MoveTemp(Profile);
+		Height.MadeFrom = LookingFrom;
+		Height.bWhole = bWhole;
+	}
+	else if (Height.bWhole)
+	{
+		// Seen worse than before: what is known stays, and is not asked again at every step.
+		Height.MadeFrom = LookingFrom;
+	}
+	WalkwaysFailed += bWhole ? 0 : 1;
+	// Not all there: again later, each time after a longer while.
+	Height.NextTry = (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0) + (bWhole ? 0.0 : 5.0 * (1 << FMath::Min(Height.Tries, 4)));
+	Height.Tries = bWhole ? 0 : Height.Tries + 1;
+}
+
 void UGTPCrowdSubsystem::LookThroughCamera()
 {
 	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(GetWorld(), 0);
@@ -628,7 +820,8 @@ GTPWalk::FPoint UGTPCrowdSubsystem::Settle(FGTPCrowdWalkerFragment& Person)
 		Person.Walker.SpeedScale *= GTPErrand::PaceOf(GTPErrand::WaysOf(Person.Own));
 	}
 	Person.Location = FVector(Where.X, Where.Y, 0.f);
-	Person.GroundZ = GroundAt(Person.Location);
+	bool bKnown = false;
+	Person.GroundZ = GroundOf(Person, true, bKnown);
 	Person.Yaw = FMath::RadiansToDegrees(FMath::Atan2(Heading.Y, Heading.X));
 	return Where;
 }
@@ -985,6 +1178,8 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 	}
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: builds: %s; people normal %d, strong %d, thin %d"), bBuilds ? TEXT("on (-CrowdBuilds=0: one body for all)") : TEXT("off"), PeopleOf[0], PeopleOf[1], PeopleOf[2]);
 	SetupNearActors(InWorld);
+	// Behind the loading screen: the ground of the walkways around the player, before anybody walks.
+	LookAlongWalkways(0.2);
 	bRunning = true;
 	UE_LOG(LogGTPCrowd, Log, TEXT("crowd: %d people (%d placed) on %d walkway edges"), CrowdCount, Placed, static_cast<int32>(Graph.Edges.size()));
 #if WITH_GTP_MASSTRAFFIC
@@ -1007,6 +1202,7 @@ void UGTPCrowdSubsystem::Tick(float DeltaTime)
 		PlayerGroundZ = PlayerLocation.Z - 90.f;
 	}
 	LookThroughCamera();
+	LookAlongWalkways(0.0003);
 	if (bPassBy)
 	{
 		SendThrough(DeltaTime);
@@ -1582,7 +1778,8 @@ void UGTPCrowdSubsystem::GiveErrands(float Seconds)
 		if (People[Index].bPut)
 		{
 			W->Location = FVector(People[Index].At.X, People[Index].At.Y, 0.f);
-			W->GroundZ = GroundAt(W->Location);
+			bool bKnown = false;
+			W->GroundZ = GroundOf(*W, true, bKnown);
 			W->Yaw = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(W->Errand.Faces.Y - W->Errand.Spot.Y, W->Errand.Faces.X - W->Errand.Spot.X)));
 		}
 		if (W->Errand.IsOn() && W->Errand.Phase == GTPErrand::EPhase::There)
@@ -2009,9 +2206,13 @@ void UGTPCrowdSubsystem::LookAtCars()
 	{
 		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: ground: %d people standing more than 1.5 m above the player's ground within 60 m of him now (highest %.1f m); since the start: most at once %d, highest %.1f m, a surface above the ground left aside %d times"),
 			HighNow, HighestNow / 100.f, MostHigh, HighestEver / 100.f, UnderSomething);
-		GTP_TRACE(LogGTPCrowd, TEXT("crowd: firm ground: %s; lower than the people around them within 60 m of the player: %d now, %d at most, the lowest since the start by %.0f cm at (%.0f, %.0f, %.0f); since the start: %d looks into a hole not followed, %d brought up onto the ground, the last at (%.0f, %.0f, %.0f)"),
+		GTP_TRACE(LogGTPCrowd, TEXT("crowd: firm ground: %s; lower than the people around them within 60 m of the player: %d now, %d at most, the lowest since the start by %.0f cm at (%.0f, %.0f, %.0f); since the start: %d looks into a hole not followed, %d brought up onto the ground, the last at (%.0f, %.0f, %.0f), and %d as they were placed"),
 			bFirmGround ? TEXT("on") : TEXT("off (CrowdFirmGround=0)"), LowerNow, MostLower, LowerMost, LowestPlace.X, LowestPlace.Y, LowestPlace.Z,
-			HolesPassed, BroughtUp, LastBroughtUp.X, LastBroughtUp.Y, LastBroughtUp.Z);
+			HolesPassed, BroughtUp, LastBroughtUp.X, LastBroughtUp.Y, LastBroughtUp.Z, PlacedRaised);
+		GTP_TRACE(LogGTPCrowd, TEXT("crowd: ground along the walkways: %s; known for %d of %d walkways, %d asked for now, %d looks along one that did not meet it all; %d people placed before it was known; %d times somebody was kept at the height of his walkway, the furthest from a ground %.0f cm away at (%.0f, %.0f, %.0f); at most %.2f ms in a frame"),
+			bWalkGround ? TEXT("on") : TEXT("off (CrowdWalkGround=0)"), WalkwaysKnown, static_cast<int32>(Graph.Edges.size()), static_cast<int32>(AskedWalkways.size()), WalkwaysFailed, PlacedUnknown,
+			HeldAtHeight, HeldMost, HeldMostPlace.X, HeldMostPlace.Y, HeldMostPlace.Z, MostWalkGround * 1000.0);
+		MostWalkGround = 0.0;
 		UE_LOG(LogGTPCrowd, Log, TEXT("crowd: bodies: %d full characters; people within %.0f m of the player without one %d now (most %d), of whom not drawn because nearer than %.0f m %d now (most %d); hair in strands to %.0f m and full poses to %.0f m now (shortest %.0f and %.0f)"),
 			NearActors.Num(), NearRadius / 100.f, WithoutBodyNow, MostWithoutBody, GetStandInMinDistance() / 100.f, NotDrawnNow, MostNotDrawn,
 			CrowdGroomDistance * Care / 100.f, 15.f * Care, CrowdGroomDistance * LeastCare / 100.f, 15.f * LeastCare);
@@ -2640,10 +2841,11 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 				// car that is part of the town): he does not step up onto it. Stairs and ramps rise less than that.
 				// The ground is looked for from head height above his own: what hangs higher is never met, and what
 				// stands on the ground under him (a bench, a bin) is left for the ground beneath it (GroundUnder).
-				bool bUnder = false;
-				const float Ground = Crowd->GroundUnder(W.Location, W.GroundZ, 150.f, &bUnder);
+				// Once the height of his walkway is known it is looked for from there: nothing led him to a wrong one.
+				bool bUnder = false, bKnown = false;
+				const float Ground = Crowd->GroundOf(W, false, bKnown, &bUnder);
 				UnderSomething += bUnder ? 1 : 0;
-				if (Ground > W.GroundZ + 40.f && Ground > Crowd->GroundUnder(W.Location - FVector(D.X, D.Y, 0.f) * 60.f, W.GroundZ, 150.f) + 40.f)
+				if (!bKnown && Ground > W.GroundZ + 40.f && Ground > Crowd->GroundUnder(W.Location - FVector(D.X, D.Y, 0.f) * 60.f, W.GroundZ, 150.f) + 40.f)
 				{
 					++GroundRefused;
 				}

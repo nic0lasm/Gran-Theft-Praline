@@ -12,6 +12,7 @@
 #include "GTPCrossingLight.h"
 #include "GTPRoadSide.h"
 #include "GTPFirmGround.h"
+#include "GTPWalkGround.h"
 #include "GTPRoadway.h"
 #include "GTPRoundCar.h"
 #include "GTPFaceLife.h"
@@ -250,6 +251,13 @@ public:
 	 * (GTPFirmGround.h; CrowdFirmGround=0: neither is looked at).
 	 */
 	float GroundUnder(const FVector& Where, float Reference, float Up, bool* bOutUnderSomething = nullptr) const;
+
+	/**
+	 * The ground of a person where he is on his walkway: what is under him, looked for from the height of that walkway and
+	 * never far from it (GTPWalkGround.h). bOutKnown false: that height is not worked out yet, or CrowdWalkGround=0; then as
+	 * GroundUnder from Reference, or as GroundAt when bPlaced.
+	 */
+	float GroundOf(const FGTPCrowdWalkerFragment& Person, bool bPlaced, bool& bOutKnown, bool* bOutUnderSomething = nullptr);
 
 	float GetPlayerGroundZ() const { return PlayerGroundZ; }
 	float GetGroundStepUp() const { return GroundStepUp; }
@@ -1271,7 +1279,37 @@ private:
 	float HighestNow = 0.f;
 	float HighestEver = 0.f;
 	int32 UnderSomething = 0;
+	/** The height of the ground along the walkways people are on (GTPWalkGround.h), by edge; worked out a little every frame. */
+	struct FWalkHeight
+	{
+		GTPWalkGround::FProfile Profile;
+		/** How far the player was: the town may not have been there. */
+		float MadeFrom = 0.f;
+		double NextTry = 0.0;
+		int32 Tries = 0;
+		bool bAsked = false;
+		bool bWhole = false;
+	};
+	float DistanceToWalkway(int32 Edge) const;
+	void AskWalkway(int32 Edge);
+	void LookAlongWalkways(double Seconds);
+	void LookAtWalkway(int32 Edge, float Along);
+	void EndWalkway(int32 Edge);
+	bool bWalkGround = true;
+	std::vector<FWalkHeight> WalkHeights;
+	std::vector<int32> AskedWalkways;
+	std::vector<GTPWalkGround::FSample> WalkLooks;
+	int32 LookingAlong = INDEX_NONE;
+	float LookingFrom = 0.f;
+	int32 WalkwaysKnown = 0;
+	int32 WalkwaysFailed = 0;
+	int32 HeldAtHeight = 0;
+	int32 PlacedUnknown = 0;
+	float HeldMost = 0.f;
+	FVector HeldMostPlace = FVector::ZeroVector;
+	double MostWalkGround = 0.0;
 	bool bFirmGround = true;
+	int32 PlacedRaised = 0;
 	mutable int32 HolesPassed = 0;
 	mutable int32 BroughtUp = 0;
 	mutable FVector LastBroughtUp = FVector::ZeroVector;

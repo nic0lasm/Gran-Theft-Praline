@@ -198,6 +198,16 @@ from the camera.
   against a limit of 17.38), and whether the people seen black in that video are only against the light (those nearer
   than 20 m, sun behind the camera, are lit as usual).
 
+- **The height of each walkway** (`CrowdWalkGround`, 1; film of quai Jean Moulin of 27/12: a man walks in the ground to his chest,
+  another to his neck). The walkways have no height of their own: each person looked for the ground from the height he had, and one
+  mistake led to the next. Who was placed from the player's ground where the street is more than a step higher took the surface below:
+  the slope that goes on under the street, or the bed of the river, 7 m down. Now (`GTPWalkGround.h`) the height is worked out once
+  along the whole walkway, as for the lanes of the cars: a look every 1.5 m, every surface met, and the way that rises and falls
+  least without going under the ground nor onto a thing. Nobody is put more than 1.2 m below that height nor more than 1.5 m above.
+  It takes about 0.3 ms a frame at most, the nearest walkway first; until it is known, as before; it is done again when the town was
+  not all there. Test: `tools/pedestrians/walk_ground_test.cpp`. `CrowdWalkGround=0`: as before. Log every 10 s:
+  `crowd: ground along the walkways: ...`. In `crowd: firm ground`, those brought up as they are placed are counted apart.
+
 ## A body on the ground leaves the cars' way (candidate 66)
 
 Gate of candidate 62, `-GTARun` pass: the traffic's lines show five cars going `cruise -> waiting (ahead

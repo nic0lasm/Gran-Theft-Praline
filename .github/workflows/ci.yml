@@ -257,6 +257,10 @@ jobs:
           /tmp/firm_ground_test
           printf '#include "GTPFirmGround.h"\nint main() { return 0; }\n' > /tmp/hdr_firm_ground.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_firm_ground.cpp
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/walk_ground_test.cpp -o /tmp/walk_ground_test
+          /tmp/walk_ground_test
+          printf '#include "GTPWalkGround.h"\nint main() { return 0; }\n' > /tmp/hdr_walk_ground.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_walk_ground.cpp
       - name: The heads go round and one in four is strong, one in five thin
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/body_kinds_test.cpp -o /tmp/body_kinds_test
