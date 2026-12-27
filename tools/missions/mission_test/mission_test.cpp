@@ -2,6 +2,7 @@
 // Build: g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions/mission_test/mission_test.cpp -o mission_test
 // Run:   ./mission_test <Content/Data/Missions> <tools/missions/mission_test/fixtures>
 #include "GTPDialogue.h"
+#include "GTPHudLabels.h"
 #include "GTPMissionRunner.h"
 #include "GTPStringTable.h"
 
@@ -641,6 +642,30 @@ static void TestDialogues(const std::string& Dir)
 	}
 }
 
+/** Two starts that stand one behind the other on the screen (place Bellecour, 27 December): both names can be read. */
+static void TestLabels()
+{
+	using namespace GTPHudLabels;
+	std::vector<FBox> Taken = {{891.f, 491.f, 18.f, 18.f}, {931.f, 489.f, 18.f, 18.f}}; // their diamonds
+	FBox First{800.f, 512.f, 200.f, 24.f};
+	FBox Second{780.f, 510.f, 320.f, 24.f};
+	CHECK(Put(First, Taken, 2.f, 1080.f) && First.Top == 512.f); // who comes first stays where he is
+	CHECK(Put(Second, Taken, 2.f, 1080.f) && Second.Top == 538.f && Second.Left == 780.f);
+	FBox Third{850.f, 520.f, 100.f, 24.f};
+	CHECK(Put(Third, Taken, 2.f, 1080.f) && Third.Top == 564.f); // under both
+	FBox Beside{1200.f, 512.f, 100.f, 24.f};
+	CHECK(Put(Beside, Taken, 2.f, 1080.f) && Beside.Top == 512.f);
+	FBox OverDiamond{860.f, 470.f, 100.f, 24.f};
+	CHECK(Put(OverDiamond, Taken, 2.f, 1080.f) && OverDiamond.Top == 590.f); // not over the diamond of another
+	const std::size_t Before = Taken.size();
+	FBox NoRoom{800.f, 512.f, 200.f, 24.f};
+	CHECK(!Put(NoRoom, Taken, 2.f, 620.f) && Taken.size() == Before);
+	for (std::size_t A = 2; A < Taken.size(); ++A)
+	{
+		for (std::size_t B = 0; B < A; ++B) CHECK(!Taken[A].Meets(Taken[B], 0.f));
+	}
+}
+
 static void TestLinePlayer()
 {
 	using namespace GTPDialogue;
@@ -843,6 +868,7 @@ int main(int Argc, char** Argv)
 	TestVan(Data);
 	TestDialogues(Data);
 	TestLinePlayer();
+	TestLabels();
 	TestTextsInTheGame(Data);
 	TestCheckpointsAndGates(Fixtures);
 	TestSave(Fixtures);

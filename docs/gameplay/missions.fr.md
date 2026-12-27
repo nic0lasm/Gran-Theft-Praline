@@ -70,7 +70,8 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
   allumées avec les lampes de la rue. Journal : `story: a lamp of ...`.
 - **Échec** : arrêté, mort, camionnette détruite, sous 20 % de santé ou laissée à plus de 150 m pendant 25 s. Réessayer
   reprend au vol, avec une camionnette à sa place. Pas de chronomètre. Une partie quittée en cours est reproposée depuis Lulu.
-- **À l'écran** : losange rose vu de 400 m et sur le bord de la carte ; répliques en bas au centre, Entrée (ou A sur la
+- **À l'écran** : losange rose vu de 400 m et sur le bord de la carte ; les noms
+  de deux départs proches se rangent l'un sous l'autre, l'histoire puis le plus proche en premier (`GTPHudLabels.h`) ; répliques en bas au centre, Entrée (ou A sur la
   manette, pendant une conversation) passe à la suivante. Sans personne pour parler, la mission continue toute seule.
 - **Les gens** (`GTPStory.h`) : habillés par la foule, toujours les mêmes pour un même numéro, présents à moins de 120 m
   seulement ; ni balles, ni coups, ni voitures ne les touchent. Aucun logo : le nom Pralus n'existe que dans les textes.

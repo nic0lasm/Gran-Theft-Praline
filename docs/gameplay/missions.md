@@ -70,7 +70,8 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
   with the street lamps. Log: `story: a lamp of ...`.
 - **Failure**: arrested, dead, van destroyed, under 20 % health or left over 150 m away for 25 s. Retry takes up the theft
   again, with a van in its place. No clock. A game left in the middle offers it again from Lulu.
-- **On the screen**: a pink diamond seen from 400 m and on the edge of the map; lines at the bottom centre, Enter (or A on
+- **On the screen**: a pink diamond seen from 400 m and on the edge of the map; the names of
+  two starts close together go one under the other, the story then the nearest first (`GTPHudLabels.h`); lines at the bottom centre, Enter (or A on
   the pad, during a talk) passes to the next. With nobody to speak the mission goes on by itself.
 - **People** (`GTPStory.h`): dressed by the crowd, always the same for the same number, there within 120 m only; bullets,
   blows and cars do not touch them. No logo: the name Pralus is in the texts only.

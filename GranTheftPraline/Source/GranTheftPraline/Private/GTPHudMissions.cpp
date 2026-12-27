@@ -15,6 +15,7 @@
 
 #if __has_include("GTPMissionSubsystem.h")
 #define GTP_HAS_MISSIONS 1
+#include "GTPHudLabels.h"
 #include "GTPMissionSubsystem.h"
 #include "GTPStory.h"
 #else
@@ -185,32 +186,55 @@ namespace
 	}
 
 	/** A place shown in the street itself: a diamond over it, its name when given, and the metres left. */
-	void DrawPlace(UCanvas* Canvas, const APlayerController* Controller, const FVector& Player, const FVector& Place, const FString& Name, const FLinearColor& Color, float Scale)
+	struct FPlace
 	{
-		// The tables give no height: the ground under the player's feet is right within a metre or two on this side of the city.
-		const FVector At(Place.X, Place.Y, Player.Z + 110.0);
-		const FVector Seen = Canvas->Project(At);
+		FVector At = FVector::ZeroVector;
+		FString Name;
+		FLinearColor Color = FLinearColor::White;
+	};
+
+	/** Places, the one that matters most first: it keeps its label where it is, those that would cover it go under it. */
+	void DrawPlaces(UCanvas* Canvas, const APlayerController* Controller, const FVector& Player, const TArray<FPlace>& Places, float Scale)
+	{
 		const float Edge = 60.f * Scale;
-		if (Seen.Z <= 0.0 || Seen.X < Edge || Seen.X > Canvas->ClipX - Edge || Seen.Y < Edge || Seen.Y > Canvas->ClipY - Edge)
-		{
-			return;
-		}
 		const float Half = 9.f * Scale;
-		const FVector2D Middle(Seen.X, Seen.Y);
-		const FVector2D Up(Middle.X, Middle.Y - Half), Down(Middle.X, Middle.Y + Half), Left(Middle.X - Half, Middle.Y), Right(Middle.X + Half, Middle.Y);
-		for (const FVector2D& Tip : {Up, Down})
+		TArray<TPair<const FPlace*, FVector2D>> Shown;
+		std::vector<GTPHudLabels::FBox> Taken;
+		for (const FPlace& Place : Places)
 		{
-			FCanvasTriangleItem Triangle(Left, Tip, Right, GWhiteTexture);
-			Triangle.SetColor(Color);
-			Triangle.BlendMode = SE_BLEND_Translucent;
-			Canvas->DrawItem(Triangle);
+			// The tables give no height: the ground under the player's feet is right within a metre or two on this side of the city.
+			const FVector Seen = Canvas->Project(FVector(Place.At.X, Place.At.Y, Player.Z + 110.0));
+			if (Seen.Z <= 0.0 || Seen.X < Edge || Seen.X > Canvas->ClipX - Edge || Seen.Y < Edge || Seen.Y > Canvas->ClipY - Edge)
+			{
+				continue;
+			}
+			const FVector2D Middle(Seen.X, Seen.Y);
+			Shown.Emplace(&Place, Middle);
+			Taken.push_back({static_cast<float>(Middle.X) - Half, static_cast<float>(Middle.Y) - Half, 2.f * Half, 2.f * Half});
+			const FVector2D Up(Middle.X, Middle.Y - Half), Down(Middle.X, Middle.Y + Half), Left(Middle.X - Half, Middle.Y), Right(Middle.X + Half, Middle.Y);
+			for (const FVector2D& Tip : {Up, Down})
+			{
+				FCanvasTriangleItem Triangle(Left, Tip, Right, GWhiteTexture);
+				Triangle.SetColor(Place.Color);
+				Triangle.BlendMode = SE_BLEND_Translucent;
+				Canvas->DrawItem(Triangle);
+			}
 		}
-		const FString Metres = FString::Printf(TEXT("%d m"), FMath::RoundToInt(static_cast<float>(FVector::Dist2D(Player, Place)) * 0.01f));
-		const FString Text = Name.IsEmpty() ? Metres : Name + TEXT("  ") + Metres;
 		const float Px = PlacePx * FMath::Max(Scale, LeastTextScale);
-		const float Width = WidthOf(Controller, Text, Px);
-		DrawPanel(Canvas, FVector2D(Middle.X - Width * 0.5f - Px * 0.4f, Middle.Y + 12.f * Scale), FVector2D(Width + Px * 0.8f, Px * 1.2f));
-		PutText(Canvas, Controller, Text, FVector2D(Middle.X, Middle.Y + 12.f * Scale + Px * 0.1f), Px, FLinearColor::White, true);
+		for (const TPair<const FPlace*, FVector2D>& Each : Shown)
+		{
+			const FPlace& Place = *Each.Key;
+			const FString Metres = FString::Printf(TEXT("%d m"), FMath::RoundToInt(static_cast<float>(FVector::Dist2D(Player, Place.At)) * 0.01f));
+			const FString Text = Place.Name.IsEmpty() ? Metres : Place.Name + TEXT("  ") + Metres;
+			const float Width = WidthOf(Controller, Text, Px) + Px * 0.8f;
+			GTPHudLabels::FBox Label{static_cast<float>(Each.Value.X) - Width * 0.5f, static_cast<float>(Each.Value.Y) + 12.f * Scale, Width, Px * 1.2f};
+			if (!GTPHudLabels::Put(Label, Taken, 2.f * Scale, Canvas->ClipY))
+			{
+				continue;
+			}
+			DrawPanel(Canvas, FVector2D(Label.Left, Label.Top), FVector2D(Label.Width, Label.Height));
+			PutText(Canvas, Controller, Text, FVector2D(Each.Value.X, Label.Top + Px * 0.1f), Px, FLinearColor::White, true);
+		}
 	}
 
 	/** What is being said, at the bottom of the picture: who, his words, and the key that passes on. */
@@ -390,20 +414,33 @@ void GTPHudMissions::Draw(UCanvas* Canvas, const APlayerController* Controller, 
 		float Radius = 0.f;
 		if (const APawn* Pawn = Controller->GetPawn(); Pawn && Missions->GetWaypoint(Place, Radius) && FVector::Dist2D(Pawn->GetActorLocation(), Place) > Radius * 0.5f)
 		{
-			DrawPlace(Canvas, Controller, Pawn->GetActorLocation(), Place, FString(), FLinearColor(0.3f, 0.85f, 1.f, 0.9f), Scale);
+			DrawPlaces(Canvas, Controller, Pawn->GetActorLocation(), {FPlace{Place, FString(), FLinearColor(0.3f, 0.85f, 1.f, 0.9f)}}, Scale);
 		}
 		return;
 	}
 
 	if (const APawn* Pawn = Controller->GetPawn(); Pawn && Offered.IsNone())
 	{
+		const FVector Player = Pawn->GetActorLocation();
+		TArray<const UGTPMissionSubsystem::FStartMarker*> Starts;
 		for (const UGTPMissionSubsystem::FStartMarker& M : CachedMarkers)
 		{
-			if (M.bAvailable && FVector::Dist2D(Pawn->GetActorLocation(), M.LocationCm) < (M.bStory ? StorySeenCm : StartSeenCm))
+			if (M.bAvailable && FVector::Dist2D(Player, M.LocationCm) < (M.bStory ? StorySeenCm : StartSeenCm))
 			{
-				DrawPlace(Canvas, Controller, Pawn->GetActorLocation(), M.LocationCm, Loc(M.TitleKey), StartColor(M).CopyWithNewOpacity(0.9f), Scale);
+				Starts.Add(&M);
 			}
 		}
+		// The story first, then the nearest.
+		Starts.Sort([&Player](const UGTPMissionSubsystem::FStartMarker& A, const UGTPMissionSubsystem::FStartMarker& B)
+		{
+			return A.bStory != B.bStory ? A.bStory : FVector::DistSquared2D(Player, A.LocationCm) < FVector::DistSquared2D(Player, B.LocationCm);
+		});
+		TArray<FPlace> Places;
+		for (const UGTPMissionSubsystem::FStartMarker* M : Starts)
+		{
+			Places.Add(FPlace{M->LocationCm, Loc(M->TitleKey), StartColor(*M).CopyWithNewOpacity(0.9f)});
+		}
+		DrawPlaces(Canvas, Controller, Player, Places, Scale);
 	}
 
 	if (!Offered.IsNone())
