@@ -155,6 +155,8 @@ private:
 	FName MissionCarTag;
 	/** Where it was put (cm). */
 	FVector MissionCarSpot = FVector::ZeroVector;
+	/** A car of the story, just put beside its lane, goes against the kerb when nothing stands there. */
+	void BringToKerb(AGTPVehicle& Car) const;
 	/** The police lose him behind a dark picture: his car stands and he has no pedals, then they are gone. */
 	void FallCurtain(FName TextKey);
 	void TendCurtain(float DeltaTime);

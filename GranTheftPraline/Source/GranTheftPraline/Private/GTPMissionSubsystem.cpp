@@ -3,6 +3,8 @@
 #include "Engine/Engine.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
+#include "CollisionQueryParams.h"
+#include "CollisionShape.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
 #include "HAL/FileManager.h"
@@ -670,6 +672,41 @@ void UGTPMissionSubsystem::Tick(float DeltaTime)
 	}
 }
 
+void UGTPMissionSubsystem::BringToKerb(AGTPVehicle& Car) const
+{
+	UGTPStorySubsystem* Story = UGTPStorySubsystem::Get(this);
+	if (!Story)
+	{
+		return;
+	}
+	float Front = 0.f, Back = 0.f, HalfWidth = 0.f;
+	AGTPTrafficNetwork::GetParkedBody(Car.GetClass(), Front, Back, HalfWidth);
+	const GTPKerbSide::FPavement Pavement = Story->PavementBeside(Car);
+	const float Shift = GTPKerbSide::ToKerb(Pavement, HalfWidth, 25.f, 200.f);
+	const FVector From = Car.GetActorLocation();
+	const FVector To = From + FVector(Pavement.Away.X, Pavement.Away.Y, 0.f) * Shift;
+	bool bFree = Shift > 10.f;
+	if (bFree)
+	{
+		// What stands there, over the height of a kerb: a post, a tree, another car.
+		FCollisionObjectQueryParams Solid;
+		Solid.AddObjectTypesToQuery(ECC_WorldStatic);
+		Solid.AddObjectTypesToQuery(ECC_WorldDynamic);
+		Solid.AddObjectTypesToQuery(ECC_Vehicle);
+		Solid.AddObjectTypesToQuery(ECC_PhysicsBody);
+		const FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPMissionKerb), false, &Car);
+		const FVector Middle = To + Car.GetActorForwardVector() * (0.5 * (Front - Back));
+		const FVector Half(0.5f * (Front + Back) + 20.f, HalfWidth + 5.f, 50.f);
+		bFree = !GetWorld()->OverlapAnyTestByObjectType(FVector(Middle.X, Middle.Y, From.Z + 90.0), Car.GetActorQuat(), Solid, FCollisionShape::MakeBox(Half), Params);
+		if (bFree)
+		{
+			Car.SetActorLocation(To, false, nullptr, ETeleportType::TeleportPhysics);
+		}
+	}
+	GTP_TRACE(LogGTPMission, TEXT("mission: the car %s, pavement %s, middle %.1f m from it, %.2f m to go to the kerb"), bFree ? TEXT("goes against the kerb") : TEXT("stays where it is"),
+		Pavement.bFound ? TEXT("found") : TEXT("NOT FOUND"), Pavement.DistanceCm / 100.f, Shift / 100.f);
+}
+
 void UGTPMissionSubsystem::SpawnMissionVehicle(FName Tag, const FString& ZoneId)
 {
 	const GTPMission::FZone* Zone = Tables.FindZone(ToStd(ZoneId));
@@ -696,14 +733,16 @@ void UGTPMissionSubsystem::SpawnMissionVehicle(FName Tag, const FString& ZoneId)
 	TActorIterator<AGTPTrafficNetwork> Network(GetWorld());
 	if (Zone && Network)
 	{
-		// Further away rather than none: the mark on the map follows the car.
-		for (const float Wider : {1.f, 2.f, 3.f})
+		// Further away rather than none: the mark on the map follows the car. One of the story, which has its own class, is
+		// looked for further still before a spot in the way of traffic is taken.
+		const int32 Widest = Class ? 4 : 3;
+		for (int32 Wider = 1; Wider <= Widest && !Car; ++Wider)
 		{
-			Car = Network->SpawnParkedVehicle(Tag, ToCm(Zone->X, Zone->Y), Zone->RadiusM * 100.f * Wider, Class, Wider < 3.f);
-			if (Car)
-			{
-				break;
-			}
+			Car = Network->SpawnParkedVehicle(Tag, ToCm(Zone->X, Zone->Y), Zone->RadiusM * 100.f * static_cast<float>(Wider), Class, Wider < Widest, Class != nullptr);
+		}
+		if (Car && Class)
+		{
+			BringToKerb(*Car);
 		}
 	}
 	MissionCar = Car;

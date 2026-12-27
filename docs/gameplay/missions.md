@@ -63,6 +63,11 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
   for 5 s ("Nono pulls down his shutter and swaps the plates. A quarter of an hour later...", `hide_text`); in the dark the stars
   fall and the police leave, whether they saw him or not. Or hide out of their sight, as everywhere. The rule is written on the screen. A star earned during the delivery
   leads back to Nono.
+- **The van**: parked in the middle of rue Édouard-Herriot, between rue des Archers and the square, then brought against the
+  kerb (`GTPKerbSide.h`, by the walkways of the passers-by) when nothing is in the way; the delivery man stands on that
+  pavement. Log: `mission: the car goes against the kerb` and `story: beside the car, on the pavement`.
+- **Night at Nono's**: a lamp on the wall behind him and a little light before him (`lamp` in `people.csv`, in lumens), lit
+  with the street lamps. Log: `story: a lamp of ...`.
 - **Failure**: arrested, dead, van destroyed, under 20 % health or left over 150 m away for 25 s. Retry takes up the theft
   again, with a van in its place. No clock. A game left in the middle offers it again from Lulu.
 - **On the screen**: a pink diamond seen from 400 m and on the edge of the map; lines at the bottom centre, Enter (or A on

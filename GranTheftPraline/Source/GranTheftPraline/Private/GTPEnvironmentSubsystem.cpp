@@ -620,6 +620,22 @@ void UGTPEnvironmentSubsystem::LoadNightLights(UWorld& World)
 	GTP_TRACE(LogGTPEnvironment, TEXT("Night lights for %s: %d street lamps, %d shop windows, %.0f %% of their light in what shines"), *MapName, Streets, Shops, FMath::Clamp(ShopGloss, 0.f, 1.f) * 100.f);
 }
 
+void UGTPEnvironmentSubsystem::AdoptLight(ULocalLightComponent* Light)
+{
+	if (!Light)
+	{
+		return;
+	}
+	NightLights.RemoveAll([](const FManagedLight& Entry) { return !Entry.Light.IsValid(); });
+	Light->SetCastShadows(false);
+	Light->SetVisibility(false);
+	FManagedLight& Entry = NightLights.AddDefaulted_GetRef();
+	Entry.Light = Light;
+	Entry.Location = Light->GetComponentLocation();
+	Entry.FullIntensity = Light->Intensity;
+	Entry.bCanShadow = false;
+}
+
 void UGTPEnvironmentSubsystem::AdoptTaggedLights(UWorld& World)
 {
 	int32 Adopted = 0;

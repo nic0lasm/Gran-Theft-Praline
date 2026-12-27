@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GTPDialogue.h"
 #include "GTPFaceLife.h"
+#include "GTPKerbSide.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "GTPStory.generated.h"
 
@@ -71,6 +72,9 @@ public:
 	/** The next line, asked with the key. False: there was nothing to pass. */
 	bool Skip();
 
+	/** The pavement on the right of a car, by the walkways of the map; not found without them. */
+	GTPKerbSide::FPavement PavementBeside(const AGTPVehicle& Car);
+
 	/** People who stand there now, for the automatic player and the log. */
 	int32 CountPeople() const { return Standing.Num(); }
 
@@ -96,11 +100,15 @@ private:
 	void Bring(int32 Row, const FVector& Player);
 	void SendAway(int32 Index);
 	/** Beside the car, on the side away from the road, where he stands in nothing. */
-	bool PlaceAtCar(const AGTPVehicle& Car, FVector& OutWhere, float& OutYaw) const;
+	bool PlaceAtCar(const AGTPVehicle& Car, FVector& OutWhere, float& OutYaw);
+	/** The lamp of who waits by a wall: on the wall behind him, with a little of it on his face. Gone with him. */
+	void HangLamp(AActor& Stand, const FVector& Where, float Yaw, float Lumens) const;
 	/** Every frame, for who is there: he turns to the player, his hands and his face go with what he says. */
 	void Move(int32 Index, const FVector& Player, float DeltaTime);
 
 	GTPDialogue::FBook Book;
+	GTPWalk::FGraph Walkways;
+	bool bWalkwaysRead = false;
 	GTPDialogue::FPlayer Lines;
 
 	/** One actor per entry of Standing. */

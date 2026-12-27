@@ -43,6 +43,8 @@ struct FPerson
 	/** Always the same person: what the dice are thrown with for his face, his hair and his clothes. */
 	std::uint32_t Look = 1;
 	bool bWoman = false;
+	/** The lamp on the wall behind him, lit by night (lumens); 0: none. */
+	float Lamp = 0.f;
 	/** What his hands do when he says nothing, by objective ("1:call;3:protest"); from that objective on, until the next one named. */
 	std::map<int, std::string> Hands;
 
@@ -117,13 +119,13 @@ inline void LoadPeople(const std::string& Csv, FBook& Out)
 		Person.Speaker = Row.at("speaker");
 		Person.Mission = Row.at("mission_id");
 		const std::string Place = Row.at("place");
-		double From = 0.0, To = 0.0, X = 0.0, Y = 0.0, Yaw = 0.0, Look = 0.0, Woman = 0.0;
+		double From = 0.0, To = 0.0, X = 0.0, Y = 0.0, Yaw = 0.0, Look = 0.0, Woman = 0.0, Lamp = 0.0;
 		Person.bAtCar = Place == "car";
 		const std::vector<std::string> Metres = GTPMission::Split(Place, ' ');
 		const bool bPlace = Person.bAtCar || (Metres.size() == 2 && GTPMission::ParseNumber(Metres[0], X) && GTPMission::ParseNumber(Metres[1], Y));
 		if (Person.Id.empty() || Person.Speaker.empty() || !bPlace || !GTPMission::ParseNumber(Row.at("from"), From) || !GTPMission::ParseNumber(Row.at("to"), To)
 			|| !GTPMission::ParseNumber(Row.at("yaw_deg"), Yaw) || !GTPMission::ParseNumber(Row.at("look"), Look) || !GTPMission::ParseNumber(Row.at("woman"), Woman)
-			|| From < -1.0 || To < From || Look < 1.0)
+			|| !GTPMission::ParseNumber(Row.at("lamp"), Lamp) || Lamp < 0.0 || From < -1.0 || To < From || Look < 1.0)
 		{
 			Out.Errors.push_back("people: bad row for '" + Person.Id + "'");
 			continue;
@@ -151,6 +153,7 @@ inline void LoadPeople(const std::string& Csv, FBook& Out)
 		Person.Yaw = static_cast<float>(Yaw);
 		Person.Look = static_cast<std::uint32_t>(Look);
 		Person.bWoman = Woman != 0.0;
+		Person.Lamp = static_cast<float>(Lamp);
 		Out.People.push_back(Person);
 	}
 }

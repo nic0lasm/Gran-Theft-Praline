@@ -4,11 +4,15 @@
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GTPArms.h"
+#include "GTPEnvironmentSubsystem.h"
 #include "GTPLocalization.h"
 #include "GTPLog.h"
 #include "GTPMissionSubsystem.h"
@@ -255,7 +259,75 @@ void UGTPStorySubsystem::TendPeople(const FVector& Player)
 	}
 }
 
-bool UGTPStorySubsystem::PlaceAtCar(const AGTPVehicle& Car, FVector& OutWhere, float& OutYaw) const
+GTPKerbSide::FPavement UGTPStorySubsystem::PavementBeside(const AGTPVehicle& Car)
+{
+	if (!bWalkwaysRead)
+	{
+		bWalkwaysRead = true;
+		const int32 Edges = UGTPPedestrianSubsystem::LoadWalkwaysFromCsv(UGTPPedestrianSubsystem::WalkwaysFileFor(UGameplayStatics::GetCurrentLevelName(GetWorld(), true)), Walkways);
+		GTP_TRACE(LogGTPStory, TEXT("story: %d walkways read"), Edges);
+	}
+	const FVector At = Car.GetActorLocation();
+	return GTPKerbSide::RightOf(Walkways, {static_cast<float>(At.X), static_cast<float>(At.Y)}, static_cast<float>(Car.GetActorRotation().Yaw), 700.f);
+}
+
+void UGTPStorySubsystem::HangLamp(AActor& Stand, const FVector& Where, float Yaw, float Lumens) const
+{
+	UWorld* World = GetWorld();
+	UGTPEnvironmentSubsystem* Environment = World ? World->GetSubsystem<UGTPEnvironmentSubsystem>() : nullptr;
+	if (!Environment)
+	{
+		return;
+	}
+	const FVector Front = FRotator(0.f, Yaw, 0.f).Vector();
+	const FVector High = Where + FVector(0.0, 0.0, 380.0);
+	FHitResult Wall;
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPStoryLamp), false);
+	const bool bWall = World->LineTraceSingleByObjectType(Wall, High, High - Front * 700.0, FCollisionObjectQueryParams(ECC_WorldStatic), Params);
+	const FVector Globe = bWall ? FVector(Wall.ImpactPoint) + Front * 40.0 : High - Front * 150.0;
+	const auto Light = [&Stand, Environment](const FVector& At, float Power, float Reach)
+	{
+		UPointLightComponent* Point = NewObject<UPointLightComponent>(&Stand);
+		Point->SetMobility(EComponentMobility::Movable);
+		Point->IntensityUnits = ELightUnits::Lumens;
+		Point->Intensity = Power;
+		Point->bUseTemperature = true;
+		Point->Temperature = 3000.f;
+		Point->AttenuationRadius = Reach;
+		Point->SourceRadius = 11.f;
+		Point->CastShadows = false;
+		Point->SetVisibility(false);
+		Point->SetupAttachment(Stand.GetRootComponent());
+		Point->RegisterComponent();
+		Point->SetWorldLocation(At);
+		Environment->AdoptLight(Point);
+	};
+	// Before the globe, which it makes shine; and a quarter as much before him: lit from behind alone he was a shadow.
+	Light(Globe + Front * 45.0, Lumens, 2000.f);
+	Light(Where + Front * 150.0 + FVector(0.0, 0.0, 300.0), 0.25f * Lumens, 1400.f);
+	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	UStaticMesh* Rod = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	if (bWall && Sphere && Rod)
+	{
+		const auto Part = [&Stand](UStaticMesh* Mesh, const FTransform& At)
+		{
+			UStaticMeshComponent* Piece = NewObject<UStaticMeshComponent>(&Stand);
+			Piece->SetStaticMesh(Mesh);
+			Piece->SetMobility(EComponentMobility::Movable);
+			Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Piece->SetCastShadow(false);
+			Piece->SetupAttachment(Stand.GetRootComponent());
+			Piece->RegisterComponent();
+			Piece->SetWorldTransform(At);
+		};
+		// Engine shapes of one metre: a globe of 22 cm on a rod that comes out of the wall.
+		Part(Sphere, FTransform(FQuat::Identity, Globe, FVector(0.22)));
+		Part(Rod, FTransform(FQuat::FindBetweenNormals(FVector::UpVector, Front), Globe - Front * 22.0, FVector(0.03, 0.03, 0.4)));
+	}
+	GTP_TRACE(LogGTPStory, TEXT("story: a lamp of %.0f lumens at %s, %s"), Lumens, *Globe.ToCompactString(), bWall ? *Wall.ImpactPoint.ToCompactString() : TEXT("no wall behind him"));
+}
+
+bool UGTPStorySubsystem::PlaceAtCar(const AGTPVehicle& Car, FVector& OutWhere, float& OutYaw)
 {
 	const UWorld* World = GetWorld();
 	const USkeletalMeshComponent* Mesh = Car.GetMesh();
@@ -268,6 +340,18 @@ bool UGTPStorySubsystem::PlaceAtCar(const AGTPVehicle& Car, FVector& OutWhere, f
 	const FTransform At = Mesh->GetComponentTransform();
 	const double Beside = Box.Max.Y + 85.0, Behind = Box.Min.X - 85.0, Before = Box.Max.X + 85.0;
 	// It is parked on the right of its lane: the pavement is on its right, the player gets in on its left.
+	// On the pavement by the map's walkways first; beside the car where they tell nothing or something stands there.
+	TArray<FVector, TInlineAllocator<8>> Places;
+	if (const GTPKerbSide::FPavement Pavement = PavementBeside(Car); Pavement.bFound)
+	{
+		const FVector Along = Car.GetActorForwardVector().GetSafeNormal2D();
+		for (const double Metres : {-1.0, 1.0, -3.0, 3.0})
+		{
+			const GTPWalk::FPoint On = GTPKerbSide::StandsOn(Pavement, static_cast<float>(Along.X * Metres * 100.0), static_cast<float>(Along.Y * Metres * 100.0));
+			Places.Add(FVector(On.X, On.Y, At.GetLocation().Z));
+		}
+	}
+	const int32 OnPavement = Places.Num();
 	const FVector Spots[] = {FVector(Box.Min.X * 0.5, Beside, 0.0), FVector(Box.Max.X * 0.5, Beside, 0.0), FVector(Behind, Box.Max.Y * 0.4, 0.0), FVector(Before, Box.Max.Y * 0.4, 0.0)};
 	const FCollisionShape Shape = FCollisionShape::MakeCapsule(CapsuleRadius, CapsuleHalf - 20.f);
 	FCollisionObjectQueryParams Solid;
@@ -278,12 +362,17 @@ bool UGTPStorySubsystem::PlaceAtCar(const AGTPVehicle& Car, FVector& OutWhere, f
 	const FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPStoryPlace), false);
 	for (const FVector& Spot : Spots)
 	{
-		const FVector Where = At.TransformPosition(Spot);
+		Places.Add(At.TransformPosition(Spot));
+	}
+	for (int32 Index = 0; Index < Places.Num(); ++Index)
+	{
+		const FVector Where = Places[Index];
 		// Well over a kerb, and under a balcony.
 		if (!World->OverlapAnyTestByObjectType(FVector(Where.X, Where.Y, At.GetLocation().Z + CapsuleHalf + 25.0), FQuat::Identity, Solid, Shape, Params))
 		{
 			OutWhere = FVector(Where.X, Where.Y, At.GetLocation().Z);
 			OutYaw = static_cast<float>((At.GetLocation() - Where).Rotation().Yaw) + 120.f; // busy with something else than his van
+			GTP_TRACE(LogGTPStory, TEXT("story: beside the car, %s"), Index < OnPavement ? TEXT("on the pavement") : TEXT("NO PAVEMENT KNOWN OR FREE there"));
 			return true;
 		}
 	}
@@ -355,6 +444,10 @@ void UGTPStorySubsystem::Bring(int32 Row, const FVector& Player)
 		Capsule->RegisterComponent();
 		Stand->SetActorLocation(Look.Where + FVector(0.0, 0.0, CapsuleHalf));
 		Actor->AttachToActor(Stand, FAttachmentTransformRules::KeepWorldTransform);
+		if (Person.Lamp > 0.f)
+		{
+			HangLamp(*Stand, Look.Where, Person.Yaw, Person.Lamp);
+		}
 	}
 	Who.Face.Begin(Person.Look);
 	Standing.Add(Who);

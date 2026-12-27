@@ -63,6 +63,11 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
   devient noire 5 s (« Nono baisse son rideau de fer et change les plaques. Un quart d'heure plus tard... », `hide_text`) ; dans
   le noir, les étoiles tombent et la police s'en va, qu'elle l'ait vu ou non. Ou bien se cacher seul hors de leur vue, comme partout. La règle est écrite à l'écran.
   Une étoile gagnée pendant la livraison ramène chez Nono.
+- **La camionnette** : garée au milieu de la rue Édouard-Herriot, entre la rue des Archers et la place, puis poussée contre le
+  trottoir (`GTPKerbSide.h`, d'après les chemins des passants) si rien ne gêne ; le livreur se tient sur ce trottoir. Journal :
+  `mission: the car goes against the kerb` et `story: beside the car, on the pavement`.
+- **La nuit chez Nono** : une lampe au mur derrière lui et un peu de lumière devant lui (`lamp` de `people.csv`, en lumens),
+  allumées avec les lampes de la rue. Journal : `story: a lamp of ...`.
 - **Échec** : arrêté, mort, camionnette détruite, sous 20 % de santé ou laissée à plus de 150 m pendant 25 s. Réessayer
   reprend au vol, avec une camionnette à sa place. Pas de chronomètre. Une partie quittée en cours est reproposée depuis Lulu.
 - **À l'écran** : losange rose vu de 400 m et sur le bord de la carte ; répliques en bas au centre, Entrée (ou A sur la

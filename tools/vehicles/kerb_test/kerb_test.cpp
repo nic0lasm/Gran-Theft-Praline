@@ -1,5 +1,6 @@
 // Checks of the mission parking spot logic (GTPKerbSpot.h), no engine needed:
 //   g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/kerb_test/kerb_test.cpp -o kerb_test && ./kerb_test
+#include "GTPKerbSide.h"
 #include "GTPKerbSpot.h"
 
 #include <cstdio>
@@ -148,6 +149,36 @@ int main()
 		Check(!AreBodiesTooClose(Second, Parked, 40.f) && !AreBodiesTooClose(Parked, Second, 40.f), "a car at 45 degrees, 3.8 m aside: free, both ways round");
 		Second.Spot.Position.X = 4786.f + 250.f;
 		Check(AreBodiesTooClose(Second, Parked, 40.f) && AreBodiesTooClose(Parked, Second, 40.f), "the same 2.5 m aside: its corner reaches the parked one");
+	}
+
+	// Against the kerb of the rue Edouard-Herriot (the two pavements of the map there), and the driver on the pavement.
+	{
+		GTPWalk::FGraph Walkways;
+		const auto Add = [&Walkways](GTPWalk::EKind Kind, float WidthCm, std::vector<GTPWalk::FPoint> Points)
+		{
+			GTPWalk::FEdge Edge;
+			Edge.Kind = Kind;
+			Edge.Width = WidthCm;
+			Edge.Points = std::move(Points);
+			Walkways.Edges.push_back(Edge);
+		};
+		Add(GTPWalk::EKind::Sidewalk, 200.f, {{3940.f, 40400.f}, {3900.f, 43900.f}, {3830.f, 47300.f}});
+		Add(GTPWalk::EKind::Sidewalk, 200.f, {{4920.f, 40500.f}, {4900.f, 43900.f}, {4840.f, 47300.f}});
+		Add(GTPWalk::EKind::Join, 200.f, {{4700.f, 40500.f}, {4700.f, 47300.f}});
+		Add(GTPWalk::EKind::Sidewalk, 200.f, {{4000.f, 43700.f}, {5000.f, 43700.f}});
+		const GTPKerbSide::FPavement North = GTPKerbSide::RightOf(Walkways, {4580.f, 43700.f}, -90.f, 700.f);
+		Check(North.bFound && std::fabs(North.DistanceCm - 321.f) < 3.f, "a car that faces north: the pavement on the east side, 3.2 m from it");
+		const float Shift = GTPKerbSide::ToKerb(North, 92.f, 25.f, 200.f);
+		Check(std::fabs(Shift - 104.f) < 4.f, "it goes a metre further, 25 cm from the kerb");
+		const GTPWalk::FPoint Man = GTPKerbSide::StandsOn(North, 0.f, 100.f);
+		Check(Man.X > 4580.f + Shift + 92.f + 100.f && Man.X < 5050.f && std::fabs(Man.Y - 43800.f) < 5.f, "the driver stands on the pavement, clear of the car and of the wall");
+		const GTPKerbSide::FPavement South = GTPKerbSide::RightOf(Walkways, {4200.f, 43700.f}, 90.f, 700.f);
+		Check(South.bFound && South.Middle.X < 3950.f && South.Away.X < -0.9f, "a car that faces south: the pavement on the west side");
+		Check(!GTPKerbSide::RightOf(Walkways, {4580.f, 43700.f}, -90.f, 200.f).bFound, "none within two metres");
+		Check(!GTPKerbSide::RightOf(Walkways, {4580.f, 60000.f}, -90.f, 700.f).bFound, "none beside a car past the end of the street");
+		Check(GTPKerbSide::ToKerb(GTPKerbSide::FPavement(), 92.f, 25.f, 200.f) == 0.f, "no pavement known: it stays where it is");
+		const GTPKerbSide::FPavement Close = GTPKerbSide::RightOf(Walkways, {4800.f, 43700.f}, -90.f, 700.f);
+		Check(Close.bFound && GTPKerbSide::ToKerb(Close, 92.f, 25.f, 200.f) == 0.f, "half on the pavement already: it stays there");
 	}
 
 	std::printf("%d failure(s)\n", Failures);

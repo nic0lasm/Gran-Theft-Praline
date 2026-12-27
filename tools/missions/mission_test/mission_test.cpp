@@ -676,8 +676,8 @@ static void TestLinePlayer()
 
 	FBook Bad;
 	LoadDialogues("dialogue_id,index,speaker,text_key,gesture,seconds\na,0,x,k,talk,0\na,2,x,k,,0\nb,0,,k,,0\nc,0,x,k,dance,0\n", Bad);
-	LoadPeople("id,speaker,mission_id,from,to,place,yaw_deg,look,woman,hands\np,x,m,0,1,nowhere,0,1,0,\nq,x,m,2,1,car,0,1,0,\nr,x,m,0,1,1.5 -2,0,1,0,1:dance\nok,x,m,-1,1,1.5 -2,90,3,1,0:talk\n", Bad);
-	CHECK(Bad.Errors.size() == 6 && Bad.People.size() == 1 && Bad.People[0].Y == -2.f && Bad.People[0].bWoman);
+	LoadPeople("id,speaker,mission_id,from,to,place,yaw_deg,look,woman,lamp,hands\np,x,m,0,1,nowhere,0,1,0,0,\nq,x,m,2,1,car,0,1,0,0,\nr,x,m,0,1,1.5 -2,0,1,0,0,1:dance\nok,x,m,-1,1,1.5 -2,90,3,1,700,0:talk\n", Bad);
+	CHECK(Bad.Errors.size() == 6 && Bad.People.size() == 1 && Bad.People[0].Y == -2.f && Bad.People[0].bWoman && Bad.People[0].Lamp == 700.f);
 	CHECK(!Unknown(FTables(), Bad).empty());
 }
 

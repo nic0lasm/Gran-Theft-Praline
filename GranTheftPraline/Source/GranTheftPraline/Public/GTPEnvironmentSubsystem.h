@@ -263,6 +263,9 @@ public:
 	/** Blend to a weather preset; false if no preset has this name. */
 	bool SetWeather(FName Preset, float TransitionSeconds);
 
+	/** A light made by the game while it runs: on by night with those of the streets, within the same number of lights. */
+	void AdoptLight(ULocalLightComponent* Light);
+
 	/** One line for logs and the console. */
 	FString Describe() const;
 
