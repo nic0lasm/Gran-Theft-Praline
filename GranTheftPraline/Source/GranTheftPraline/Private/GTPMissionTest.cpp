@@ -40,6 +40,8 @@ namespace
 	/** In the chase for this long before it goes wrong (s), and how long he waits at most for the police to take him. */
 	constexpr double TripAfter = 8.0;
 	constexpr double LongestArrest = 90.0;
+	/** This near the hideout the police are after him, whatever happened on the way (cm). */
+	constexpr double ChasedInCm = 6000.0;
 	/** The slowing down before a stop (cm/s2). */
 	constexpr double SlowsBy = 350.0;
 	/** Held up for this long he does something about it; with less than PressingClock on the clock, in a queue too (s). */
@@ -161,7 +163,7 @@ void UGTPMissionTest::Finish(bool bOk, const FString& Why)
 		if (bOk)
 		{
 			++Wins.FindOrAdd(Ids[Turn]);
-			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: %s %d/%d done in %.0f s, paid %d euros"), *Id, Round + 1, Rounds, LastTime - PlayStart, Paid);
+			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: %s %d/%d done in %.0f s, %.0f s of them from the chase to the new try, paid %d euros"), *Id, Round + 1, Rounds, LastTime - PlayStart, LostOnPurpose, Paid);
 		}
 		else
 		{
@@ -502,7 +504,13 @@ bool UGTPMissionTest::StepTrip(UGTPMissionSubsystem& Missions, APawn& Pawn)
 			Health->ApplyDamage(100000.f, EGTPDamageCause::Other, nullptr, true);
 		}
 	}
-	else if (In > TripAfter + LongestArrest)
+	else if (UGTPWantedComponent* Police = UGTPWantedComponent::Find(this); Police && Police->GetStars() < 2 && !Missions.HasFailedMission())
+	{
+		// They had lost him before they came: he would wait for nobody.
+		GTP_TRACE(LogGTPMissionTest, TEXT("mission test: %d star(s) while he gives himself up, the police put after him again"), Police->GetStars());
+		Police->EnsureMinStars(2);
+	}
+	if (Kind == 2 && In > TripAfter + LongestArrest)
 	{
 		Finish(false, FString::Printf(TEXT("he gives himself up and nobody arrests him in %.0f s"), LongestArrest));
 	}
@@ -557,6 +565,7 @@ void UGTPMissionTest::StepPlay(UGTPMissionSubsystem& Missions, APawn& Pawn)
 			return;
 		}
 		Trip = ETrip::Over;
+		LostOnPurpose = LastTime - TripSince;
 		AtWheelSince = 0.0;
 		KeyTries = 0;
 		Way.Reset();
@@ -591,6 +600,7 @@ void UGTPMissionTest::StepPlay(UGTPMissionSubsystem& Missions, APawn& Pawn)
 	}
 	if (Missions.IsBehindCurtain())
 	{
+		AtWheelSince = 0.0; // he may come out elsewhere: on his way from there
 		return; // the picture is dark, he has no pedals
 	}
 	if (Missions.IsTalking())
@@ -642,7 +652,17 @@ void UGTPMissionTest::StepPlay(UGTPMissionSubsystem& Missions, APawn& Pawn)
 			return;
 		}
 		KeyTries = 0;
-		const bool bHides = bObjective && !Objective.ParamStr("hideout").empty() && UGTPWantedComponent::Find(this) && UGTPWantedComponent::Find(this)->GetStars() > 0;
+		UGTPWantedComponent* Police = UGTPWantedComponent::Find(this);
+		const bool bAlways = bObjective && Objective.Param("hide_always", 0.f) > 0.f;
+		const bool bHides = bObjective && !Objective.ParamStr("hideout").empty() && Police && (Police->GetStars() > 0 || bAlways);
+		if (bHides && bTrips && !bChasedIn && FVector::Dist2D(Car->GetActorLocation(), Goal) < ChasedInCm)
+		{
+			// The hideout is to be seen with the police after him: they had lost him before it in the first game played.
+			bChasedIn = true;
+			const int32 Stars = Police->GetStars();
+			Police->EnsureMinStars(2);
+			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: near the hideout with %d star(s)%s"), Stars, Stars < 2 ? TEXT(", the police put after him again") : TEXT(""));
+		}
 		if (!(bHides && StopsAt(*Car, Goal, Radius)))
 		{
 			DriveTo(*Car, Goal);

@@ -42,7 +42,8 @@ objective.van.talk	Parlez à Lulu	Talk to Lulu
 objective.van.go	Allez rue Édouard-Herriot, où la camionnette livre	Go to rue Edouard-Herriot, where the van is delivering
 objective.van.steal	Volez la camionnette de pralines	Steal the van of pralines
 objective.van.shake	Semez la police : arrêtez la camionnette chez Nono, rue Grolée, ou cachez-vous hors de leur vue	Lose the police: stop the van at Nono's, rue Grolee, or hide out of their sight
-mission.van.curtain	Nono baisse son rideau de fer et change les plaques. Un quart d'heure plus tard...	Nono pulls down his shutter and swaps the plates. A quarter of an hour later...
+objective.van.plates	Arrêtez la camionnette chez Nono, rue Grolée : il change les plaques	Stop the van at Nono's, rue Grolee: he swaps the plates
+mission.van.curtain	Nono baisse son rideau de fer et change les plaques. Un quart d'heure plus tard, la camionnette ressort rue Childebert.	Nono pulls down his shutter and swaps the plates. A quarter of an hour later, the van comes out in rue Childebert.
 objective.van.shake_first	Semez d'abord la police : cachez-vous hors de leur vue	Lose the police first: hide out of their sight
 objective.van.deliver	Livrez la camionnette à Lulu, rue de la Barre	Deliver the van to Lulu, rue de la Barre
 objective.van.paid	Descendez et parlez à Lulu	Get out and talk to Lulu
@@ -62,9 +63,9 @@ dlg.van.phone.0	Oui, chef. Encore deux cartons et j'ai fini la rue.	Yes, boss. T
 dlg.van.phone.1	Non, non, je surveille la camionnette. Qui volerait des pralines ?	No, no, I'm watching the van. Who would steal pralines?
 dlg.van.theft.0	Hé ! Ma camionnette ! Au voleur !	Hey! My van! Stop, thief!
 dlg.van.theft.1	La police a déjà ta plaque. File chez Nono, rue Grolée, et ne t'arrête pas avant !	The police already have your plate. Get to Nono's, rue Grolee, and don't stop before that!
-dlg.van.plates.0	Coupe le moteur. Voilà. Plaques changées.	Cut the engine. There. New plates.
+dlg.van.plates.0	Voilà, plaques changées. Je t'ai fait sortir par la cour, rue Childebert.	There, new plates. I let you out through the yard, rue Childebert.
 dlg.van.plates.1	Ils cherchent une autre camionnette, maintenant. Roule doucement.	They're looking for another van now. Drive gently.
-dlg.van.alone.0	Plus personne derrière toi ? Bien joué. Je t'attends rue de la Barre.	Nobody behind you any more? Well done. I'm waiting in rue de la Barre.
+dlg.van.alone.0	Plus personne derrière toi ? Bien joué. Passe quand même chez Nono, rue Grolée : ils ont ta plaque.	Nobody behind you any more? Well done. Go to Nono's all the same, rue Grolee: they have your plate.
 dlg.van.pay.0	Douze caisses, et pas une d'écrasée. Tu n'as pas perdu la main.	Twelve crates, and not one crushed. You haven't lost your touch.
 dlg.van.pay.1	Mon argent.	My money.
 dlg.van.pay.2	Mille deux cents. Tiens, goûte aussi celle-là. Elle vient d'un type des quais, vendue sous le nom de Pralus.	Twelve hundred. Here, taste this one too. It comes from a fellow on the quays, sold under the Pralus name.

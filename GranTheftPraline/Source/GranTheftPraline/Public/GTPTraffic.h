@@ -865,6 +865,14 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Traffic")
 	float LeftCarRemoveDistance = 8000.f;
 
+	/**
+	 * Room on a lane for a car a mission puts there, the way the lane goes, as near as possible to Near: ground under it,
+	 * nobody on the road, nothing fixed. Cars of the traffic that stand there are taken off the road. False: nowhere.
+	 */
+	bool FindRoomOnLane(const AGTPVehicle& Car, const FVector& Near, float RadiusCm, FVector& OutGround, float& OutYaw);
+	/** The far cars about there start again elsewhere: they have no collision until they are handed over, inside the car put there. */
+	void SendFarCarsAway(const FVector& Location);
+
 	/** Lane and point closest to Location whose direction is within 60 degrees of YawDegrees; bFlightCircuitOnly: among
 	 *  the lanes of the flight circuit (lap and approach) only; bGoesOnOnly: not those that all end at a dead end. */
 	bool FindNearestLane(const FVector& Location, float YawDegrees, float MaxDistanceCm, int32& OutLane, int32& OutPoint, bool bFlightCircuitOnly = false,

@@ -158,11 +158,18 @@ private:
 	/** A car of the story, just put beside its lane, goes against the kerb when nothing stands there. */
 	void BringToKerb(AGTPVehicle& Car) const;
 	/** The police lose him behind a dark picture: his car stands and he has no pedals, then they are gone. */
-	void FallCurtain(FName TextKey);
+	void FallCurtain(FName TextKey, const FString& ExitZone);
 	void TendCurtain(float DeltaTime);
 	void LiftCurtain();
 	void LosePolice();
+	/** Behind the dark picture his car is put on the road of that zone. It stays where it is when there is no room. */
+	void BringOut(AGTPVehicle& Car, const FString& ZoneId);
+	/** The car just put there is held until its physics are back. */
+	void TendMovedCar();
 	GTPDialogue::FCurtain Curtain;
+	FString CurtainExit;
+	TWeakObjectPtr<AGTPVehicle> MovedCar;
+	FVector MovedTo = FVector::ZeroVector;
 	FName CurtainText;
 	TWeakObjectPtr<AGTPVehicle> CurtainCar;
 	/** Dialogues that could not be played: told as over at the next frame, so that the mission goes on. */

@@ -3908,6 +3908,89 @@ const AActor* AGTPTrafficNetwork::FindCarAt(const AGTPVehicle* Car, const FTrans
 	return nullptr;
 }
 
+void AGTPTrafficNetwork::SendFarCarsAway(const FVector& Location)
+{
+	if (FarTraffic)
+	{
+		FarTraffic->SendAway(Location, 1500.f);
+	}
+}
+
+bool AGTPTrafficNetwork::FindRoomOnLane(const AGTPVehicle& Car, const FVector& Near, float RadiusCm, FVector& OutGround, float& OutYaw)
+{
+	UWorld* World = GetWorld();
+	struct FPlace
+	{
+		FVector At;
+		FVector Ahead;
+		double Away = 0.0;
+	};
+	TArray<FPlace> Places;
+	for (const FGTPTrafficLane& Lane : Lanes)
+	{
+		// Not on the first and last points: the car would stand in a junction.
+		for (int32 Index = 2; Index + 3 < Lane.Points.Num() && Lane.bNeverEnds; ++Index)
+		{
+			const double Away = FVector::Dist2D(Lane.Points[Index], Near);
+			if (Away <= RadiusCm)
+			{
+				Places.Add({Lane.Points[Index], (Lane.Points[Index + 1] - Lane.Points[Index]).GetSafeNormal2D(), Away});
+			}
+		}
+	}
+	Places.Sort([](const FPlace& A, const FPlace& B) { return A.Away < B.Away; });
+	int32 OnCar = 0, OnThing = 0, NoGround = 0;
+	for (const FPlace& Place : Places)
+	{
+		// The street, not a roof nor the landscape under it: the town is flat about the player's car.
+		const double Level = Car.GetActorLocation().Z;
+		const FCollisionQueryParams Params(SCENE_QUERY_STAT(GTPRoomOnLane), false, &Car);
+		FHitResult Ground;
+		if (!World->LineTraceSingleByObjectType(Ground, FVector(Place.At.X, Place.At.Y, Level + 150.0), FVector(Place.At.X, Place.At.Y, Level - 150.0), FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+		{
+			++NoGround;
+			continue;
+		}
+		const FRotator Facing = Place.Ahead.Rotation();
+		const FTransform At(Facing, Ground.ImpactPoint + FVector(0.0, 0.0, 30.0));
+		SendFarCarsAway(At.GetLocation());
+		const AActor* Standing = FindCarAt(&Car, At);
+		for (int32 Tries = 0; Standing && Tries < 4; ++Tries)
+		{
+			AGTPVehicle* Other = const_cast<AGTPVehicle*>(Cast<AGTPVehicle>(Standing));
+			if (!Other || !Other->HasAIDriver() || !Recycle(Other))
+			{
+				break;
+			}
+			Standing = FindCarAt(&Car, At);
+		}
+		if (Standing)
+		{
+			++OnCar;
+			continue;
+		}
+		// Its box from 40 cm over the ground: neither the road nor a kerb counts. A little more room for people and loose things.
+		const FVector Box(265.0, 115.0, 60.0);
+		const FVector Middle = FVector(Ground.ImpactPoint) + FVector(0.0, 0.0, 40.0 + Box.Z);
+		FCollisionObjectQueryParams Loose;
+		Loose.AddObjectTypesToQuery(ECC_Pawn);
+		Loose.AddObjectTypesToQuery(ECC_Vehicle);
+		Loose.AddObjectTypesToQuery(ECC_PhysicsBody);
+		if (World->OverlapAnyTestByObjectType(Middle, Facing.Quaternion(), FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeBox(Box), Params)
+			|| World->OverlapAnyTestByObjectType(Middle, Facing.Quaternion(), Loose, FCollisionShape::MakeBox(Box + FVector(50.0, 50.0, 30.0)), Params))
+		{
+			++OnThing;
+			continue;
+		}
+		OutGround = Ground.ImpactPoint;
+		OutYaw = static_cast<float>(Facing.Yaw);
+		return true;
+	}
+	GTP_TRACE(LogGTPTraffic, TEXT("traffic: no room on a lane within %.0f m of %s: %d places, %d without ground, %d where a car stands, %d where something else does"),
+		RadiusCm / 100.f, *Near.ToCompactString(), Places.Num(), NoGround, OnCar, OnThing);
+	return false;
+}
+
 bool AGTPTrafficNetwork::Recycle(AGTPVehicle* Car)
 {
 	if (!IsValid(Car))

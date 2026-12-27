@@ -522,7 +522,7 @@ static void TestVan(const std::string& Dir)
 	R.Tick(1.f, Ctx);
 	R.Tick(1.1f, Ctx);
 	Out = R.TakeCommands();
-	CHECK(R.GetObjectiveIndex() == 4 && Has(Out, ECommand::LosePolice) && Get(Out, ECommand::LosePolice)->Key == "mission.van.curtain");
+	CHECK(R.GetObjectiveIndex() == 4 && Has(Out, ECommand::LosePolice) && Get(Out, ECommand::LosePolice)->Key == "mission.van.curtain" && Get(Out, ECommand::LosePolice)->Extra == "z_van_out");
 	CHECK(Get(Out, ECommand::StartDialogue)->Key == "dlg_van_plates");
 	CHECK(Get(Out, ECommand::SetWaypoint)->Key == "z_van_end");
 	// A new star on the way: nobody takes the van, the way goes back to the hideout, which works again.
@@ -560,7 +560,7 @@ static void TestVan(const std::string& Dir)
 	R.OnEvent({"dialogue.done", "dlg_van_pay", 0.f});
 	CHECK(!Has(R.TakeCommands(), ECommand::GiveReward));
 
-	// Away from the police by himself, without the hideout; the van left behind; and nobody to end the lines.
+	// Away from the police by himself: the plates are to be changed all the same, and he is told so once; the van left behind; and nobody to end the lines.
 	R.Acknowledge();
 	R.Tick(61.f, FContext());
 	R.Start("story_pralus_van");
@@ -573,7 +573,21 @@ static void TestVan(const std::string& Dir)
 	Ctx.Stars = 0;
 	R.Tick(1.f, Ctx);
 	R.Tick(1.1f, Ctx);
-	CHECK(R.GetObjectiveIndex() == 4 && Get(R.TakeCommands(), ECommand::StartDialogue)->Key == "dlg_van_alone");
+	Out = R.TakeCommands();
+	CHECK(R.GetObjectiveIndex() == 3 && Get(Out, ECommand::StartDialogue)->Key == "dlg_van_alone" && Get(Out, ECommand::ShowObjective)->Key == "objective.van.plates");
+	Ctx.Stars = 1;
+	R.Tick(0.1f, Ctx);
+	Out = R.TakeCommands();
+	CHECK(Get(Out, ECommand::ShowObjective)->Key == "objective.van.shake" && !Has(Out, ECommand::StartDialogue));
+	Ctx.Stars = 0;
+	R.Tick(3.f, Ctx);
+	Out = R.TakeCommands();
+	CHECK(Get(Out, ECommand::ShowObjective)->Key == "objective.van.plates" && !Has(Out, ECommand::StartDialogue));
+	Ctx.X = Hideout->X;
+	Ctx.Y = Hideout->Y;
+	Ctx.SpeedKmh = 0.f;
+	R.Tick(2.1f, Ctx);
+	CHECK(R.GetObjectiveIndex() == 4 && Has(R.TakeCommands(), ECommand::LosePolice));
 	R.Abort();
 	R.Start("story_pralus_van");
 	R.Tick(0.1f, At(T, "z_lulu"));

@@ -57,15 +57,21 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
   rue Édouard-Herriot. Le livreur est au téléphone sur le trottoir. Nono change les plaques rue Grolée. Lulu paie rue de
   la Barre et parle du Baron, qui vend de fausses pralines Pralus. La boutique de la rue de Brest n'est pas encore dans les
   rues finies : le vol se fait donc sur la camionnette.
-- **Objectifs** : 1. parler à Lulu. 2. aller rue Édouard-Herriot (point de reprise). 3. voler la camionnette. 4. semer la
-  police, deux étoiles. 5. livrer rue de la Barre, sans étoile. 6. descendre et parler à Lulu. 1 200 €, payés une fois par passage.
+- **Objectifs** : 1. parler à Lulu. 2. aller rue Édouard-Herriot (point de reprise). 3. voler la camionnette. 4. passer chez
+  Nono, deux étoiles aux trousses. 5. livrer rue de la Barre, sans étoile. 6. descendre et parler à Lulu. 1 200 €, payés une fois par passage.
 - **Semer la police** : arrêter la camionnette chez Nono, à moins de 10 m du point et sous 12 km/h pendant 2 s. L'image
-  devient noire 5 s (« Nono baisse son rideau de fer et change les plaques. Un quart d'heure plus tard... », `hide_text`) ; dans
-  le noir, les étoiles tombent et la police s'en va, qu'elle l'ait vu ou non. Ou bien se cacher seul hors de leur vue, comme partout. La règle est écrite à l'écran.
+  devient noire 5 s (« Nono baisse son rideau de fer et change les plaques... », `hide_text`) ; dans
+  le noir, les étoiles tombent et la police s'en va, qu'elle l'ait vu ou non, et la camionnette ressort rue Childebert
+  (`hide_exit`), à 400 m de la livraison au lieu de 900 par les quais. Celui qui sème la police tout seul passe quand même chez
+  Nono pour les plaques (`hide_always`, `alone_hint`). La règle est écrite à l'écran. Sans place libre rue Childebert, la
+  camionnette reste où elle est. Journal : `mission: the car comes out at ...` ou `NO WAY OUT`.
   Une étoile gagnée pendant la livraison ramène chez Nono.
-- **La camionnette** : garée au milieu de la rue Édouard-Herriot, entre la rue des Archers et la place, puis poussée contre le
+- **La camionnette** : garée rue Édouard-Herriot, juste après le carrefour de la rue des Archers, où une file bloquait le départ, puis poussée contre le
   trottoir (`GTPKerbSide.h`, d'après les chemins des passants) si rien ne gêne ; le livreur se tient sur ce trottoir. Journal :
   `mission: the car goes against the kerb` et `story: beside the car, on the pavement`.
+- **Le sol sous les gens** : cherché à moins de 1,5 m de la rue du joueur, sinon la personne attend qu'il approche ; regardé
+  à nouveau jusqu'à 25 m. Au volant, la rue était prise 90 cm trop bas : Lulu a été posée 6 m sous la rue de la Barre
+  (premier essai en jeu). Journal : `story: ... waits`, `story: ... set down again`.
 - **La nuit chez Nono** : une lampe au mur derrière lui et un peu de lumière devant lui (`lamp` de `people.csv`, en lumens),
   allumées avec les lampes de la rue. Journal : `story: a lamp of ...`.
 - **Échec** : arrêté, mort, camionnette détruite, sous 20 % de santé ou laissée à plus de 150 m pendant 25 s. Réessayer
@@ -75,9 +81,11 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
   manette, pendant une conversation) passe à la suivante. Sans personne pour parler, la mission continue toute seule.
 - **Les gens** (`GTPStory.h`) : habillés par la foule, toujours les mêmes pour un même numéro, présents à moins de 120 m
   seulement ; ni balles, ni coups, ni voitures ne les touchent. Aucun logo : le nom Pralus n'existe que dans les textes.
-- **Interrupteur** : `-Story=0` retire la mission et ses gens. Journal : `story: ...`.
+- **Interrupteur** : `Story` dans `DefaultGame.ini`, section `GTPStorySubsystem`, à 0 (pas proposée) tant que l'essai n'est pas gagné trois fois
+  sur trois ; `-Story=1` la propose, `-Story=0` la retire avec ses gens. Journal : `story: ...`.
 - **Critère** : jouée du début à la fin en moins de dix minutes, trois fois sur trois, sans blocage ; reprise après une mort
-  et après une arrestation ; gagnée au moins une fois par un pilote lent (`-MissionTestKmh=25`). Ni compilée ni jouée à l'écriture.
+  et après une arrestation ; gagnée au moins une fois par un pilote lent (`-MissionTestKmh=25`). Premier essai en jeu, le 27/12 : une partie gagnée sur trois,
+  en 639 s ; deux arrestations au volant dans des files. Corrigé depuis, ni compilé ni rejoué à l'écriture.
 
 ## Activité 1 : braquer la boutique (`act_holdup_shop`)
 
@@ -130,10 +138,11 @@ l'écran demande, à pied ou au volant. Il en abandonne ensuite une avec les tou
 ligne par partie, puis `mission test: <id> 3/3 done` et `mission test: over, 12/12 plays done, give up ok, death ok`.
 Critère : trois sur trois, sinon l'activité va dans `HeldBack`.
 
-La mission d'histoire est jouée comme les autres (donc 12 parties), d'une façon différente à chaque tour : 1. tout droit ;
+Avec `-Story=1`, la mission d'histoire est jouée comme les autres (donc 12 parties, 9 sans elle), d'une façon différente à chaque tour : 1. tout droit ;
 2. il meurt dans la fuite puis réessaie avec Entrée, et passe les répliques avec la touche ; 3. il s'arrête, se fait arrêter,
 puis réessaie. `-MissionTestTrips=0` : tout droit à chaque fois. `-MissionTestKmh=<n>` : sa vitesse (45), 25 pour quelqu'un
-de lent. Seule : `-MissionTestOnly=story_pralus_van`. Journal : `mission test: lost in the chase (...)`, `taken up again at
+de lent. Seule : `-Story=1 -MissionTestOnly=story_pralus_van`. À 60 m de chez Nono la police est
+remise à ses trousses s'il l'avait semée, pour que la cachette soit vue avec elle. Le temps dit à la fin sépare celui de l'échec voulu. Journal : `mission test: lost in the chase (...)`, `taken up again at
 objective 1`, `heard out in N s, N person(s) there`.
 
 **La voiture d'une mission n'est plus laissée dans une impasse** (25/12). Le troisième contre-la-montre a été perdu contre

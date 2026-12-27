@@ -32,7 +32,8 @@ enum class EObjectiveType
 	DeliverVehicle,
 	/**
 	 * Wanted stars at 0 for hold_s seconds. With hideout=<zone>: or the bound vehicle stopped there for hide_s seconds, and
-	 * the police lose him.
+	 * the police lose him. With hide_always=1 only there, the police after him or not; alone_hint is what to do once he has
+	 * shaken them off by himself. hide_exit=<zone>: where he comes out again, at the wheel, behind the dark picture.
 	 */
 	LoseWanted,
 	/** Come to somebody in a zone, on foot, and hear the lines of dialogue=<id> to their end (GTPDialogue.h). */
@@ -400,7 +401,7 @@ inline void LoadTables(const std::string& MissionsCsv, const std::string& Object
 			{
 				Out.Errors.push_back("objectives: " + Mission.Id + "#" + std::to_string(Objective.Index) + ": unknown zone '" + Objective.Target + "'");
 			}
-			for (const char* Key : {"search_zone", "hideout"})
+			for (const char* Key : {"search_zone", "hideout", "hide_exit"})
 			{
 				const std::string Zone = Objective.ParamStr(Key);
 				if (!Zone.empty() && !Out.FindZone(Zone))
@@ -445,6 +446,7 @@ inline std::vector<std::string> MissingStringKeys(const FTables& Tables, const s
 		{
 			Need(Objective.HintKey);
 			Need(Objective.ParamStr("wanted_hint"));
+			Need(Objective.ParamStr("alone_hint"));
 			Need(Objective.ParamStr("hide_text"));
 		}
 	}

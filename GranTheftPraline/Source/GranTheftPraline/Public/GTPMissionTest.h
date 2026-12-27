@@ -22,7 +22,8 @@ class UGTPMissionSubsystem;
  * activity, "mission test: <id> 3/3 done", and "mission test: over, 12/12 plays done, give up ok, death ok" at the end.
  *
  * A mission that is taken up again at a checkpoint (the story) is played three ways, a round each: straight through; with a
- * death in the chase, then Enter on the card; with an arrest, the car stopped until the police have him, then Enter again.
+ * death in the chase, then Enter on the card; with an arrest, the car stopped until the police have him, then Enter again. Near the hideout the police are put after him
+ * again when they had lost him, so that each round shows the hideout with them there.
  * In the second round he also passes every line said to him with the key. -MissionTestTrips=0: straight through each time.
  * -MissionTestKmh=<n> (45): how fast he drives, 25 for somebody slow.
  *
@@ -150,6 +151,10 @@ private:
 	ETrip Trip = ETrip::None;
 	bool bTrips = true;
 	double TripSince = 0.0;
+	/** Seconds of this play from the chase that went wrong as intended to the new try. */
+	double LostOnPurpose = 0.0;
+	/** The police were seen to, near the hideout of this play. */
+	bool bChasedIn = false;
 	double LostAt = 0.0;
 	double HeardSince = 0.0;
 	double NextSkip = 0.0;
