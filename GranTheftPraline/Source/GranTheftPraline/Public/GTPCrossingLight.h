@@ -52,22 +52,16 @@ public:
 	void Build(const std::vector<FLane>& Lanes)
 	{
 		Pieces.clear();
-		std::map<int, float> Axis;
+		// The heading of the first lane of group 0, the one the lights were sorted by (FGTPTrafficLights::Build); without any,
+		// across the first of the other group.
+		std::map<int, float> Axis, Across;
 		std::vector<int> From(Lanes.size(), -1);
 		for (const FLane& Lane : Lanes)
 		{
-			// The heading of the first group, whichever of the two is read first.
 			if (!Lane.bInside && Lane.To >= 0 && Lane.Group >= 0 && Lane.Points.size() >= 2)
 			{
 				const float Heading = HeadingOf(Lane.Points[Lane.Points.size() - 2], Lane.Points.back());
-				if (Lane.Group == 0)
-				{
-					Axis[Lane.To] = Heading;
-				}
-				else
-				{
-					Axis.emplace(Lane.To, Heading + 1.5707963f);
-				}
+				(Lane.Group == 0 ? Axis : Across).emplace(Lane.To, Lane.Group == 0 ? Heading : Heading + 1.5707963f);
 			}
 			for (const int Next : Lane.Next)
 			{
@@ -77,6 +71,7 @@ public:
 				}
 			}
 		}
+		Axis.insert(Across.begin(), Across.end());
 		for (std::size_t Index = 0; Index < Lanes.size(); ++Index)
 		{
 			const FLane& Lane = Lanes[Index];

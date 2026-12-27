@@ -471,6 +471,30 @@ int main(int Count, char** Values)
 	const FSignal Corner = Roads.Find({-1000.f, 150.f}, {100.f, -1000.f});
 	Check(Corner.IsSet() && Corner.bBoth, "corner to corner over both: one of them, and it says so", Corner.Group);
 
+	// Roads that meet at odd angles: cars come in at 0, 40 and 230 degrees. The lights sort them by the first: 230 is the
+	// other group. Who leaves at 50 degrees is on the road of those who come in at 230.
+	{
+		const auto At = [](float Degrees, float Far) { const float Turn = Degrees * 3.14159265f / 180.f; return FPoint{std::cos(Turn) * Far, std::sin(Turn) * Far}; };
+		FGTPTrafficLights Lights;
+		const float Comes[3] = {0.f, 40.f, 230.f};
+		std::vector<FLane> Odd(4);
+		for (int Index = 0; Index < 3; ++Index)
+		{
+			Lights.AddApproach(Index, 7, Comes[Index] * 3.14159265f / 180.f);
+			Odd[static_cast<size_t>(Index)].Points = {At(Comes[Index] + 180.f, 8000.f), At(Comes[Index] + 180.f, 500.f)};
+			Odd[static_cast<size_t>(Index)].To = 7;
+			Odd[static_cast<size_t>(Index)].Next = {3};
+		}
+		Lights.Build(FGTPLightTimings());
+		for (int Index = 0; Index < 3; ++Index)
+		{
+			Odd[static_cast<size_t>(Index)].Group = Lights.GroupOf(Index);
+		}
+		Odd[3].Points = {At(50.f, 500.f), At(50.f, 8000.f)};
+		const auto Out = [&](const std::vector<FLane>& Read) { FRoads Around; Around.Build(Read); const FPoint On = At(50.f, 1500.f), Aside = At(140.f, 400.f); return Around.Find({On.X - Aside.X, On.Y - Aside.Y}, {On.X + Aside.X, On.Y + Aside.Y}).Group; };
+		const int In = Lights.GroupOf(2);
+		Check(In >= 0 && Out(Odd) == In, "odd angles: who leaves by a road has the light of who comes by it", Out(Odd));
+	}
 	RoadSides();
 
 	const FRules R;
