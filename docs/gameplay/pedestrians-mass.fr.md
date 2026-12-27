@@ -827,16 +827,21 @@ within 30 m, in N ways (N with the hands), N pairs alike within 3 m` (au moins c
 `body_kinds_test.cpp`, `errand_test.cpp`.
 
 **Ce que les gens portent (`CrowdBags`, 1 ; 0 : les boîtes d'avant).** Les sacs étaient des boîtes du moteur d'une seule couleur, qui traversaient la
-jambe, et personne n'avait rien sur le dos. City Sample a des sacs à dos faits pour chacun des six corps, des sacs à main et une mallette (fichiers dans
-`tools/pedestrians/bags_files.txt` ; ce qui manque est remplacé par un sac en papier, un sac à dos manquant par rien). Sur cent personnes, 24 ont quelque
-chose à la main (les femmes un sac à main de deux sortes ou un sac en papier, les hommes une mallette ou un sac en papier) et 13 un sac à dos
-(`GTPCarry.h`). Le sac à dos pend de `spine_05`, là où ses bretelles reposent sur les épaules : lu en posant chaque maillage sur les corps et un pull du
-pack, pas à l'œil dans le jeu. Le sac en papier est fait au démarrage par `GTPCarry::PaperBag` : soufflets pliés, ouvert en haut, deux cordelettes, 290
-triangles. Les sacs à main sont teints en sept cuirs, le papier en cinq couleurs. Le bras est tenu un peu écarté du corps, pour que le sac pende à côté de
-la cuisse, et les doigts se ferment sur la poignée (`GTPArms::FArm::Curl`). Avec un sac à dos, personne ne met les mains dans le dos, deux marcheurs sur
-cinq tiennent une bretelle, et personne ne s'assoit sur un banc. Le téléphone aussi est celui de City Sample. Ce qui est lâché tombe tel quel. Journal :
-`crowd: bags: on; N of 16 meshes of the pack in the project`, `crowd: carried: of N people within 30 m, N have a bag in the hand and N a backpack`.
-Essai : `carry_test.cpp`.
+jambe, et personne n'avait rien sur le dos. City Sample a des sacs à dos faits pour chacun des six corps, deux sacs à main et une mallette (143 Mo de
+fichiers, dans `tools/pedestrians/bags_files.txt`). Sur cent personnes, 24 ont quelque chose à la main (les femmes un sac à main de deux sortes ou un sac
+en papier, les hommes une mallette ou un sac en papier) et 13 un sac à dos (`GTPCarry.h`) ; les sacs à dos existent en huit toiles, les sacs à main et
+mallettes en sept cuirs, le papier en cinq couleurs. Le sac à dos pend de `spine_05`, là où ses bretelles reposent sur les épaules : lu en posant chaque
+maillage sur les corps et un pull du pack, pas à l'œil dans le jeu. Le sac en papier est fait au démarrage par `GTPCarry::PaperBag` : soufflets pliés,
+ouvert en haut, deux cordelettes, 290 triangles. Le bras est tenu un peu écarté du corps, pour que le sac pende à côté de la cuisse, et les doigts se
+ferment sur la poignée (`GTPArms::FArm::Curl`). Avec un sac à dos, personne ne met les mains dans le dos, deux marcheurs sur cinq tiennent une bretelle,
+et personne ne s'assoit sur un banc. Le téléphone aussi est celui de City Sample. Ce qui est lâché tombe tel quel.
+
+La matière du pack pose sur un sac des images de tissu en 4K et 8K : 350 Mo de plus sur le disque pour un objet vu quelques secondes. Après la copie,
+`tools/pedestrians/make_bag_materials.py` (script d'éditeur, une fois) donne aux maillages une matière légère à nous et fait préparer leurs images en
+1024, 512 pour le téléphone : 15 Mo de mémoire vidéo pour les 13 images toutes vues à la fois, environ 25 avec les maillages (calculé, pas mesuré). Un
+maillage qui n'y est pas passé n'est pas porté : un sac en papier à la place, pas de sac à dos, la plaque pour le téléphone. Les rayons n'en rencontrent
+aucun, comme les corps. Journal : `crowd: bags: on; N of 10 meshes of the pack in the project`, `crowd: carried: of N people within 30 m, N have a bag in
+the hand and N a backpack`. Essais : `carry_test.cpp`, `python3 tools/pedestrians/make_bag_materials.py`.
 
 **Ils remarquent le joueur** (`GTPGaze.h`, `-CrowdNotice=0` comme avant) : sur le film il courait à moins d'un mètre des gens et
 personne ne regardait ni ne bougeait. Qui le voit arriver en courant s'écarte de sa ligne environ une seconde avant

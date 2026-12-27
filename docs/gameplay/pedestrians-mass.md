@@ -760,15 +760,20 @@ start, `crowd: ways to stand: N people stand within 30 m, in N ways (N with the 
 Tests: `arms_test.cpp`, `body_kinds_test.cpp`, `errand_test.cpp`.
 
 **What people carry (`CrowdBags`, 1; 0: the boxes of before).** The bags were boxes of the engine in one plain colour, which went through the leg, and
-nobody had anything on his back. City Sample has backpacks made for each of the six bodies, handbags and a briefcase (files listed in
-`tools/pedestrians/bags_files.txt`; what is missing is replaced by a paper bag, a missing backpack by none). Of a hundred people 24 have something in the
-hand (women a handbag of two kinds or a paper bag, men a briefcase or a paper bag) and 13 a backpack (`GTPCarry.h`). A backpack hangs from `spine_05`,
-where its straps lie on the shoulders: read by laying each mesh over the bodies and a sweater of the pack, not by eye in the game. The paper bag is made
-at the start from `GTPCarry::PaperBag`: folded gussets, open at the top, two cords, 290 triangles. Handbags are dyed in seven leathers, paper in five
-colours. The arm is held a little away from the body, so that the bag hangs beside the thigh, and the fingers close on the handle
-(`GTPArms::FArm::Curl`). With a backpack nobody puts his hands behind his back, two walkers in five hold a strap, and nobody sits on a bench. The phone is
-City Sample's too. What is dropped falls as it is. Log: `crowd: bags: on; N of 16 meshes of the pack in the project`, `crowd: carried: of N people within
-30 m, N have a bag in the hand and N a backpack`. Test: `carry_test.cpp`.
+nobody had anything on his back. City Sample has backpacks made for each of the six bodies, two handbags and a briefcase (143 MB of files, listed in
+`tools/pedestrians/bags_files.txt`). Of a hundred people 24 have something in the hand (women a handbag of two kinds or a paper bag, men a briefcase or a
+paper bag) and 13 a backpack (`GTPCarry.h`); backpacks come in eight cloths, handbags and briefcases in seven leathers, paper in five colours. A backpack
+hangs from `spine_05`, where its straps lie on the shoulders: read by laying each mesh over the bodies and a sweater of the pack, not by eye in the game.
+The paper bag is made at the start from `GTPCarry::PaperBag`: folded gussets, open at the top, two cords, 290 triangles. The arm is held a little away
+from the body, so that the bag hangs beside the thigh, and the fingers close on the handle (`GTPArms::FArm::Curl`). With a backpack nobody puts his hands
+behind his back, two walkers in five hold a strap, and nobody sits on a bench. The phone is City Sample's too. What is dropped falls as it is.
+
+The pack's own material lays pictures of cloth of 4K and 8K over a bag: 350 MB more on the disk for something seen for a few seconds. After the copy,
+`tools/pedestrians/make_bag_materials.py` (editor script, once) gives the meshes a light material of ours and has their pictures cooked at 1024, 512 for
+the phone: 15 MB of video memory for the 13 pictures all seen at once, about 25 with the meshes (worked out, not measured). A mesh that has not been
+through it is not worn: a paper bag instead, no backpack, the slab for the phone. Rays meet none of them, as for the bodies. Log: `crowd: bags: on; N of
+10 meshes of the pack in the project`, `crowd: carried: of N people within 30 m, N have a bag in the hand and N a backpack`. Tests: `carry_test.cpp`,
+`python3 tools/pedestrians/make_bag_materials.py`.
 
 **They notice the player** (`GTPGaze.h`, `-CrowdNotice=0` as before): on the film he ran past people at less than a metre and
 nobody looked nor moved. Whoever sees him run up steps off his line about a second before (`GTPBodySpace::FromRunner`, 95 cm)

@@ -255,6 +255,7 @@ jobs:
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/carry_test.cpp -o /tmp/carry_test
           /tmp/carry_test
+          python3 tools/pedestrians/make_bag_materials.py
           printf '#include "GTPCarry.h"\nint main() { return 0; }\n' > /tmp/hdr_carry.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_carry.cpp
       - name: Hair hung from the head bone is on the head, narrow or broad

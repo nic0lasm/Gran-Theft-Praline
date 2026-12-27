@@ -53,9 +53,8 @@ constexpr float GripOut = 3.2f;
 struct FLoad
 {
 	EHand Hand = EHand::None;
-	/** 0: none; else which of the two backpacks. */
-	int Pack = 0;
-	/** Between 0 and 1: which colour, for those that can be dyed. */
+	bool bPack = false;
+	/** Between 0 and 1: which colour. */
 	float Colour = 0.f;
 };
 
@@ -77,7 +76,7 @@ inline FLoad LoadOf(float Own, bool bWoman)
 	}
 	else if (P < InHand + OnBack)
 	{
-		Load.Pack = Part(Own, 59.f) < 0.5f ? 1 : 2;
+		Load.bPack = true;
 	}
 	return Load;
 }
@@ -94,6 +93,13 @@ inline FColour LeatherOf(float Colour)
 {
 	constexpr FColour Kinds[7] = {{0.03f, 0.028f, 0.027f}, {0.17f, 0.085f, 0.04f}, {0.07f, 0.036f, 0.02f}, {0.11f, 0.022f, 0.022f}, {0.026f, 0.034f, 0.06f}, {0.13f, 0.125f, 0.12f}, {0.42f, 0.37f, 0.29f}};
 	return Kinds[static_cast<std::size_t>(std::min(6.f, std::max(0.f, Colour * 7.f)))];
+}
+
+/** Cloth of a backpack: black, charcoal, navy, khaki, dark red, bottle green, sand, slate blue. */
+inline FColour ClothOf(float Colour)
+{
+	constexpr FColour Kinds[8] = {{0.022f, 0.022f, 0.024f}, {0.06f, 0.062f, 0.066f}, {0.022f, 0.032f, 0.075f}, {0.1f, 0.095f, 0.05f}, {0.14f, 0.022f, 0.028f}, {0.022f, 0.06f, 0.042f}, {0.3f, 0.235f, 0.15f}, {0.07f, 0.11f, 0.165f}};
+	return Kinds[static_cast<std::size_t>(std::min(7.f, std::max(0.f, Colour * 8.f)))];
 }
 
 /** Paper of the shops, no name on it: brown, white, black, bottle green, dark red. */
@@ -119,7 +125,7 @@ inline FPackPlace PackPlace(bool bWoman, GTPBodyKinds::EBuild Build)
 	return {20.5f, (bWoman ? 87.f : 97.f) + (Build == GTPBodyKinds::EBuild::Strong ? 1.2f : 0.f)};
 }
 
-/** The mesh under Character/Accessories, without its letter: m_nrw_backpackA. The thin man's has a name of its own. */
+/** The mesh under Character/Accessories, without its sex: m_nrw_backpackB. The thin man's has a name of its own. */
 inline const char* PackBuild(bool bWoman, GTPBodyKinds::EBuild Build)
 {
 	return Build == GTPBodyKinds::EBuild::Strong ? "ovw" : Build == GTPBodyKinds::EBuild::Thin ? (bWoman ? "unw" : "uvw") : "nrw";

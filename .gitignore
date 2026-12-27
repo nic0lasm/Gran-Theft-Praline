@@ -109,8 +109,6 @@ assets/tripo/**/*.zip
 /GranTheftPraline/Content/Fab/
 /GranTheftPraline/Content/Megascans/
 /GranTheftPraline/Content/MSPresets/
-# City Sample's shared textures (tools/pedestrians/bags_files.txt)
-/GranTheftPraline/Content/Textures/
 # Megascans tree packs added from the Fab library (Epic Games Launcher)
 /GranTheftPraline/Content/EuropeanBeech/
 /GranTheftPraline/Content/BlackAlder/

@@ -15,6 +15,32 @@ namespace
 {
 	const TCHAR* const GTPAccessories = TEXT("/Game/Crowd/Character/Accessories/");
 
+	/** The colours of the material they are given (tools/pedestrians/make_bag_materials.py): the body, the second part, the straps. */
+	const FName GTPBagMain(TEXT("BagMain"));
+	const FName GTPBagOther(TEXT("BagOther"));
+	const FName GTPBagThird(TEXT("BagThird"));
+
+	/** A mesh as it was copied, which has not been given it, would be seen in the engine's grey squares. */
+	bool GTPWearsOurs(const UStaticMesh& Mesh)
+	{
+		const UMaterialInterface* Worn = Mesh.GetMaterial(0);
+		FLinearColor Colour = FLinearColor::Black;
+		return Worn && Worn->GetVectorParameterValue(FHashedMaterialParameterInfo(GTPBagMain), Colour);
+	}
+
+	void GTPDyeAll(UStaticMeshComponent& Thing, const FLinearColor& Main, const FLinearColor& Other, const FLinearColor& Third)
+	{
+		for (int32 Slot = 0; Slot < Thing.GetNumMaterials(); ++Slot)
+		{
+			if (UMaterialInstanceDynamic* Paint = Thing.CreateDynamicMaterialInstance(Slot, Thing.GetMaterial(Slot)))
+			{
+				Paint->SetVectorParameterValue(GTPBagMain, Main);
+				Paint->SetVectorParameterValue(GTPBagOther, Other);
+				Paint->SetVectorParameterValue(GTPBagThird, Third);
+			}
+		}
+	}
+
 	/** Whoever keeps them is the crowd (Prepare); here they are only found again. */
 	TMap<FString, TWeakObjectPtr<UStaticMesh>> GTPThingsFound;
 
@@ -26,13 +52,19 @@ namespace
 		}
 		if (const TWeakObjectPtr<UStaticMesh>* Known = GTPThingsFound.Find(Name))
 		{
-			if (Known->IsValid())
+			// Kept by the crowd as long as it lives: one that is not there now was not there the first time.
+			if (Known->IsValid() || Known->IsExplicitlyNull())
 			{
 				return Known->Get();
 			}
 		}
 		const FString Package = GTPAccessories + Name;
 		UStaticMesh* Mesh = FPackageName::DoesPackageExist(Package) ? LoadObject<UStaticMesh>(nullptr, *(Package + TEXT(".") + Name)) : nullptr;
+		if (Mesh && !GTPWearsOurs(*Mesh))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("crowd: bags: %s has not been through make_bag_materials.py, not worn"), *Name);
+			Mesh = nullptr;
+		}
 		GTPThingsFound.Add(Name, Mesh);
 		return Mesh;
 	}
@@ -141,12 +173,9 @@ int32 Prepare(TArray<TObjectPtr<UObject>>& Keep, int32& OutWanted)
 			Take(GTPFindThing(ANSI_TO_TCHAR(Thing.Mesh)));
 		}
 	}
-	for (int32 Which = 1; Which <= 2; ++Which)
+	for (int32 Body = 0; Body < 2 * GTPBodyKinds::NumBuilds; ++Body)
 	{
-		for (int32 Body = 0; Body < 2 * GTPBodyKinds::NumBuilds; ++Body)
-		{
-			Take(PackOf(Which, Body % 2 == 1, static_cast<GTPBodyKinds::EBuild>(Body / 2)));
-		}
+		Take(PackOf(Body % 2 == 1, static_cast<GTPBodyKinds::EBuild>(Body / 2)));
 	}
 	if (UStaticMesh* Paper = GTPPaperBagMesh())
 	{
@@ -172,10 +201,9 @@ UStaticMesh* MeshOf(GTPCarry::EHand Hand)
 	return Is == GTPCarry::EHand::Paper ? GTPPaperBagMesh() : GTPFindThing(ANSI_TO_TCHAR(GTPCarry::HandThings[static_cast<std::size_t>(Is)].Mesh));
 }
 
-UStaticMesh* PackOf(int32 Which, bool bWoman, GTPBodyKinds::EBuild Build)
+UStaticMesh* PackOf(bool bWoman, GTPBodyKinds::EBuild Build)
 {
-	return Which < 1 || Which > 2 ? nullptr
-		: GTPFindThing(FString::Printf(TEXT("%s_%s_backpack%s"), bWoman ? TEXT("f") : TEXT("m"), ANSI_TO_TCHAR(GTPCarry::PackBuild(bWoman, Build)), Which == 1 ? TEXT("A") : TEXT("B")));
+	return GTPFindThing(FString::Printf(TEXT("%s_%s_backpackB"), bWoman ? TEXT("f") : TEXT("m"), ANSI_TO_TCHAR(GTPCarry::PackBuild(bWoman, Build))));
 }
 
 UStaticMesh* Phone()
@@ -198,34 +226,26 @@ FQuat PhoneInHand()
 void Dye(UStaticMeshComponent& Bag, GTPCarry::EHand Hand, float Colour)
 {
 	const auto Shade = [](const GTPCarry::FColour& C, float By) { return FLinearColor(C.R * By, C.G * By, C.B * By); };
-	if (Hand == GTPCarry::EHand::Paper)
+	if (Hand != GTPCarry::EHand::Paper)
 	{
-		const GTPCarry::FColour Paper = GTPCarry::PaperOf(Colour);
-		for (int32 Slot = 0; Slot < Bag.GetNumMaterials(); ++Slot)
-		{
-			if (UMaterialInstanceDynamic* Paint = Bag.CreateDynamicMaterialInstance(Slot, Bag.GetMaterial(Slot)))
-			{
-				Paint->SetVectorParameterValue(TEXT("Color"), Shade(Paper, Slot == 0 ? 1.f : 0.6f));
-			}
-		}
+		const GTPCarry::FColour Leather = GTPCarry::LeatherOf(Colour);
+		GTPDyeAll(Bag, Shade(Leather, 1.f), Shade(Leather, 0.7f), Shade(Leather, 0.5f));
 		return;
 	}
-	static const FName Main(TEXT("A_CrowdColor_main"));
-	static const FName Other(TEXT("A_CrowdColor_var"));
-	const GTPCarry::FColour Leather = GTPCarry::LeatherOf(Colour);
+	const GTPCarry::FColour Paper = GTPCarry::PaperOf(Colour);
 	for (int32 Slot = 0; Slot < Bag.GetNumMaterials(); ++Slot)
 	{
-		UMaterialInterface* Made = Bag.GetMaterial(Slot);
-		FLinearColor Was = FLinearColor::Black;
-		if (!Made || !Made->GetVectorParameterValue(FHashedMaterialParameterInfo(Main), Was))
+		if (UMaterialInstanceDynamic* Paint = Bag.CreateDynamicMaterialInstance(Slot, Bag.GetMaterial(Slot)))
 		{
-			continue;
-		}
-		if (UMaterialInstanceDynamic* Paint = Bag.CreateDynamicMaterialInstance(Slot, Made))
-		{
-			Paint->SetVectorParameterValue(Main, Shade(Leather, 1.f));
-			Paint->SetVectorParameterValue(Other, Shade(Leather, 0.8f));
+			Paint->SetVectorParameterValue(TEXT("Color"), Shade(Paper, Slot == 0 ? 1.f : 0.6f));
 		}
 	}
+}
+
+void DyePack(UStaticMeshComponent& Pack, float Colour)
+{
+	const GTPCarry::FColour Cloth = GTPCarry::ClothOf(Colour);
+	const FLinearColor Main(Cloth.R, Cloth.G, Cloth.B);
+	GTPDyeAll(Pack, Main, Main * 0.75f, FLinearColor(0.025f, 0.024f, 0.024f));
 }
 } // namespace GTPCarriedThings

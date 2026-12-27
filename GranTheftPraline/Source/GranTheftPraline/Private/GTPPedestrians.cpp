@@ -794,7 +794,7 @@ UStaticMeshComponent* AGTPPedestrian::Hold(const TCHAR* Name, bool bRightHand, c
 
 void AGTPPedestrian::Carry(const GTPCarry::FLoad& Load, bool bWoman, GTPBodyKinds::EBuild Build)
 {
-	if (!GTPCarriedThings::IsOn() || (Load.Hand == Carried.Hand && Load.Pack == Carried.Pack && Load.Colour == Carried.Colour && bWoman == bCarriedWoman && Build == CarriedBuild))
+	if (!GTPCarriedThings::IsOn() || (Load.Hand == Carried.Hand && Load.bPack == Carried.bPack && Load.Colour == Carried.Colour && bWoman == bCarriedWoman && Build == CarriedBuild))
 	{
 		return;
 	}
@@ -802,7 +802,7 @@ void AGTPPedestrian::Carry(const GTPCarry::FLoad& Load, bool bWoman, GTPBodyKind
 	bCarriedWoman = bWoman;
 	CarriedBuild = Build;
 	DressBag();
-	UStaticMesh* Pack = GTPCarriedThings::PackOf(Load.Pack, bWoman, Build);
+	UStaticMesh* Pack = Load.bPack ? GTPCarriedThings::PackOf(bWoman, Build) : nullptr;
 	if (!Pack || Body->GetBoneIndex(GTPPackBone) == INDEX_NONE)
 	{
 		if (PackComponent)
@@ -821,6 +821,7 @@ void AGTPPedestrian::Carry(const GTPCarry::FLoad& Load, bool bWoman, GTPBodyKind
 		PackComponent->SetCanEverAffectNavigation(false);
 		PackComponent->bReceivesDecals = false;
 		PackComponent->bAffectDistanceFieldLighting = false;
+		PackComponent->bVisibleInRayTracing = false;
 		PackComponent->PrimaryComponentTick.bCanEverTick = false;
 		PackComponent->SetCullDistance(6000.f);
 		PackComponent->ComponentTags.AddUnique(GTPCarriedThings::Tag);
@@ -829,6 +830,8 @@ void AGTPPedestrian::Carry(const GTPCarry::FLoad& Load, bool bWoman, GTPBodyKind
 		GiveShadows();
 	}
 	PackComponent->SetStaticMesh(Pack);
+	PackComponent->EmptyOverrideMaterials();
+	GTPCarriedThings::DyePack(*PackComponent, Load.Colour);
 	PackComponent->SetVisibility(true, false);
 	PlacePack();
 }
@@ -956,6 +959,9 @@ void AGTPPedestrian::SetGesture(GTPArms::EGesture Gesture, float Own, bool bSpea
 				if (Thing)
 				{
 					Thing->ComponentTags.AddUnique(GTPCarriedThings::Tag);
+					// As the bodies: rays meet none of them.
+					Thing->bVisibleInRayTracing = false;
+					Thing->MarkRenderStateDirty();
 				}
 			}
 			DressBag();
