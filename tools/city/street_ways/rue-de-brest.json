@@ -1,0 +1,25 @@
+{
+ "about": "The loop by rue de Brest, all in the real direction: north by rue Edouard-Herriot, west by rue Grenette, south by rue de Brest, east by rue Thomassin. Keys: ends of the BD TOPO road ids. back: driven against the drawing. only: [from, to], m along it, where the city has the rest. aside: m to the right of the drawing (x east, y south). place: m, where a van parks for the shop at no. 32. parked: the cars along the east kerb, as on the street pictures.",
+ "width": 3.5, "speed": 20,
+ "roads": {
+  "3604766": {"name": "R DU PRESIDENT EDOUARD HERRIOT"},
+  "3604686": {"name": "R DU PRESIDENT EDOUARD HERRIOT"},
+  "3604681": {"name": "R DU PRESIDENT EDOUARD HERRIOT"},
+  "3604701": {"name": "R DU PRESIDENT EDOUARD HERRIOT"},
+  "3604702": {"name": "R DU PRESIDENT EDOUARD HERRIOT"},
+  "3604726": {"name": "R DU PRESIDENT EDOUARD HERRIOT"},
+  "3604755": {"name": "R GRENETTE", "back": true},
+  "3604746": {"name": "R DE BREST"},
+  "3604849": {"name": "R DE BREST", "back": true},
+  "3604820": {"name": "R DE BREST"},
+  "3604734": {"name": "R THOMASSIN", "aside": -1.2},
+  "3604811": {"name": "R FERRANDIERE", "aside": 0.6},
+  "3604818": {"name": "R FERRANDIERE", "only": [25.2, 99]},
+  "3604716": {"name": "R THOMASSIN", "only": [0, 16.7]},
+  "3604762": {"name": "R TUPIN", "back": true},
+  "3604875": {"name": "R TUPIN", "lane": false, "middle": true},
+  "3604878": {"name": "R TUPIN", "lane": false, "middle": true}
+ },
+ "parked": [{"line": [[-11.31, 37.0], [-7.94, 86.0]], "every": 5.9, "empty": [2, 6]}],
+ "place": {"width": 2.2, "ends": [[-11.7, 30.5], [-12.2, 23.5]]}
+}

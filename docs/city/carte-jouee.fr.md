@@ -42,7 +42,9 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
    Archers, de la rue Émile-Zola à la rue Édouard-Herriot, 99 m (`rue-archers-ouest`), et le nord de la place, sur 200 m à
    l'ouest de Pizza Pino (`bellecour-nord`, `bellecour-nord-ouest`). Sauf `rue-gasparin-nord`, `rue-emile-zola-nord` et
    `rue-archers-ouest`, posés devant les murs de la carte, ceux de ces rues et du nord de la place vont avec les immeubles réels du même lot
-   (étape 6) : les façades relevées d'avion y sont retirées. Attendu au rapport : 17 entrées dans `blocks` avec les
+   (étape 6) : les façades relevées d'avion y sont retirées. Les deux côtés de la rue de Brest, 84 m entre la rue Tupin et la rue
+   Ferrandière, avec leurs retours d'angle (`rue-de-brest-ouest`, où se trouve la vraie boutique Pralus, et `rue-de-brest-est`), vont aussi avec leurs
+   immeubles (étape 6). Attendu au rapport : 19 entrées dans `blocks` avec les
    enseignes, `errors` vide. `ilot-145` et `ilot-147` ne sont que des rez-de-chaussée, au sud-est de la place et rue de la Barre :
    les immeubles relevés d'avion s'arrêtent à 3,4 ou 3,9 m du sol, et le mur dessiné dessous cachait les vraies boutiques.
    Le reflet du jeu sur les vitrines photographiées est faible (`GTP_PHOTO_FRONTS_GLASS`, 0,2) : la photo contient déjà le sien ;
@@ -61,13 +63,20 @@ Dans l'éditeur sans fenêtre, sur une copie fraîche de l'originale. Chaque scr
    immeubles), `errors` vide. Il retire aussi les sept volumes gris qui se trouvaient à la place
    des pavillons et des kiosques, même avec `GTP_PHOTO_BLOCKS=0`. La nuit, une fenêtre sur trois est allumée, d'une teinte
    chaude qui change de l'une à l'autre, avec ses rideaux et ses montants, à la place de la vraie fenêtre sur la photo, découpée dans le mur et arrêtée sous les stores : 1 214 fenêtres
-   (`windows` des 25 immeubles, aucune à `ilot-125`) (`GTP_PHOTO_BLOCKS_LAMPS`, 0,30 : leur lumière) ;
+   (`windows` des 25 immeubles, aucune à `ilot-125`) (`GTP_PHOTO_BLOCKS_LAMPS`, 0,30 : leur lumière).
+   Puis une deuxième fois, pour la rue de Brest, avec `GTP_PHOTO_BLOCKS_PLACE=rue-de-brest` et son propre dossier dans
+   `GTP_PHOTO_BLOCKS_DIR`. Attendu dans `photo_blocks_rue_de_brest_report.json` : 8 entrées dans `blocks`, 4 dans `cells`, `placed` 9,
+   `solid` et `hulls` vides, `errors` vide. Les deux lieux sont indépendants : chacun se refait ou se retire seul
+   (`GTP_PHOTO_BLOCKS=0` avec le même `GTP_PHOTO_BLOCKS_PLACE`). Les murs unis du côté est, 1,2 m trop avancés dans la rue, y reculent derrière les façades : sans
+   cette étape, ils cachent celles de l'étape 1 ;
 7. `place_square_ground.py`, avec `GTP_SQUARE_GROUND_MAP` : le vrai sol de la place, tiré des photos aériennes, et ses
    haies. Attendu au rapport : `laid` avec `colour`, `roughness` et `normal`, `surfaces` au moins 1, `basins` 2 (les margelles des
    bassins, dont la pierre vient de l'étape 5 : à refaire après elle), `errors` vide ; `GTP_SQUARE_GROUND=0` rend le sol d'avant.
    Avec `GTP_STREET_GROUND_DIR` (dossier de `T_StreetGround.png` et `streets.json`, faits par `street_ground/build.py`), les vrais
    pavés de la rue Émile-Zola et son carrefour avec la rue des Archers. Attendu : `streets` avec `laid` à `colour`, `roughness` et
-   `normal`, `SM_Terrain_m0184_m0446` parmi `worn_by` ; `GTP_STREET_GROUND=0` les retire ;
+   `normal`, `SM_Terrain_m0184_m0446` parmi `worn_by` ; `GTP_STREET_GROUND=0` les retire. Plusieurs rues : leurs dossiers à la suite dans
+   `GTP_STREET_GROUND_DIR`, séparés par un point-virgule sous Windows. Avec la rue de Brest (93 m : chaussée, couloir de bus, bordures, trottoirs),
+   attendu : `streets` avec `rue-emile-zola` et `rue-de-brest`, chacune avec `colour`, `roughness` et `normal` ;
 8. `winter_trees.py`, avec `GTP_WINTER_TREES_MAP`, après `place_square_set.py` : des arbres à tronc dégagé, sans feuilles.
    Les 63 troncs de platane coupés à 3,5 m deviennent de grands arbres. Attendu au rapport : `undone` 0 la première fois,
    au moins un matériau `_Winter`, `SM_PlaneTree_Trunk_A` avec 63 `instances`, `still` égal à `components`, `errors` vide.
@@ -126,6 +135,12 @@ rien : liaisons, bouts de moins de 15 m, morceaux isolés de moins de 100 m. Ell
 `--undo` le rend, et il faut le rendre avant de relancer une des trois autres. Attendu : 81 trottoirs et 82 passages enlevés,
 3 090 lignes gardées, `still_in_a_building` à 0 et sept réseaux, autant qu'avant.
 
+En tout dernier, `python tools/city/street_ways.py apply ways.json --map L_City_RueDeLaRepublique` ouvre la rue de Brest et la boucle
+qui y mène (rues Édouard-Herriot, Grenette, Thomassin, Ferrandière et Tupin) aux voitures et aux passants, et gare 7 voitures le
+long du trottoir est. `ways.json` est fait hors du dépôt par la commande `make` du même outil, avec les routes de l'IGN. Attendu :
+« 15 lanes, 84 walks and 7 parked cars added ». Il garde les trois fichiers trouvés (`.before-rue-de-brest.csv`), repart toujours
+d'eux, `--undo` les rend, et il faut les rendre avant de relancer un des outils ci-dessus.
+
 Hors de l'éditeur aussi, après l'étape 5 : `python tools/city/square_night.py <projet>/Content/Environment/Data/NightLights.csv`
 éclaire la place la nuit (lampadaires comptés pour leurs cinq lanternes, projecteurs autour de Louis XIV, lueur au centre) et
 le milieu des rues de la République et Édouard-Herriot, jusque-là noir entre deux rangées de vitrines : 25 lueurs sans mât, à
@@ -135,7 +150,8 @@ vers le cavalier : il garde sa lumière, la pierre blanche en reçoit douze fois
 Rue Gasparin, rue Émile-Zola et rue des Archers, elles aussi noires, il ajoute les 15 lanternes accrochées aux façades, chacune à la place et à
 la hauteur relevées sur les photos de rue (OpenStreetMap n'en a aucune), les 5 petites de l'hôtel Globe et Cecil, et 76 vitrines allumées devant les façades
 photographiées : 0,3 lumière par mètre de rue au plus, contre 0,35 rue des Archers entre la rue Édouard-Herriot et la rue de la République. Le jeu n'allume toujours que les plus proches.
-Attendu : 103 lampes, 90 lueurs, 4 projecteurs, 76 vitrines, environ 3,5 lux au milieu de la place, 5 au milieu de la rue de la
+Rue de Brest, les 7 lanternes des façades et 22 vitrines (0,34 lumière par mètre), et sur la boucle de rues qui l'entoure, noire jusque-là, 31 lueurs sans
+mât. Attendu : 103 lampes, 128 lueurs, 4 projecteurs, 102 vitrines, environ 3,5 lux au milieu de la place, 5 au milieu de la rue de la
 République, 4 rue Gasparin et 3 rue Émile-Zola. Aucune ombre portée de plus. À relancer si l'étape 5 est refaite ; `--undo` rend le fichier.
 
 ## Le contrôle des murs

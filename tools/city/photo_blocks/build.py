@@ -221,6 +221,21 @@ def repeat_storey(block, towers):
     return cores
 
 
+def set_back(p, n, at, x0, z0, x1, z1, out, back):
+    """Walls of the map that stand in front of their street: what stands 30 cm to `out` metres in front of the line, and not
+    more than 2 m past its ends, goes `back` metres behind it. The left of the line, seen on the plan, is the street."""
+    size = float(np.hypot(x1 - x0, z1 - z0))
+    t = np.array([x1 - x0, z1 - z0]) / size
+    face = np.array([-t[1], t[0]])
+    rel = p[:, :, [0, 2]] + np.asarray(at, float)[[0, 2]] - [x0, z0]
+    u, d = rel @ t, rel @ face
+    mine = (d > 0.3) & (d < out) & (u > -2) & (u < size + 2)
+    p[:, :, [0, 2]] -= (np.where(mine, d + back, 0)[..., None] * face).astype(p.dtype)
+    flat = mine.all(1) & (np.abs(n[:, :, 1]).max(1) < 0.1)
+    n[flat] = [face[0], 0, face[1]]
+    return int(mine.any(1).sum())
+
+
 def on_a_wall(lamps, p, reach=0.6):
     """False for the windows whose photographed wall is not there: they would shine in the air."""
     if not len(lamps):
@@ -461,6 +476,8 @@ def main():
         near = grow(tops[b.name] > b.cut, 1.5)
         cut_at[near] = np.minimum(cut_at[near], b.cut)
     for node in read_nodes(os.path.join(a.gen, "backdrop.glb")):
+        for line in spec.get("back", []):
+            set_back(node["P"], node["N"], node["at"], *line)
         p = node["P"] + node["at"]
         label, parts, changed = buildings(node["P"]), [], False
         cleared = np.ones(len(p), bool)

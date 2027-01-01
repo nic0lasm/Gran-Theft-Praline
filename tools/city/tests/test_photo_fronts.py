@@ -103,6 +103,15 @@ class PhotoFronts(unittest.TestCase):
         self.assertAlmostEqual(p[:, 0].min(), 10.0 - relief_panel.BACK - 1.4, places=5)
 
     @unittest.skipIf(build is None, "opencv or Pillow is not installed")
+    def test_an_end_lengthened_by_much_stretches_its_pier_only(self):
+        spec = dict(SPEC, windows=[], shop=[], blind=[], bands=[], corner=[None, 1.2])
+        us, ys, cells = relief_panel.relief(dict(spec, windows=[[8.5, 6, 9.5, 8]]), BLOCK, WALL["y_cut"], 1)
+        mesh = relief_panel.Mesh()
+        relief_panel.add_front(mesh, WALL, spec, us, ys, {k: cells[0, 0] for k in cells}, lambda u, y, low: [u / 10, y / 12])
+        along = {(round(50 - p[2], 3), round(t[0] * 10, 3)) for p, t in zip(mesh.slots["Wall"]["P"], mesh.slots["Wall"]["T"])}
+        self.assertIn((9.5, 9.5), along)            # the picture is at its place up to the last pier
+        self.assertEqual(max(u for u, _ in along), 11.2)
+
     def test_a_front_can_have_its_own_pavement_and_no_attic(self):
         self.assertEqual(build.own(SPEC, BLOCK), BLOCK)
         here = build.own(dict(SPEC, ground=0.1, attic=False), BLOCK)
@@ -263,7 +272,7 @@ class PhotoFronts(unittest.TestCase):
     def test_each_bay_comes_from_the_picture_before_it(self):
         street = build.street
         shown = {"aa": (90, 60, 30), "bb": (60, 40, 20), "cc": (120, 90, 60)}       # the second one is darker
-        real, street.view = street.view, lambda img, w, q, u0, u1, y0, y1, px: np.full(
+        real, street.view = street.view, lambda img, w, q, u0, u1, y0, y1, px, fit=None: np.full(
             (round((y1 - y0) * px), round((u1 - u0) * px), 3), shown[img], np.uint8)
         try:
             out, names = street.paint_strips(dict(L=9.0), lambda i: i, {k: None for k in shown},

@@ -16,7 +16,7 @@ asset's exact origin is in [assets/SOURCES.md](assets/SOURCES.md).
 | Shops, benches, fountains, brand identifiers | OpenStreetMap | ODbL 1.0 | © OpenStreetMap contributors (https://www.openstreetmap.org/copyright) |
 | Brand names and colours | Wikidata | CC0 | — |
 | House fronts and roofs around place Bellecour (photographs from the air, 2023) | Métropole de Lyon | Licence Ouverte 2.0 | Contains data from Métropole de Lyon |
-| Street pictures on the house fronts, 2022, 2023 and 2026 | Métropole de Lyon (grand-lyon), IGN (ign_ddc_dtce_fa) and ecartip, via Panoramax | Licence Ouverte 2.0 | Photos: Métropole de Lyon, IGN, ecartip (Panoramax) |
+| Street pictures on the house fronts and on the ground of rue de Brest, 2022, 2023 and 2026 | Métropole de Lyon (grand-lyon), IGN (ign_ddc_dtce_fa) and ecartip, via Panoramax | Licence Ouverte 2.0 | Photos: Métropole de Lyon, IGN, ecartip (Panoramax) |
 | Street pictures on the house fronts and on the ground of rue Émile-Zola, 2025 | nuxper_np, via Panoramax (https://panoramax.fr) | CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/) | Photos: nuxper_np (Panoramax), CC BY-SA 4.0, straightened, cropped, joined and retouched |
 
 The street pictures are listed one by one, with their author, their date, their

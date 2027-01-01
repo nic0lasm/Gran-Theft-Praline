@@ -42,7 +42,10 @@ openings, string courses and cornices in relief. Nothing is removed from the map
      awning, cut by a post): the pictures only agree on its own plane. `out`, `[metres, height]`, is the same for a whole ground
      floor of wooden shopfronts that stand that far before the wall, up to that height. `feet`, `[[u, seen, wanted], ...]`, is for a
      street that climbs more on the pictures than on the map: the pavement seen at `u` goes to the height `wanted`,
-     and the ground floor is stretched between it and the storeys, column by column;
+     and the ground floor is stretched between it and the storeys, column by column. `high_anchor` names the picture that
+     the storeys of the others are laid on, `high_plane` (`[u, y, u seen, y seen]` pairs) lays that one: 20 m up, a tenth
+     of a degree is a step at every joint. A front lengthened by more than 25 cm to meet the one round the corner only
+     stretches the picture of its last pier;
    - `awnings`: `[[u0, u1, y] top edge, [u0, u1, y] bottom edge, valance height, reach]`, as the
      picture shows them, slanted; they are rebuilt square and standing out of the wall;
      `balconies`: `[u0, y0, u1, y1, reach]`. Both go to the slot `Awning`, drawn like the wall but

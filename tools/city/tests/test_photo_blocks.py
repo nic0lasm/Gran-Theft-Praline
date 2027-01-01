@@ -97,6 +97,18 @@ class Volumes(unittest.TestCase):
         self.assertAlmostEqual(low[side][:, :, 1].max(), 22.0 + b.LAP)
         self.assertAlmostEqual(low[~side][:, :, 1].max(), 3.6)
 
+    def test_a_wall_of_the_map_that_stands_in_the_street_goes_back(self):
+        front, side = solid.prism_wall((1.1, 0), (1.2, 30), -1, 28), solid.prism_wall((1.2, 30), (-20, 30), -1, 28)
+        far = solid.prism_wall((9, 0), (9, 30), -1, 28)
+        p = np.concatenate([w[0] for w in (front, side, far)])
+        n = np.repeat(np.concatenate([w[1] for w in (front, side, far)])[:, None], 3, 1).astype(float)
+        before = p.copy()
+        b.set_back(p, n, [0, 0, 0], 0, 30, 0, 0, 1.7, 0.9)          # seen from above, the street is on the left of the line
+        self.assertAlmostEqual(np.abs(p[:2, :, 0] + 0.9).max(), 0)
+        np.testing.assert_allclose(n[:2], np.tile((1.0, 0, 0), (2, 3, 1)), atol=1e-9)
+        self.assertEqual(sorted({round(float(x), 2) for x in p[2:4, :, 0].ravel()}), [-20.0, -0.9])
+        np.testing.assert_array_equal(p[4:], before[4:])
+
     def test_two_buildings_of_a_cell_are_told_apart(self):
         house = np.array([[(0, 0, 0), (0, 5, 0), (5, 5, 0)], [(0, 0, 0), (5, 5, 0), (5, 0, 0)]], float)
         self.assertEqual(list(b.buildings(np.concatenate([house, house + 20]))), [0, 0, 1, 1])

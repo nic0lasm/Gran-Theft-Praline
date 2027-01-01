@@ -20,6 +20,10 @@ Steps (idempotent):
      go; the blocks are placed in the outliner folder City/PhotoBlocks; save
   4. Saved/CityImport/photo_blocks_report.json
 
+GTP_PHOTO_BLOCKS_PLACE=rue-de-brest lays another place beside the first one: its own default folder (photo_blocks_rue_de_brest),
+its own assets, outliner folder and report (photo_blocks_rue_de_brest_report.json). Each place is redone or taken out
+alone; two places never share a cell of the backdrop, and the script stops if they do.
+
 GTP_PHOTO_BLOCKS_MAP is required and never the original map, which is not in Git (map_guard.py).
 GTP_PHOTO_BLOCKS=0 takes the photographs out: the plain buildings are back, only without the grey volumes
 that stood where place_square_set.py puts the pavilions and the kiosks. The plain fronts of the south side
@@ -42,13 +46,15 @@ import walk_through  # noqa: E402
 
 ZONE = os.environ.get("GTP_CITY_ZONE", "presqu-ile")
 FOCUS = os.environ.get("GTP_CITY_FOCUS", "rue-de-la-republique")
+PLACE = "".join("_" + p for p in os.environ.get("GTP_PHOTO_BLOCKS_PLACE", "").lower().split("-") if p)    # "": the square
 SRC = os.environ.get("GTP_PHOTO_BLOCKS_DIR") or \
-    os.path.join(REPO, "assets", "geo", "processed", ZONE, "gen", FOCUS, "photo_blocks")
+    os.path.join(REPO, "assets", "geo", "processed", ZONE, "gen", FOCUS, "photo_blocks" + PLACE)
 CAMEL = "".join(p.capitalize() for p in FOCUS.split("-"))
 CITY = "/Game/Environment/City/" + "".join(p.capitalize() for p in ZONE.split("-"))
-ROOT = CITY + "/PhotoBlocks"
+ALL = CITY + "/PhotoBlocks"
+ROOT = ALL + PLACE
 MAP = "/Game/Maps/L_City_" + CAMEL
-FOLDER = "City/PhotoBlocks"
+FOLDER = "City/PhotoBlocks" + PLACE
 BACKDROP = "City/Backdrop"
 STAND_INS = "Horizon_PlaceBellecour_Front"      # place_horizon.py
 ON = os.environ.get("GTP_PHOTO_BLOCKS", "1") != "0"
@@ -343,6 +349,11 @@ def main():
         if missing:
             raise RuntimeError("no actor for %s: the map is not saved" % ", ".join(missing))
         for name, a in found.items():
+            shown = a.static_mesh_component.get_editor_property("static_mesh")
+            shown = shown.get_path_name() if shown else ""
+            if shown.startswith(ALL) and not shown.startswith(ROOT + "/"):
+                raise RuntimeError("%s already belongs to another place, %s: the map is not saved" % (name, shown))
+        for name, a in found.items():
             mesh, at = cells.get(name) or old[name]
             comp = a.static_mesh_component
             a.modify()
@@ -372,7 +383,7 @@ def main():
     report["seconds"] = round(time.time() - t0, 1)
     out = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), "CityImport")
     os.makedirs(out, exist_ok=True)
-    with open(os.path.join(out, "photo_blocks_report.json"), "w") as f:
+    with open(os.path.join(out, "photo_blocks%s_report.json" % PLACE), "w") as f:
         json.dump(report, f, indent=2)
     log("report: " + json.dumps(report))
 

@@ -120,6 +120,12 @@ def letter(img, c, row, col):
     at = np.s_[row(y1):row(y0), col(u0):col(u1)]
     plain = np.median(img[row(y1):row(y0), col(c["plain"][0]):col(c["plain"][1])], axis=1, keepdims=True)
     h, w = img[at].shape[:2]
+    side = [np.median(img[row(y1):row(y0), max(0, i):i + 8], axis=(0, 1)) for i in (col(u0) - 9, col(u1) + 1)
+            if 0 <= i < img.shape[1] - 1]                                     # the fascia fades along the shop
+    if side:
+        t = np.linspace(0, 1, w)[None, :, None]
+        gain = (side[0] * (1 - t) + side[-1] * t) / np.maximum(np.median(plain, axis=(0, 1)), 1)
+        plain = plain * np.clip(gain, 0.7, 1.4)
     big = Image.new("RGBA", (4 * w, 4 * h), (0, 0, 0, 0))
     d = ImageDraw.Draw(big)
     f, (l, t, r, b) = signs.fit_text(d, c["text"], signs.font_path(c["type"]), int(3.8 * w), int(2.9 * h))

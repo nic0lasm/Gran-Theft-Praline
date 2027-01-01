@@ -27,9 +27,12 @@ The streets round the square: with T_StreetGround.png and streets.json of tools/
 <GTP_STREET_GROUND_DIR> (default: the folder street_ground beside square_ground), the same duplicate wears their real
 stones, under the sand, the wet and the puddles, on every piece of ground they cross. Without them, or with
 GTP_STREET_GROUND=0, the streets stay as they were; the report says which ("streets").
+Several streets, each with its picture: their folders in GTP_STREET_GROUND_DIR, separated as in PATH (; on Windows). By
+default street_ground and every folder street_ground_* beside it. The order does not matter, they never cross.
 GTP_SQUARE_GROUND_MAX=2048 halves the photograph (about 14 -> 6 MB of video memory in all).
 """
 
+import glob
 import json
 import os
 import sys
@@ -60,6 +63,8 @@ BASINS = ON and os.environ.get("GTP_SQUARE_GROUND_BASINS", "1") != "0"
 STONE = CITY + "/Square/MI_Square_Stone4"
 HEDGES = ON and os.environ.get("GTP_SQUARE_GROUND_HEDGES", "1") != "0"
 STREETS_DIR = os.environ.get("GTP_STREET_GROUND_DIR") or os.path.join(os.path.dirname(SRC.rstrip("/\\")), "street_ground")
+STREETS_DIRS = [d for d in STREETS_DIR.split(os.pathsep) if d] if os.environ.get("GTP_STREET_GROUND_DIR") else \
+    [STREETS_DIR] + sorted(glob.glob(glob.escape(STREETS_DIR) + "_*"))
 STREETS = ON and os.environ.get("GTP_STREET_GROUND", "1") != "0"
 STREET = "T_StreetGround"
 MAX_SIZE = int(os.environ.get("GTP_SQUARE_GROUND_MAX", "4096"))
@@ -80,9 +85,9 @@ def log(msg):
     unreal.log_warning("[SquareGround] " + msg)
 
 
-def import_texture(name, srgb, clamp, src=SRC):
+def import_texture(name, srgb, clamp, src=SRC, file=None):
     task = unreal.AssetImportTask()
-    for k, v in dict(filename=os.path.join(src, name + ".png"), destination_path=ROOT, automated=True,
+    for k, v in dict(filename=os.path.join(src, (file or name) + ".png"), destination_path=ROOT, destination_name=name, automated=True,
                      replace_existing=True, save=True).items():
         task.set_editor_property(k, v)
     tools.import_asset_tasks([task])
@@ -203,7 +208,7 @@ class Wires:
                       sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR if colour else unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
         # shared samplers: the ground already reads some twenty textures
         shared = unreal.SamplerSourceMode
-        e.set_editor_property("sampler_source", shared.SSM_CLAMP_WORLD_GROUP_SETTINGS if name in (GROUND, KIND, STREET)
+        e.set_editor_property("sampler_source", shared.SSM_CLAMP_WORLD_GROUP_SETTINGS if name in (GROUND, KIND) or name.startswith(STREET)
                               else shared.SSM_WRAP_WORLD_GROUP_SETTINGS)
         self.link(uv, e, "UVs", "Coordinates")
         if slopes:
@@ -244,11 +249,27 @@ def street_code(plan):
     return "\n".join(lines + ["return r;"])
 
 
-def pave(mat, plan, tex, blends):
-    """The real stones of the streets, wired under the sand. blends: what find_sand() found."""
+def read_streets():
+    """{name of the texture: (plan, folder)} of every street that has its picture."""
+    out = {}
+    for folder in STREETS_DIRS if STREETS else []:
+        plan = os.path.join(folder, "streets.json")
+        if not os.path.isfile(plan) or not os.path.isfile(os.path.join(folder, STREET + ".png")):
+            continue
+        with open(plan, encoding="utf-8") as f:
+            plan = json.load(f)
+        name = STREET + ("_" + "".join(p.capitalize() for p in plan["street"].split("-")) if out else "")
+        if name in out:
+            raise RuntimeError("two pictures of %s: %s and %s" % (plan["street"], out[name][1], folder))
+        out[name] = (plan, folder)
+    return out
+
+
+def pave(mat, plan, tex, blends, picture=STREET, row=12):
+    """The real stones of a street, wired under the sand and over the streets laid before. blends: what find_sand() found."""
     walk = Walk(mat)
     sand, rough, normal = blends
-    w = Wires(mat, tex, row=12)
+    w = Wires(mat, tex, row=row)
     three, two, single = (unreal.CustomMaterialOutputType.CMOT_FLOAT3, unreal.CustomMaterialOutputType.CMOT_FLOAT2,
                           unreal.CustomMaterialOutputType.CMOT_FLOAT1)
     xy, code = w.flat_place(), street_code(plan)
@@ -268,7 +289,7 @@ def pave(mat, plan, tex, blends):
         return w.custom(slope % (d, tx, ty, d, -ty, tx, px, swap, *plan["size"]), two, "Street" + d.upper(), P=xy)
 
     ways = [slopes("ddx"), slopes("ddy")]
-    here = w.sample(STREET, w.part(where, r=True, g=True), True, ways)
+    here = w.sample(picture, w.part(where, r=True, g=True), True, ways)
     laid = []
 
     def under(blend, new, share, label):
@@ -289,7 +310,7 @@ def pave(mat, plan, tex, blends):
         under(rough, w.custom("return lerp(0.93, 0.80, saturate(dot(C, float3(0.33, 0.34, 0.33)) * 7.0));", single, "StreetRough", C=here),
               share, "roughness")
     if normal:
-        beside = [w.sample(STREET, w.part(w.custom(code, three, "StreetBeside", P=w.pair(unreal.MaterialExpressionAdd, xy, w.num(*k))),
+        beside = [w.sample(picture, w.part(w.custom(code, three, "StreetBeside", P=w.pair(unreal.MaterialExpressionAdd, xy, w.num(*k))),
                                           r=True, g=True), True, ways) for k in ((STEP_CM, 0.0), (0.0, STEP_CM))]
         under(normal, w.custom("float3 l = float3(0.33, 0.34, 0.33);\n"
                                "float2 n = float2(dot(C - X, l), dot(C - Y, l)) * %.2f;\n"
@@ -452,13 +473,9 @@ def main():
         level_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
         actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
         new = None
-        paving = os.path.join(STREETS_DIR, "streets.json")
-        streets = None
-        if STREETS and os.path.isfile(paving) and os.path.isfile(os.path.join(STREETS_DIR, STREET + ".png")):
-            with open(paving, encoding="utf-8") as f:
-                streets = json.load(f)
-        report["streets"] = {"street": streets["street"], "laid": []} if streets else \
-            "off" if not STREETS else "no picture in " + STREETS_DIR
+        streets = read_streets()
+        report["streets"] = {plan["street"]: {"laid": []} for plan, _ in streets.values()} or \
+            ("off" if not STREETS else "no picture in " + ", ".join(STREETS_DIRS))
         if ON:              # everything is built before the map is touched: a failure leaves it as it was
             tex = {GROUND: import_texture(GROUND, True, True), KIND: import_texture(KIND, False, True),
                    DETAIL: import_texture(DETAIL, False, False), NORMAL: import_texture(NORMAL, False, False)}
@@ -473,9 +490,9 @@ def main():
                 raise RuntimeError("cannot duplicate " + PLAIN)
             report["material"] = free
             blends = find_sand(Walk(new))
-            if streets:
-                tex[STREET] = import_texture(STREET, True, True, STREETS_DIR)
-                report["streets"]["laid"] = pave(new, streets, tex, blends)
+            for i, (name, (street, folder)) in enumerate(streets.items()):
+                tex[name] = import_texture(name, True, True, folder, STREET)
+                report["streets"][street["street"]]["laid"] = pave(new, street, tex, blends, name, 12 + 8 * i)
             report["laid"] = lay(new, plan, tex)
             report["textures_mb"] = round(sum(t.blueprint_get_size_x() * t.blueprint_get_size_y() for t in tex.values())
                                           * (4 / 3) * 0.5 / 1048576, 1)
@@ -491,7 +508,7 @@ def main():
         here = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world().get_path_name()
         if here.split(".")[0] != target:
             raise RuntimeError("the open map is %s, not %s" % (here, target))    # never write to the city map
-        worn, grounds = [], [plan["box_ue_cm"]] + ([streets["box_ue_cm"]] if streets else [])
+        worn, grounds = [], [plan["box_ue_cm"]] + [street["box_ue_cm"] for street, _ in streets.values()]
         for a in actors.get_all_level_actors():
             if str(a.get_folder_path()) == FOLDER:
                 actors.destroy_actor(a)

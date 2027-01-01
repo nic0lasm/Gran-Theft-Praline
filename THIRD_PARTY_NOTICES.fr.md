@@ -16,7 +16,7 @@ L'origine exacte de chaque asset est dans [assets/SOURCES.md](assets/SOURCES.md)
 | Commerces, bancs, fontaines, identifiants de marques | OpenStreetMap | ODbL 1.0 | © les contributeurs d'OpenStreetMap (https://www.openstreetmap.org/copyright) |
 | Noms et couleurs de marques | Wikidata | CC0 | — |
 | Façades et toits autour de la place Bellecour (photographies aériennes, 2023) | Métropole de Lyon | Licence Ouverte 2.0 | Contient des données de la Métropole de Lyon |
-| Photos de rue sur les façades, 2022, 2023 et 2026 | Métropole de Lyon (grand-lyon), IGN (ign_ddc_dtce_fa) et ecartip, via Panoramax | Licence Ouverte 2.0 | Photos : Métropole de Lyon, IGN, ecartip (Panoramax) |
+| Photos de rue sur les façades et sur le sol de la rue de Brest, 2022, 2023 et 2026 | Métropole de Lyon (grand-lyon), IGN (ign_ddc_dtce_fa) et ecartip, via Panoramax | Licence Ouverte 2.0 | Photos : Métropole de Lyon, IGN, ecartip (Panoramax) |
 | Photos de rue sur les façades et sur le sol de la rue Émile-Zola, 2025 | nuxper_np, via Panoramax (https://panoramax.fr) | CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/) | Photos : nuxper_np (Panoramax), CC BY-SA 4.0, redressées, recadrées, assemblées et retouchées |
 
 Les photos de rue sont citées une par une, avec leur auteur, leur date, leur

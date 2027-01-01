@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import types
 import unittest
 
@@ -200,6 +201,22 @@ class Material(unittest.TestCase):
             self.assertEqual(len(new), 1)
             self.assertIn((blend.fed[0], new[0], "A"), wires)       # what was under the sand is now under the stones
             self.assertFalse([1 for a, b, pin in wires if b == blend and pin != "A"])
+
+    def test_every_street_that_has_its_picture_is_laid(self):
+        s = self.script()
+        with tempfile.TemporaryDirectory() as d:
+            for folder, street, picture in (("a", "rue-emile-zola", 1), ("b", "rue-de-brest", 1), ("c", "rue-nue", 0)):
+                os.makedirs(os.path.join(d, folder))
+                with open(os.path.join(d, folder, "streets.json"), "w", encoding="utf-8") as f:
+                    json.dump(dict(self.PLAN, street=street), f)
+                if picture:
+                    open(os.path.join(d, folder, "T_StreetGround.png"), "w").close()
+            s["read_streets"].__globals__["STREETS_DIRS"] = [os.path.join(d, k) for k in ("a", "b", "c", "none")]
+            found = s["read_streets"]()
+            self.assertEqual([(k, plan["street"]) for k, (plan, _) in found.items()],
+                             [("T_StreetGround", "rue-emile-zola"), ("T_StreetGround_RueDeBrest", "rue-de-brest")])
+            s["read_streets"].__globals__["STREETS"] = False
+            self.assertEqual(s["read_streets"](), {})
 
     def test_a_ground_without_that_sand_is_refused(self):
         s = self.script()

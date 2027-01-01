@@ -10,6 +10,7 @@ tree guards, passers-by) is covered with a clean stretch of the same street.
   axis     from, to: the line of the street. u runs along it, v across, to the right of the walk from `from` to `to`
            being negative (towards the east in rue Émile-Zola)
   cameras  picture: [x, y, z, yaw, pitch, roll], as in ../photo_fronts/blocks, set to a centimetre or two on each other
+  body     what hides the ground round the camera: a radius (BODY_M: somebody on foot), or for a car [along, across]
   lift     [u, m]: how far the ground of the pictures stands above the terrain of the city
   drift    [u, m]: how far across the map's street stands from the real one
   edges    [u, v, v]: the feet of the two rows of houses: past them the last stone is drawn out
@@ -130,7 +131,7 @@ def draw(st, piece, pictures):
         seen[:] = np.maximum(seen, 1.0)
         for x0, y0, x1, y1, *_ in todo:
             seen[y0:y1, x0:x1] = 0
-    far = piece.get("far", FAR_M)
+    far, body = piece.get("far", FAR_M), st.plan.get("body", BODY_M)
     shots, total, weight = [], np.zeros((h, w, 3), np.float32), np.zeros((h, w), np.float32)
     first, second = np.full((h, w), 1e3, np.float32), np.full((h, w), 1e3, np.float32)
     for name, q in st.plan["cameras"].items():
@@ -143,7 +144,8 @@ def draw(st, piece, pictures):
         img = street.on_picture(pictures(name), np.arctan2(c[:, 0], -c[:, 2]).reshape(h, -1),
                                 np.arctan2(c[:, 1], np.hypot(c[:, 0], c[:, 2])).reshape(h, -1))
         d = np.hypot(us[None, c0:c1] - u, vs[:, None] - v).astype(np.float32)
-        d[(d < BODY_M) | (d > far)] = 1e3
+        hidden = (np.abs(us[None, c0:c1] - u) < body[0]) & (np.abs(vs[:, None] - v) < body[1]) if isinstance(body, list) else d < body
+        d[hidden | (d > far)] = 1e3
         light, saw = slow(linear(img), (d < 1e3) * seen[:, c0:c1], 0.5 * px)
         k = np.clip((far - d) / 2.5, 0, 1) ** 2 * np.minimum(saw * 4, 1)
         total[:, c0:c1] += light * k[..., None]
@@ -182,9 +184,74 @@ def draw(st, piece, pictures):
     return out, u0, v0
 
 
+def voted(st, piece, pictures):
+    """Like draw, for a street that a car photographed from end to end several times: what most of the pictures
+    agree on. A bollard, a railing or a passer-by is drawn out away from each camera, never twice at the same
+    place, so the ground wins; each texel keeps the sharpest picture that shows it."""
+    px, far, body = st.px, piece.get("far", FAR_M), st.plan.get("body", BODY_M)
+    u0, u1 = piece["u"][0] - piece.get("spare", 0), piece["u"][1] + piece.get("spare", 0)
+    v0, v1 = piece["real_v"]
+    h, w = int(round((v1 - v0) * px)), int(round((u1 - u0) * px))
+    us, vs = u0 + (np.arange(w) + 0.5) / px, v0 + (np.arange(h) + 0.5) / px
+    out, step, lap = np.zeros((h, w, 3), np.float32), int(6 * px), int(0.3 * px)
+    weight = np.zeros((1, w, 1), np.float32)
+    for c0 in range(0, w, step):
+        a, b = max(0, c0 - lap), min(w, c0 + step + lap)
+        g = st.ground(*np.meshgrid(us[a:b], vs)).reshape(-1, 3).astype(float)
+        shots = []
+        for name, q in st.plan["cameras"].items():
+            u, v = st.across(q)
+            if u + far < us[a] or u - far > us[b - 1]:
+                continue
+            d = np.hypot(us[None, a:b] - u, vs[:, None] - v).astype(np.float32)
+            hidden = (np.abs(us[None, a:b] - u) < body[0]) & (np.abs(vs[:, None] - v) < body[1]) if isinstance(body, list) else d < body
+            ok = (~hidden & (d < far)).astype(np.float32)
+            if ok.mean() < 0.02:
+                continue
+            c = street.in_camera(g, q)
+            img = linear(street.on_picture(pictures(name), np.arctan2(c[:, 0], -c[:, 2]).reshape(h, -1),
+                                           np.arctan2(c[:, 1], np.hypot(c[:, 0], c[:, 2])).reshape(h, -1)))
+            level = np.median(img[ok > 0].mean(1))
+            img = img / max(level, 0.003)
+            shots.append((np.where(ok > 0, d, 1e3).astype(np.float32), img.astype(np.float16),
+                          cv2.GaussianBlur(img, (0, 0), 0.05 * px).astype(np.float16)))
+        d = np.stack([s[0] for s in shots])
+        soft = np.stack([s[2] for s in shots]).astype(np.float32)
+        soft[d >= 1e3] = np.nan
+        with np.errstate(all="ignore"):
+            mid = np.nan_to_num(np.nanmedian(soft, 0), nan=1.0)
+        away = np.nan_to_num(np.abs(soft - mid).mean(-1) / np.maximum(mid.mean(-1), 0.05), nan=9.0)
+        cost = d / far + np.maximum(away - 0.06, 0) * 12 + (d >= 1e3) * 100
+        cost = np.stack([cv2.GaussianBlur(np.minimum(k, 20), (0, 0), 0.06 * px) for k in cost]) + (d >= 1e3) * 100
+        best = cost.argmin(0)
+        pic, total = np.zeros_like(mid), np.zeros(mid.shape[:2], np.float32)
+        for i, (_, img, low) in enumerate(shots):
+            k = cv2.GaussianBlur((best == i).astype(np.float32), (0, 0), 0.03 * px) * (d[i] < 1e3)
+            if k.any():
+                pic += (img.astype(np.float32) / np.maximum(low.astype(np.float32), 0.02) * mid) * k[..., None]
+                total += k
+        pic /= np.maximum(total, 1e-4)[..., None]
+        k = np.clip(np.minimum(np.arange(b - a) + 1 if a else 1e6, (np.arange(b - a)[::-1] + 1) if b < w else 1e6) / (2.0 * lap), 0, 1)
+        k = np.broadcast_to(k, (b - a,)).astype(np.float32)[None, :, None]
+        out[:, a:b] += pic * k
+        weight[:, a:b] += k
+    out *= TONE / np.maximum(weight, 1e-4)
+    src, todo = out.copy(), list(boxes(piece, u0, v0, px, (h, w)))
+    other = draw(st, dict(piece, cover=[], far=FAR_M), pictures)[0] if any(b[6] for b in todo) else None
+    for b in todo:
+        if b[6]:            # the nearest picture, where it is clean: sharper than the vote, in the tone of the vote
+            x0, y0, x1, y1, dx, dy = b[:6]
+            at = np.s_[y0 + dy:y1 + dy, x0 + dx:x1 + dx]
+            tone = np.median(src[at], (0, 1)) / np.maximum(np.median(other[at], (0, 1)), 1e-3)
+            cover(out, other * tone, b, max(1, int(SOFT_M * 2 * px)))
+        else:
+            cover(out, src, b, max(1, int(SOFT_M * 2 * px)))
+    return out, u0, v0
+
+
 def lay(st, piece, pictures):
     """(cut, picture) for every length of the piece, as the map's street wants it: shifted across, the last stones drawn out under the houses."""
-    out, u0, v0 = draw(st, piece, pictures)
+    out, u0, v0 = (voted if piece.get("vote") else draw)(st, piece, pictures)
     px, done = st.px, []
     for a, b, *at in piece["cuts"]:
         w, h = int(round((b - a) * px)), int(round((piece["v"][1] - piece["v"][0]) * px))

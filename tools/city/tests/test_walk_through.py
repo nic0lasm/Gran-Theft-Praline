@@ -43,6 +43,9 @@ class Mesh:
     def get_material(self, i):
         return "stone"
 
+    def get_path_name(self):
+        return "/Game/Environment/City/PresquIle/Backdrop/" + str(getattr(self, "name", ""))
+
     def get_num_sections(self, lod):
         return 1
 
@@ -70,6 +73,9 @@ class Component:
 
     def set_editor_property(self, k, v):
         pass
+
+    def get_editor_property(self, k):
+        return getattr(self, k)
 
     def modify(self):
         pass

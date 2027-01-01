@@ -63,10 +63,10 @@ class Night(unittest.TestCase):
 
     def test_the_middle_of_the_streets_can_be_seen(self):
         rows = [r for r in n.lit([], n.ring()) if r["kind"] == "glow"]
-        self.assertLessEqual(len(n.hung()), 55)
+        self.assertLessEqual(len(n.hung()), 90)
         for x, y in ((8725, 52000), (10650, 47000), (11805, 44000), (14885, 36000), (4130, 52000), (4455, 42000), (7065, 47895)):
             self.assertTrue(3.0 < n.lux(rows, x, y, n.STREET_CM) < 10.0, (x, y, n.lux(rows, x, y, n.STREET_CM)))
-        for name in ("zola-north", "gasparin-north", "archers-west", "barre"):
+        for name in ("zola-north", "gasparin-north", "archers-west", "barre", "herriot-north", "thomassin", "ferrandiere"):
             for (xa, ya), (xb, yb) in zip(n.STREETS[name], n.STREETS[name][1:]):
                 for k in (0.3, 0.7):
                     self.assertTrue(2.0 < n.lux(rows, xa + (xb - xa) * k, ya + (yb - ya) * k, -40.0) < 10.0, name)
@@ -88,6 +88,9 @@ class Night(unittest.TestCase):
                                     ("rue-archers-ouest", 2, 80), ("rue-emile-zola-nord", 1, 66),
                                     ("ilot-147", 3, 48), ("ilot-145", 2, 20)):
             self.assertLessEqual((len(n.WINDOWS[name]) + count) / metres, 0.35)
+        # rue de Brest, 85 m between its two crossings: the returns of the corners, in the streets across, are not counted
+        both = [w for name, own in (("rue-de-brest-ouest", 7), ("rue-de-brest-est", 6)) for w in n.WINDOWS[name] if w[0] < own]
+        self.assertLessEqual((len(both) + 7) / 85, 0.35)
         self.assertEqual(len(n.windows()), sum(len(w) for w in n.WINDOWS.values()))
 
     def test_the_lights_stand_in_the_street_and_look_at_it(self):

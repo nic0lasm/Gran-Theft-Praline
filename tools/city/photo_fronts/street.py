@@ -378,7 +378,8 @@ def paint_strips(w, images, poses, spec, px=G, y0=Y0, y1=Y1):
     puts them, between two windows, because a balcony hides something else on each picture. The pictures must
     have been placed together. `patches` as for `clear`; a sixth value says how far out of the wall what they show
     stands. Each one gets the light of its neighbour at their joint, or the third
-    value of its strip. `feet`: see `levelled`."""
+    value of its strip. `high_anchor`: the picture of the storeys that the others are laid on (see `agree`),
+    `high_plane` its own small turn (see walk.plane_of). `feet`: see `levelled`."""
     strips = spec["strips"] if y0 == Y0 else spec["high_strips"]
     wall = w
     if y0 == Y0 and "out" in spec:     # a row of shops built in front of the wall: the pictures only agree on its plane
@@ -388,9 +389,14 @@ def paint_strips(w, images, poses, spec, px=G, y0=Y0, y1=Y1):
     names, before = [], None
     half = 0.06                        # m, half the width of the fade
     u = (np.arange(cols) + 0.5) / px
+    fits = {}
+    if y0 != Y0 and "high_anchor" in spec:      # far up, a tenth of a degree is a step at every joint
+        turn = walk.plane_of(spec["high_plane"]) if "high_plane" in spec else 1.0
+        near = sorted({(*station(w, poses[i]), i) for _, name, *_ in strips for i in poses if i.startswith(name)})
+        fits = {near[j][2]: fit for j, fit in agree(w, images, poses, near, spec["high_anchor"], turn).items()}
     for to, name, *own in strips:
         i = next(i for i in poses if i.startswith(name))
-        pic = view(images(i), w, poses[i], 0, w["L"], y0, y1, px).astype(np.float32)
+        pic = view(images(i), w, poses[i], 0, w["L"], y0, y1, px, fits.get(i)).astype(np.float32)
         if before is not None:
             near = np.s_[:, max(0, int((left - 0.8) * px)):int((left + 0.8) * px)]
             level = lambda p: np.percentile(p[near].max(2), (30, 50, 70)).mean() + 1
@@ -415,7 +421,7 @@ def paint_strips(w, images, poses, spec, px=G, y0=Y0, y1=Y1):
     elif "stone" in spec:
         out = walk.even(np.clip(out, 0, 255).astype(np.uint8), y1, px, spec["stone"])
     if y0 != Y0 and "out" in spec:     # and where those shops go on above the joint of the two pictures
-        low = paint_strips(wall, images, poses, spec, px, Y0, spec["out"][1])[0][:int(round((spec["out"][1] - y0) * px))]
+        low = paint_strips(wall, images, poses, spec, px)[0][int(round((Y1 - spec["out"][1]) * px)):int(round((Y1 - y0) * px))]
         out[len(out) - len(low):] = low
     return np.clip(out, 0, 255).astype(np.uint8), names
 

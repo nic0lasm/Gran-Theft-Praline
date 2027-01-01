@@ -6,6 +6,7 @@ import struct
 import numpy as np
 
 OUT, SUNK, ATTIC, BACK = 0.22, 0.17, -0.12, 0.05   # m: panel, openings, attic strip, depth into the wall behind
+LONG = 0.25          # m, of an end lengthened to a corner (see corners)
 JOIN = 5.0          # m: the ground-floor picture is stretched between the pavement and this level
 SKIRT = 0.30        # m of panel below the pavement
 THIN = 0.30         # m: under what stands out less than that, the light is the wall's (see Mesh.quad)
@@ -89,7 +90,8 @@ def corners(specs, walls):
         s, w = by_front[k], walls[k]
         n = np.array([-w["t"][1], w["t"][0]])
         g = s.get("gap", [0, 0])
-        return w["org"] + w["t"] * (s["L"] if right else 0) + n * (OUT + g[1 if right else 0]), w["t"]
+        along = (s["L"] if right else 0) + s.get("shift", [0, 0])[1 if right else 0]
+        return w["org"] + w["t"] * along + n * (OUT + g[1 if right else 0]), w["t"]
 
     for s in specs:
         ends = s.get("ends", [0, 0])
@@ -129,7 +131,9 @@ def add_front(mesh, wall, spec, us, ys, cells, uv_of, fix=None):
         i, low = 0, ys[j + 1] <= JOIN
         while i < nu:
             k = i
-            while k + 1 < nu and cells[k + 1, j] == cells[i, j]:
+            # an end lengthened by much stretches the picture of its pier, not of the whole front
+            while k + 1 < nu and cells[k + 1, j] == cells[i, j] and not (k == 0 and (e0 or 0) > LONG) \
+                    and not (k + 2 == nu and (e1 or 0) > LONG):
                 k += 1
             d, slot, r = cells[i, j]
             a, b, y0, y1 = us[i], us[k + 1], ys[j], ys[j + 1]
