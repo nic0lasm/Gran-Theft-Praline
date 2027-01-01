@@ -35,6 +35,13 @@ ne lui est pas donnée.
 | Droite et gauche trois fois depuis 80 km/h | up.Z au-dessus de 0,9 |
 | Virage au frein à main depuis 50 km/h | 60 degrés ou plus, glisse sous 10 degrés pour de bon en 1,5 s, toujours en marche avant |
 
+| La touche de saut devant un obstacle (`-VaultTest`) | Visé |
+| --- | --- |
+| Barrière de 1 m et banc en courant ; barrière à l'arrêt | passe par-dessus, debout derrière, libre de ses pieds 1 s au plus après la touche en courant, 1,1 s à l'arrêt |
+| Caisse de 0,95 m, en courant et à l'arrêt | monte dessus |
+| Barrière avec un mur derrière, poteau | un simple saut |
+| Les sept, et tout obstacle de la rue | jamais laissé dans quelque chose, jamais coincé |
+
 Une touche fait une seule chose ; dix lignes au plus à pied dans l'écran des commandes (`tools/ui/tests`).
 
 | Enfermé entre des voitures arrêtées | Visé |
@@ -83,6 +90,18 @@ Une touche fait une seule chose ; dix lignes au plus à pied dans l'écran des c
   temps à pied, le temps de course sur place (allure demandée plus de quatre fois supérieure à la vraie), la plus longue et
   contre quoi : compté aussi quand c'est coupé. Modèle, avant puis après : banc 4,3 puis 0 s sur 5, mur 4,3 puis 0 s, angle
   de deux murs 5,2 puis 0,9 s sur 6 (`tools/vehicles/foot_block_test`). Pas encore vu dans le jeu.
+- **Franchir et monter** (`UGTPVaultComponent`, règles dans `GTPVault.h`) : la liste des commandes dit « Sauter, grimper »,
+  or il ne grimpait nulle part en ville. Le personnage a les animations, mais son Blueprint ne s'en sert que sur les blocs
+  de son niveau de démonstration. Maintenant la touche de saut regarde d'abord devant lui (1,1 m à l'arrêt, 2,9 m en
+  courant), tâte d'en haut le dessus de ce qui s'y trouve, et le fait passer par-dessus si cela fait 46 à 130 cm de haut et
+  80 cm de profondeur au plus, ou monter dessus si c'est profond et plat. Les mêmes animations le portent, menées au bord
+  puis au sol derrière par « motion warping ». Seulement s'il y a la place au-dessus et derrière, un sol derrière à 130 cm
+  au plus sous le dessus (il peut toujours revenir ; pas par-dessus le parapet d'un quai), à moins de 50 degrés de la
+  perpendiculaire, et sur quelque chose de large (pas un poteau). Ni les gens, ni les voitures, ni ce qui roule. Sinon la
+  touche fait sauter comme avant. Coupé en route, il est posé là où il devait arriver ou là d'où il vient, deux endroits
+  vus libres. Rien n'est regardé entre deux appuis. `-Vault=0` revient en arrière. Lignes `vault: ...` ; `-SkipTitle
+  -VaultTest` (`-VaultTestQuit`) pose sept obstacles devant lui, `vault test: PASS 7/7`. Modèle dans
+  `tools/vehicles/vault_test`. Pas encore compilé ni vu dans le jeu.
 - **Touches** : `IMC_Combat_Fight` (en visant ou en garde : Espace ou X esquive) et `IMC_Combat_Gun` (arme sortie : B
   recharge) prennent la touche et la consomment.
 - **Jamais enfermé** (`UGTPShutInGuard`, règles dans `GTPShutInLogic.h`) : le 23/12/2026, un fourgon et une voiture se

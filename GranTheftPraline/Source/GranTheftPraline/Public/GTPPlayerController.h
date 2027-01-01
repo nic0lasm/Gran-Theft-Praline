@@ -12,6 +12,7 @@ class UGTPFollowCameraComponent;
 class UGTPFootResponseComponent;
 class UGTPInteractionComponent;
 class UGTPMenuWidget;
+class UGTPVaultComponent;
 class UGTPVehicleInput;
 class UGTPVehicleInteractionComponent;
 class UGTPWantedComponent;
@@ -72,6 +73,7 @@ public:
 	void QuitToDesktop();
 
 	UGTPCameraModeComponent* GetCameraMode() const { return CameraMode; }
+	const UGTPVaultComponent* GetVault() const { return Vault; }
 	UGTPFollowCameraComponent* GetFollowCamera() const { return FollowCamera; }
 	UGTPInteractionComponent* GetInteraction() const { return Interaction; }
 
@@ -122,6 +124,7 @@ private:
 	void OnEnterExit();
 	void OnInteract();
 	void OnCameraRecenter();
+	void OnJumpKey();
 	void StartAmbience();
 	void ApplyOnFootInput();
 	void ApplyDrivingInput();
@@ -204,6 +207,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Camera")
 	TObjectPtr<UGTPFootResponseComponent> FootResponse;
+
+	UPROPERTY(VisibleAnywhere, Category = "On foot")
+	TObjectPtr<UGTPVaultComponent> Vault;
 
 	UPROPERTY(VisibleAnywhere, Category = "Interaction")
 	TObjectPtr<UGTPInteractionComponent> Interaction;

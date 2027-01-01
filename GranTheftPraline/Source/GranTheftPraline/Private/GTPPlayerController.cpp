@@ -12,6 +12,7 @@
 #include "GTPHudMissions.h"
 #include "GTPMinimap.h"
 #include "GTPUserSettings.h"
+#include "GTPVaultComponent.h"
 #include "GTPVehicle.h"
 #include "GTPVehicleInput.h"
 #include "GTPVehicleInteractionComponent.h"
@@ -49,6 +50,7 @@ AGTPPlayerController::AGTPPlayerController()
 	CameraMode = CreateDefaultSubobject<UGTPCameraModeComponent>(TEXT("CameraMode"));
 	FollowCamera = CreateDefaultSubobject<UGTPFollowCameraComponent>(TEXT("FollowCamera"));
 	FootResponse = CreateDefaultSubobject<UGTPFootResponseComponent>(TEXT("FootResponse"));
+	Vault = CreateDefaultSubobject<UGTPVaultComponent>(TEXT("Vault"));
 	Interaction = CreateDefaultSubobject<UGTPInteractionComponent>(TEXT("Interaction"));
 	VehicleInteraction = CreateDefaultSubobject<UGTPVehicleInteractionComponent>(TEXT("VehicleInteraction"));
 	Wanted = CreateDefaultSubobject<UGTPWantedComponent>(TEXT("Wanted"));
@@ -137,6 +139,7 @@ void AGTPPlayerController::OnPossess(APawn* InPawn)
 	GetWorldTimerManager().SetTimerForNextTick(this, &AGTPPlayerController::ApplyInputForPawn);
 	CameraMode->HandlePawnChanged(InPawn);
 	FootResponse->SetPawn(InPawn);
+	Vault->SetPawn(InPawn);
 	if (bViewSettledOnce)
 	{
 		// Respawn: face where the new pawn faces.
@@ -294,6 +297,11 @@ void AGTPPlayerController::SetupInputComponent()
 		Enhanced->BindAction(Vehicle->ToggleView, ETriggerEvent::Started, this, &AGTPPlayerController::OnToggleCameraMode);
 		Enhanced->BindAction(Vehicle->Interact, ETriggerEvent::Started, this, &AGTPPlayerController::OnInteract);
 		Enhanced->BindAction(Vehicle->CameraRecenter, ETriggerEvent::Started, this, &AGTPPlayerController::OnCameraRecenter);
+		// The character's own jump: looked at here first, he may have something to climb.
+		if (UInputAction* Jump = LoadObject<UInputAction>(nullptr, TEXT("/Game/Input/IA_Jump.IA_Jump")))
+		{
+			Enhanced->BindAction(Jump, ETriggerEvent::Started, this, &AGTPPlayerController::OnJumpKey);
+		}
 	}
 }
 
@@ -302,6 +310,14 @@ void AGTPPlayerController::OnInteract()
 	if (!IsMenuOpen())
 	{
 		Interaction->HandleInteract();
+	}
+}
+
+void AGTPPlayerController::OnJumpKey()
+{
+	if (!IsMenuOpen())
+	{
+		(void)Vault->TryStart();
 	}
 }
 

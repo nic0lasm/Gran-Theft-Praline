@@ -38,6 +38,13 @@ Step 1b of the roadmap is accepted when the player gives walking and driving at 
 | One key held, four standing cars round him | out within 5 s |
 | The same, the nose of a traffic car with its driver in front | out within 5 s, the car went back 1 m or more, no car let him through |
 
+| The jump key before something to climb (`-VaultTest`) | Aim |
+| --- | --- |
+| Barrier of 1 m, bench, running; barrier from a stand | over, on his feet behind it, the key to his feet free again within 1 s running, 1.1 s from a stand |
+| Crate of 0.95 m, running and from a stand | up on it |
+| Barrier with a wall behind, post | a plain jump |
+| All seven, and any thing of the street | never left inside anything, never stuck |
+
 One key does one thing; at most ten rows on foot in the controls screen (`tools/ui/tests`).
 
 ## 3. How it is measured
@@ -79,6 +86,17 @@ One key does one thing; at most ten rows on foot in the controls screen (`tools/
   (asked for a pace over four times the real one), the longest and against what: counted with the switch off too. Model,
   before then after: bench 4.3 then 0 s of 5, wall 4.3 then 0 s, corner of two walls 5.2 then 0.9 s of 6
   (`tools/vehicles/foot_block_test`). Not yet seen in the game.
+- **Over and up** (`UGTPVaultComponent`, rules in `GTPVault.h`): the list of controls says "Jump, climb", yet he climbed
+  nothing in the city. The character has the clips, but its Blueprint only uses them on the blocks of its demonstration
+  level. Now the jump key first looks ahead (1.1 m from a stand, 2.9 m running), feels the top of what stands there from
+  above, and takes him over when it is 46 to 130 cm high and no deeper than 80 cm, or up on it when it is deep and even.
+  The same clips carry him, led to the edge and to the ground behind by motion warping. Only with room over it and behind
+  it, ground behind that is not over 130 cm under the top (he can always come back; not over the parapet of a quay), less
+  than 50 degrees from straight, and something wide (not a post). Not over people, cars or things that roll. Otherwise the
+  key jumps as before. Cut short on the way, he is put where he was to land or back where he came from, both seen to be
+  free. Nothing is looked at between two presses of the key. `-Vault=0` goes back. Lines `vault: ...`; `-SkipTitle
+  -VaultTest` (`-VaultTestQuit`) puts seven things in front of him, `vault test: PASS 7/7`. Model in
+  `tools/vehicles/vault_test`. Not yet compiled nor seen in the game.
 - **Keys**: `IMC_Combat_Fight` (while aiming or guarding: Space or X dodges) and `IMC_Combat_Gun` (gun drawn: B reloads)
   take the key over and consume it.
 - **Never shut in** (`UGTPShutInGuard`, rules in `GTPShutInLogic.h`): on 2026-12-23 a van and a car stopped with their
