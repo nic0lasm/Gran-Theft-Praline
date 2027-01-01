@@ -23,6 +23,8 @@ struct FSettings
 	float Step = 25.f;
 	/** Between two lanes less than this apart nobody stops. */
 	float Island = 180.f;
+	/** Lanes less than this apart are one road to him: he does not wait between them (GTPRoadway::IsInRoad; 0: only on them). */
+	float Refuge = 0.f;
 	/** Longer than this he does not cross the road, he walks along it. */
 	float Longest = 2500.f;
 	/** People stand this far before the lane, in rows. */
@@ -82,7 +84,7 @@ public:
 			{
 				GTPWalk::FPoint Where, Unused;
 				GTPWalk::SampleEdge(E, At, Where, Unused);
-				if (Lanes.IsOn(Where, 0.f))
+				if (GTPRoadway::IsInRoad(Lanes, Where, S.Refuge))
 				{
 					From = From < 0.f ? At : From;
 					To = At;
@@ -144,6 +146,30 @@ public:
 		return -1;
 	}
 
+	/**
+	 * A road between the kerb he waits at for the crossing ahead and that crossing: he goes over both at one go, so both must
+	 * be free. -1: none.
+	 */
+	int BeforeCrossing(const GTPWalk::FGraph& G, const GTPWalk::FWalker& W) const
+	{
+		if (!G.IsValidEdge(W.Edge) || static_cast<std::size_t>(W.Edge) + 1 >= First.size() || !G.IsValidEdge(W.Ahead) || G.Edges[static_cast<std::size_t>(W.Ahead)].Kind != GTPWalk::EKind::Crossing)
+		{
+			return -1;
+		}
+		const float Kerb = G.KerbBefore(W.Edge, W.bForward);
+		const float Length = G.Edges[static_cast<std::size_t>(W.Edge)].Length;
+		for (int Index = First[static_cast<std::size_t>(W.Edge)]; Kerb > 0.f && Index < First[static_cast<std::size_t>(W.Edge) + 1]; ++Index)
+		{
+			const FPlace& Place = All[static_cast<std::size_t>(Index)];
+			const float Begins = W.bForward ? Place.From : Length - Place.To;
+			if (Begins > Length - Kerb - Tip && Begins > W.S)
+			{
+				return Index;
+			}
+		}
+		return -1;
+	}
+
 	const std::vector<FPlace>& Get() const { return All; }
 
 private:
@@ -154,6 +180,55 @@ private:
 	/** By walkway, the first of its places in All. */
 	std::vector<int> First;
 };
+
+/**
+ * After GTPWalk::FindKerbs: where a walkway ends in the middle of a road, the kerb its people wait at for the next crossing is
+ * before that road and not in it, and whoever comes to that end by a crossing goes on. Returns how many kerbs it moved.
+ */
+inline int MoveKerbs(GTPWalk::FGraph& G, const GTPRoadway::FLanes& Lanes, float Refuge)
+{
+	constexpr float Step = 25.f;
+	constexpr float Furthest = 2500.f;
+	int Moved = 0;
+	G.MidRoad.assign(G.NodeEdges.size(), 0);
+	G.KerbBack.resize(G.Edges.size() * 2, 0.f);
+	for (std::size_t Node = 0; Node < G.NodeEdges.size(); ++Node)
+	{
+		const std::vector<int>& Ways = G.NodeEdges[Node];
+		const bool bCrossing = std::any_of(Ways.begin(), Ways.end(), [&G](int Id) { return G.Edges[static_cast<std::size_t>(Id)].Kind == GTPWalk::EKind::Crossing; });
+		if (!bCrossing || !GTPRoadway::IsInRoad(Lanes, GTPWalk::NodePlace(G, static_cast<int>(Node)), Refuge))
+		{
+			continue;
+		}
+		G.MidRoad[Node] = 1;
+		for (const int Id : Ways)
+		{
+			const GTPWalk::FEdge& E = G.Edges[static_cast<std::size_t>(Id)];
+			if (E.Kind == GTPWalk::EKind::Crossing || E.Points.size() < 2 || E.NodeA == E.NodeB)
+			{
+				continue;
+			}
+			const bool bEnd = E.NodeB == static_cast<int>(Node);
+			float Back = 0.f;
+			bool bIn = true;
+			while (bIn && Back < std::min(E.Length, Furthest))
+			{
+				Back += Step;
+				GTPWalk::FPoint Where, Unused;
+				GTPWalk::SampleEdge(E, bEnd ? E.Length - Back : Back, Where, Unused);
+				bIn = GTPRoadway::IsInRoad(Lanes, Where, Refuge);
+			}
+			// In the road from one end to the other, or along a lane for long: there is no kerb on it to wait at.
+			float& Kerb = G.KerbBack[static_cast<std::size_t>(Id) * 2 + (bEnd ? 1 : 0)];
+			if (Back < Furthest && Back < E.Length && Back > Kerb)
+			{
+				Kerb = Back;
+				++Moved;
+			}
+		}
+	}
+	return Moved;
+}
 
 /** His place among those who wait there; the caller keeps it with the walker. */
 struct FStand

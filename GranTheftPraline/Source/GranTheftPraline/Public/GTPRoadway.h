@@ -76,6 +76,42 @@ private:
 	std::unordered_map<std::int64_t, std::vector<int>> Cells;
 };
 
+/**
+ * In the road: on a lane, or between two of them less than Refuge apart. Cars pass before and behind whoever stands there;
+ * the map has no kerb in such a gap, only paint. Further apart there is a strip with trees or a pavement.
+ */
+inline bool IsInRoad(const FLanes& Lanes, const GTPWalk::FPoint& At, float Refuge)
+{
+	if (Lanes.IsOn(At, 0.f))
+	{
+		return true;
+	}
+	if (Refuge <= 0.f || !Lanes.IsOn(At, std::min(Refuge * 0.5f, MostGap)))
+	{
+		return false;
+	}
+	constexpr float Step = 25.f;
+	for (int Way = 0; Way < 8; ++Way)
+	{
+		const float X = std::cos(0.39269908f * static_cast<float>(Way)), Y = std::sin(0.39269908f * static_cast<float>(Way));
+		const auto Far = [&](float Side)
+		{
+			float D = Step;
+			while (D <= Refuge && !Lanes.IsOn({At.X + Side * X * D, At.Y + Side * Y * D}, 0.f))
+			{
+				D += Step;
+			}
+			return D;
+		};
+		const float One = Far(1.f);
+		if (One <= Refuge && One + Far(-1.f) <= Refuge)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 /** From the end of a lane to the start of the next, over the junction: this much of it for sure, whatever way the cars take. */
 constexpr float LinkHalf = 120.f;
 constexpr float LinkLongest = 5000.f;

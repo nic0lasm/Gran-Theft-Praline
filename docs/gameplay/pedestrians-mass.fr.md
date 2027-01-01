@@ -632,6 +632,12 @@ leur feu.
   avec voitures et passants : 32 à 61 % traversaient au rouge, 4 à 16 % maintenant, sur une rue vide ; pas de file de voitures plus
   longue, attente la plus longue 26 s. La vraie carte, 4000 personnes, 10 minutes : sur une voie hors des passages avec les
   voitures lancées, 2634 sur 5698 avant, 1 sur 5426 maintenant.
+- *Pas au milieu (`CrowdMidRoad`, 400 cm).* Beaucoup de trottoirs de la carte finissent entre deux chaussées, dans un vide d'un ou deux
+  mètres avec de la peinture ou une rangée d'arbres, et on attendait là, des voitures devant et derrière (vu quai Jean Moulin). Deux
+  voies séparées de moins que cela sont maintenant une seule rue : le bord est avant la première (`GTPRoadSide::MoveKerbs`), qui arrive à
+  un tel bout par un passage continue, et quand un même feu tient les deux rues, le bonhomme vert doit suffire pour les deux. Sur la
+  vraie carte, 123 bords bougent et le temps passé à attendre au milieu d'une rue baisse de 84 %, sans plus de départs devant des
+  voitures lancées ni d'attente plus longue. 0 : comme avant. Journal : `crowd: middle of the road: ...`.
 - L'un ou l'autre à 0 : comme avant. Journal : `crowd: the green man: ...` et `crowd: road sides: ...` au démarrage, `crowd: the lights:
   ...` toutes les 10 s ; « as it changed » doit rester près de 0.
 

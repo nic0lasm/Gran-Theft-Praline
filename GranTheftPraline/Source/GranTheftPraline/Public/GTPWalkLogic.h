@@ -75,6 +75,8 @@ struct FGraph
 	std::vector<std::vector<int>> NodeEdges;
 	/** By edge and end (2 * edge, + 1 for the B end), once FindKerbs has run: how far before that end the kerb is (cm). */
 	std::vector<float> KerbBack;
+	/** By node, once GTPRoadSide::MoveKerbs has run: it is in the middle of a road. */
+	std::vector<char> MidRoad;
 	/** Places people walk to (nodes), once FindGoals has run, and for each of them the way left from every node (cm). */
 	std::vector<int> Goals;
 	std::vector<float> ToGoal;
@@ -2356,7 +2358,7 @@ inline FStepResult Step(const FGraph& G, FWalker& W, float Dt, FRng& Rng, const 
 		// Somebody on the road goes on over it: he does not stop in the middle for the next crossing. The end of a
 		// walkway that has its kerb further back is on the road too.
 		const bool bFromCrossing = G.Edges[W.Edge].Kind == EKind::Crossing;
-		bool bOnRoad = false;
+		bool bOnRoad = static_cast<size_t>(Node) < G.MidRoad.size() && G.MidRoad[static_cast<size_t>(Node)] != 0;
 		if (Room)
 		{
 			for (const int Other : G.NodeEdges[Node])

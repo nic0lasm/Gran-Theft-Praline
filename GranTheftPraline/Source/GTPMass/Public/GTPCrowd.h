@@ -296,6 +296,8 @@ public:
 	 * light he goes by it (GTPCrossingLight.h), elsewhere by the cars. Before: from where the kerb is to the road (cm).
 	 */
 	bool MustWait(int32 Road, const FGTPCrowdWalkerFragment& W, float Before, double Now) const;
+	/** The cars of both roads go by the same light (never so with CrowdMidRoad=0). */
+	bool HaveSameLight(int32 Road, int32 Other) const;
 
 	/**
 	 * One in four walks with somebody (GTPPairs.h; CrowdPairs=0: everybody alone, as before). WalkWith: one frame of the one who
@@ -1330,6 +1332,8 @@ private:
 	bool bOffRoad = true;
 	/** Nobody stops for an errand nearer than this to the player and the camera (cm, CrowdPlayerRoom; 0: anywhere). */
 	int32 PlayerRoom = 350;
+	/** Nobody waits between two lanes less than this apart (cm, CrowdMidRoad; 0: wherever his walkway ends). */
+	int32 MidRoadGap = 400;
 	bool bRoundCars = true;
 	GTPRoundCar::FTally RoundTally;
 	int32 RoundNow = 0;

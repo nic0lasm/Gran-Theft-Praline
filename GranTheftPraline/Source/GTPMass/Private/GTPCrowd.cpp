@@ -361,6 +361,7 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	bRoundCars = bCarBody && bLife && RoundCars != 0;
 	int32 AskedSides = 1, AskedGreen = 1;
 	GTPCrowdSwitch::Read(TEXT("CrowdRoadSides"), AskedSides);
+	GTPCrowdSwitch::Read(TEXT("CrowdMidRoad"), MidRoadGap);
 	GTPCrowdSwitch::Read(TEXT("CrowdGreenMan"), AskedGreen);
 	const bool bSides = bWaitRoom && bLife && AskedSides != 0;
 	bGreenMan = bWaitRoom && AskedGreen != 0;
@@ -1771,7 +1772,16 @@ void UGTPCrowdSubsystem::LoadRoadway(const FString& MapName, bool bFindSides)
 				Driven.Add(Flat(Lane.Points[Point - 1]), Flat(Lane.Points[Point]), 50.f * FMath::Max(Lane.WidthM, 2.5f));
 			}
 		}
-		RoadSides.Find(Graph, Driven);
+		// Two carriageways with paint or a narrow strip between them are one road: people wait before it, not in the middle
+		// (CrowdMidRoad=0: wherever the walkway ends, as before).
+		GTPRoadSide::FSettings Sides;
+		Sides.Refuge = static_cast<float>(FMath::Max(MidRoadGap, 0));
+		const double Began = FPlatformTime::Seconds();
+		const int32 Moved = MidRoadGap > 0 ? GTPRoadSide::MoveKerbs(Graph, Driven, Sides.Refuge) : 0;
+		RoadSides.Find(Graph, Driven, Sides);
+		GTP_TRACE(LogGTPCrowd, TEXT("crowd: middle of the road: %s; found in %.1f ms"), MidRoadGap > 0
+			? *FString::Printf(TEXT("nobody waits between two lanes less than %d cm apart, %d kerbs put before the whole road"), MidRoadGap, Moved)
+			: TEXT("people wait where their walkway ends, between two lanes too (CrowdMidRoad=0)"), (FPlatformTime::Seconds() - Began) * 1000.0);
 	}
 }
 
@@ -1867,6 +1877,12 @@ bool UGTPCrowdSubsystem::MustWait(int32 Road, const FGTPCrowdWalkerFragment& W, 
 		return bDangerous || GTPCrossingLight::Waits(RoadLights[Road], RoadLengths[Road] + Before, Settings.WalkSpeed * W.Walker.SpeedScale, W.Own, W.Walker.CrossingWait > 0.f, LightRules);
 	}
 	return Cars != 0 && GTPWalk::CrossingUnsafe(Road, Now, (Cars & CrossingHasCarNear) != 0, bDangerous, Settings);
+}
+
+bool UGTPCrowdSubsystem::HaveSameLight(int32 Road, int32 Other) const
+{
+	return MidRoadGap > 0 && RoadSignals.IsValidIndex(Road) && RoadSignals.IsValidIndex(Other) && RoadSignals[Road].IsSet()
+		&& RoadSignals[Road].Junction == RoadSignals[Other].Junction && RoadSignals[Road].Group == RoadSignals[Other].Group;
 }
 
 UGTPCrowdSubsystem::ECrosses UGTPCrowdSubsystem::HowHeCrosses(int32 Road, const FGTPCrowdWalkerFragment& W) const
@@ -2873,6 +2889,13 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			{
 				bCrossingUnsafe = Crowd->MustWait(StepsOnto, W, StepsOnto != W.Walker.Edge ? Graph.KerbBefore(W.Walker.Edge, W.Walker.bForward) : 0.f, Now);
 				bCrossingDangerous = bDodge && (Crowd->GetCrossingCars(StepsOnto) & UGTPCrowdSubsystem::CrossingHasCarDangerous) != 0;
+				// His kerb is before another road that the same light holds: the green man has to last for both.
+				const int32 Between = RoadSides && StepsOnto != W.Walker.Edge ? RoadSides->BeforeCrossing(Graph, W.Walker) : INDEX_NONE;
+				const int32 BetweenRoad = static_cast<int32>(Graph.Edges.size()) + Between;
+				if (Between != INDEX_NONE && !bCrossingUnsafe && Crowd->HaveSameLight(StepsOnto, BetweenRoad))
+				{
+					bCrossingUnsafe = Crowd->MustWait(BetweenRoad, W, Graph.KerbBefore(W.Walker.Edge, W.Walker.bForward), Now);
+				}
 			}
 			// A car that comes fast at him, or that his walk would take him in front of: out of its way, the one
 			// that will be on him first (GTPWalk::ComesAt and Dodge). The player's car knocks down whoever stays.

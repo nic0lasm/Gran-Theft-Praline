@@ -579,6 +579,11 @@ the red man as soon as no car was within 12 m, and waited at the green one befor
   cars and people: from 32 to 61 % of the people crossed at the red man, 4 to 16 % now, on an empty road; no longer queue of cars,
   longest wait 26 s. The real map, 4000 people, 10 minutes: over a lane away from the crossings with the cars let go, 2634 of 5698
   before, 1 of 5426 now.
+- *Not in the middle (`CrowdMidRoad`, 400 cm).* Many walkways of the map end between two carriageways, in a gap of a metre or two with
+  paint or a row of trees, and people waited there, cars before and behind them (seen on quai Jean Moulin). Two lanes less than this
+  apart are now one road: the kerb is before the first (`GTPRoadSide::MoveKerbs`), whoever comes to such an end by a crossing goes on, and
+  where one light holds both roads the green man has to last for both. On the real map 123 kerbs move and the time spent waiting in the
+  middle of a road falls by 84 %, with as few steps before cars let go and no longer wait. 0: as before. Log: `crowd: middle of the road: ...`.
 - Either switch at 0: as before. Logs: `crowd: the green man: ...` and `crowd: road sides: ...` at the start, `crowd: the lights: ...`
   every 10 s; "as it changed" is to stay near 0.
 

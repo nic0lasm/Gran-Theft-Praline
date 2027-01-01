@@ -245,7 +245,7 @@ static bool LoadLanes(const char* Path, std::vector<GTPCrossingLight::FLane>& Ou
 }
 
 /** Everybody on the map for ten minutes, the lights going, no car in sight: who is on a lane with a light, and how he came there. */
-static void WholeTown(const FGraph& G, const std::vector<GTPCrossingLight::FLane>& Town, const GTPCrossingLight::FRoads& Roads, bool bKerbs)
+static double WholeTown(FGraph G, const std::vector<GTPCrossingLight::FLane>& Town, const GTPCrossingLight::FRoads& Roads, bool bKerbs, float Refuge)
 {
 	constexpr float Dt = 1.f / 15.f;
 	GTPRoadway::FLanes Lanes;
@@ -265,7 +265,11 @@ static void WholeTown(const FGraph& G, const std::vector<GTPCrossingLight::FLane
 	}
 	Lights.Build(FGTPLightTimings());
 	GTPRoadSide::FPlaces Places;
-	Places.Find(G, Lanes);
+	GTPRoadSide::FSettings Sides;
+	Sides.Refuge = Refuge;
+	const int Moved = Refuge > 0.f ? GTPRoadSide::MoveKerbs(G, Lanes, Refuge) : 0;
+	Places.Find(G, Lanes, Sides);
+	double InRoad = 0.0;
 	const GTPCrossingLight::FRules Rules;
 	std::vector<GTPCrossingLight::FSignal> Signals(G.Edges.size() + Places.Get().size());
 	std::vector<float> Long(Signals.size());
@@ -326,7 +330,11 @@ static void WholeTown(const FGraph& G, const std::vector<GTPCrossingLight::FLane
 			const auto Waits = [&](size_t Where, float More) { return GTPCrossingLight::Waits(Now[Where], Long[Where] + More, S.WalkSpeed * W.SpeedScale, Own[Index], W.CrossingWait > 0.f, Rules); };
 			int Onto = G.Edges[static_cast<size_t>(W.Edge)].Kind == EKind::Crossing && W.S < 30.f ? W.Edge : -1;
 			Onto = Onto < 0 ? LookAhead(G, W, Rng, S) : Onto;
-			const bool bUnsafe = Onto >= 0 && Waits(static_cast<size_t>(Onto), G.KerbBefore(W.Edge, W.bForward));
+			const int Between = Onto >= 0 && Onto != W.Edge ? Places.BeforeCrossing(G, W) : -1;
+			const size_t Other = G.Edges.size() + static_cast<size_t>(std::max(Between, 0));
+			const bool bBoth = Between >= 0 && Signals[Other].IsSet() && Signals[Other].Junction == Signals[static_cast<size_t>(Onto)].Junction && Signals[Other].Group == Signals[static_cast<size_t>(Onto)].Group;
+			const float Kerb = G.KerbBefore(W.Edge, W.bForward);
+			const bool bUnsafe = Onto >= 0 && (Waits(static_cast<size_t>(Onto), Kerb) || (bBoth && Waits(Other, Kerb)));
 			float Far = 0.f;
 			const int Side = W.WaitSlot < 0 ? Places.Ahead(G, W, 450.f, Far) : -1;
 			const bool bLitSide = Side >= 0 && Signals[G.Edges.size() + static_cast<size_t>(Side)].IsSet();
@@ -343,6 +351,7 @@ static void WholeTown(const FGraph& G, const std::vector<GTPCrossingLight::FLane
 			{
 				Longest = std::max(Longest, static_cast<double>(W.CrossingWait));
 				Standing.push_back({Side, Was});
+				InRoad += GTPRoadway::IsInRoad(Lanes, Was, 400.f) ? static_cast<double>(Dt) : 0.0;
 				continue;
 			}
 			W.CrossingWait = bKerbs && W.WaitSlot < 0 && (Side >= 0 || Onto < 0) ? 0.f : W.CrossingWait;
@@ -350,6 +359,7 @@ static void WholeTown(const FGraph& G, const std::vector<GTPCrossingLight::FLane
 			Locate(G, W, Is, Dir);
 			Fastest = std::max(Fastest, R.bMoving && W.Edge == Edge ? Distance(Was, Is) / Dt : 0.f);
 			Longest = std::max(Longest, R.bWaitingToCross ? static_cast<double>(W.CrossingWait) : 0.0);
+			InRoad += R.bWaitingToCross && GTPRoadway::IsInRoad(Lanes, Was, 400.f) ? static_cast<double>(Dt) : 0.0;
 			if (!bWasOn && G.Edges[static_cast<size_t>(W.Edge)].Kind == EKind::Crossing && Signals[static_cast<size_t>(W.Edge)].IsSet())
 			{
 				(Now[static_cast<size_t>(W.Edge)].Red > 1.f ? OnGreen : OnRed) += 1;
@@ -370,13 +380,77 @@ static void WholeTown(const FGraph& G, const std::vector<GTPCrossingLight::FLane
 	}
 	std::printf("     the map, %s: %d crossings, %d with a light; %d places where a walkway goes over a lane, %d with a light. Ten minutes: onto a crossing %d with the cars at red, %d with the cars let go; over a lane elsewhere %d and %d; stand at such a place %d at most, wait %.0f s at most, %.0f cm/s\n",
 		bKerbs ? "a kerb at each lane" : "kerbs at crossings only", Crossings, Lit, static_cast<int>(Places.Get().size()), LitPlaces, OnGreen, OnRed, SideGreen, SideRed, SideStands, Longest, static_cast<double>(Fastest));
-	std::printf("     two in the same place there: %d times\n", Tight);
+	std::printf("     two in the same place there: %d times; %d kerbs moved, %.0f s waited in the middle of a road by everybody together\n", Tight, Moved, InRoad);
 	if (bKerbs)
 	{
 		Check(OnRed * 50 <= OnGreen, "the map: onto a crossing with the cars let go", OnRed);
 		Check(SideRed * 50 <= SideGreen, "the map: over a lane elsewhere with the cars let go", SideRed);
 		Check(Longest < 34.0, "the map: the longest wait (s)", Longest);
 	}
+	return InRoad;
+}
+
+/** A walkway that ends in the gap between two carriageways: its people wait before the first and go over both. */
+static void MiddleOfTheRoad()
+{
+	using namespace GTPWalk;
+	const auto Town = []()
+	{
+		FGraph G;
+		const auto Way = [&G](FPoint A, FPoint B, int From, int To, EKind Kind) { FEdge& E = G.Edges.emplace_back(); E.Points = {A, B}; E.Width = 300.f; E.Kind = Kind; E.NodeA = From; E.NodeB = To; };
+		Way({0.f, 0.f}, {3000.f, 0.f}, 0, 1, EKind::Sidewalk);
+		Way({3000.f, 0.f}, {3600.f, 0.f}, 1, 2, EKind::Crossing);
+		Way({3600.f, 0.f}, {7000.f, 0.f}, 2, 3, EKind::Sidewalk);
+		G.Finalize();
+		FindKerbs(G);
+		return G;
+	};
+	// Lanes from 2550 to 2900 and from 3100 to 3450: 2 m between them, where the walkway ends.
+	GTPRoadway::FLanes Lanes;
+	Lanes.Add({2725.f, -4000.f}, {2725.f, 4000.f}, 175.f);
+	Lanes.Add({3275.f, -4000.f}, {3275.f, 4000.f}, 175.f);
+	Check(GTPRoadway::IsInRoad(Lanes, {3000.f, 0.f}, 400.f) && !GTPRoadway::IsInRoad(Lanes, {3000.f, 0.f}, 150.f) && !GTPRoadway::IsInRoad(Lanes, {3000.f, 0.f}, 0.f) && !GTPRoadway::IsInRoad(Lanes, {2400.f, 0.f}, 400.f)
+		&& GTPRoadway::IsInRoad(Lanes, {2725.f, 0.f}, 0.f), "middle of the road: the gap is in it, the pavement is not", 0.0);
+	float Where[2] = {0.f, 0.f}, Stops[2] = {0.f, 0.f};
+	for (const bool bMoved : {false, true})
+	{
+		FGraph G = Town();
+		GTPRoadSide::FSettings Sides;
+		Sides.Refuge = bMoved ? 400.f : 0.f;
+		const int Moved = bMoved ? GTPRoadSide::MoveKerbs(G, Lanes, Sides.Refuge) : 0;
+		GTPRoadSide::FPlaces Places;
+		Places.Find(G, Lanes, Sides);
+		FWaitRoom Room;
+		FRng Rng(3);
+		FSettings S;
+		S.CrossingWaitMax = 45.f;
+		FWalker W;
+		W.Edge = 0;
+		W.S = 1200.f;
+		W.Ahead = -1;
+		int Between = -1;
+		float Over = -1.f;
+		for (int Tick = 0; Tick < 1200; ++Tick)
+		{
+			Room.NewStep(G);
+			const int Onto = G.Edges[static_cast<size_t>(W.Edge)].Kind == EKind::Crossing && W.S < 30.f ? W.Edge : LookAhead(G, W, Rng, S);
+			Between = W.Edge == 0 && Onto >= 0 ? std::max(Between, Places.BeforeCrossing(G, W)) : Between;
+			const bool bRed = Tick < 600;
+			const FStepResult R = Step(G, W, 1.f / 30.f, Rng, S, Onto >= 0 && bRed, false, &Room);
+			FPoint At, Dir;
+			Locate(G, W, At, Dir);
+			Where[bMoved ? 1 : 0] = Tick == 599 ? At.X : Where[bMoved ? 1 : 0];
+			Over = Over < 0.f && Tick > 600 && At.X > 3500.f ? static_cast<float>(Tick - 600) / 30.f : Over;
+			Stops[bMoved ? 1 : 0] += Tick > 660 && At.X > 2550.f && At.X < 3450.f && !R.bMoving ? 1.f : 0.f;
+		}
+		if (bMoved)
+		{
+			Check(Moved == 1 && Between == 0, "middle of the road: one kerb moved, both roads looked at", Moved);
+			Check(Where[1] < 2550.f && Where[1] > 1900.f, "middle of the road: he waits before the first road", Where[1]);
+			Check(Over > 0.f && Stops[1] < 1.f, "middle of the road: then goes over both without a stop", Over);
+		}
+	}
+	Check(Where[0] > 2550.f, "middle of the road: on it before", Where[0]);
 }
 
 /** Where a walkway goes over a road without a crossing: found, held at it, let go. */
@@ -496,6 +570,7 @@ int main(int Count, char** Values)
 		Check(In >= 0 && Out(Odd) == In, "odd angles: who leaves by a road has the light of who comes by it", Out(Odd));
 	}
 	RoadSides();
+	MiddleOfTheRoad();
 
 	const FRules R;
 	Check(!Waits({-1.f, 0.f, false}, 700.f, 140.f, 0.5f, true) && Waits({0.f, 0.f, false}, 700.f, 140.f, 0.5f, false) && Waits({5.f, 0.f, false}, 700.f, 140.f, 0.5f, false) && !Waits({12.f, 5.f, false}, 700.f, 140.f, 0.5f, true),
@@ -556,8 +631,9 @@ int main(int Count, char** Values)
 		Roads.Build(Town);
 		FindGoals(G);
 		FindKerbs(G);
-		WholeTown(G, Town, Roads, false);
-		WholeTown(G, Town, Roads, true);
+		WholeTown(G, Town, Roads, false, 0.f);
+		const double Before = WholeTown(G, Town, Roads, true, 0.f), Now = WholeTown(G, Town, Roads, true, 400.f);
+		Check(Now * 3.0 < Before, "the map: a third of the time waited in the middle of a road, at most", Now / Before);
 	}
 	std::printf(Failures ? "%d FAILED\n" : "all good\n", Failures);
 	return Failures ? 1 : 0;
