@@ -196,7 +196,15 @@ la bible garde le tonemapper filmique du moteur et ne laisse bouger que la balan
 - **Allumage** : entre +2° et −4° de soleil (plus tôt sous les nuages).
 - **Émissifs** : `EmissiveScale` de `MPC_Environment` passe de 1 à 20 la
   nuit ; les matériaux de vitrines et d'enseignes le multiplient.
-- **Ciel** : le brouillard prend une teinte orangée de ville la nuit.
+- **Ciel** : le brouillard prend une teinte orangée de ville la nuit, et la lueur de la ville (`CityGlow`,
+  `GTPOpenNight.h`) : presque rien dans une rue, une bande pâle derrière les toits lointains et dans le fleuve.
+  `-CityGlow=X` : multipliée par X, 0 sans.
+- **Quais** : les lampadaires connus bordent un seul côté de 40 m de chaussée, et le sol y était sans lumière à 22 h
+  (médiane 0 lux). `OpenLightLines` : des lumières sans mât, à 8 m de haut, tous les 22 m, d'un côté puis de l'autre d'une
+  ligne sur les quais Jean-Moulin, Jules-Courmont et Général-Sarrail ; sans ombre, rien dans le brouillard volumétrique, dans
+  le même budget. `-OpenLights=X` : lumens multipliés par X, 0 sans. Critère en (36657, -24197), cap 64, à 22 h : héros
+  lisible de dos à 4 m sans phares, parapet et rive d'en face devinés, rues déjà réglées pas plus claires, moins de 0,2 ms.
+  Calculé (sol 5 lux en médiane, dos du héros 3 lux), pas encore vu en jeu.
 
 ## 5. Météo
 

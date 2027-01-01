@@ -23,6 +23,19 @@ class UStaticMesh;
 class UStaticMeshComponent;
 class UVolumetricCloudComponent;
 
+/** A line on the ground (cm) of a wide carriageway no street lamp reaches: lights hang over it at night (GTPOpenNight.h). */
+USTRUCT()
+struct FGTPOpenLightLine
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FVector From = FVector::ZeroVector;
+
+	UPROPERTY()
+	FVector To = FVector::ZeroVector;
+};
+
 /** One weather state of docs/rendering/day-night-weather.md; states blend linearly. */
 USTRUCT()
 struct FGTPWeatherPreset
@@ -305,6 +318,7 @@ private:
 	void CreateOwnComponents(UWorld& World);
 	void SpawnRiverFog(UWorld& World);
 	void LoadNightLights(UWorld& World);
+	void AddOpenLights(UWorld& World);
 	void FindNewCars();
 	void UpdateCarLights(const FVector& CameraLocation);
 	/** Every frame, lit cars only: brake, reverse and indicator lights. */
@@ -424,6 +438,13 @@ private:
 	/** Height fog inscattering at night (city glow), linear colour. */
 	UPROPERTY(Config)
 	FLinearColor NightFogInscattering = FLinearColor(0.02f, 0.014f, 0.008f);
+
+	/** Glow of the city in the night air, added to it (GTPOpenNight.h), for a fog of CityGlowDensity. -CityGlow=X: times X, 0 without. */
+	UPROPERTY(Config)
+	FLinearColor CityGlow = FLinearColor::Black;
+
+	UPROPERTY(Config)
+	float CityGlowDensity = 0.005f;
 
 	/** Weather states and automatic weather. */
 	UPROPERTY(Config)
@@ -563,6 +584,28 @@ private:
 	UPROPERTY(Config)
 	FString NightLightsFile = TEXT("Environment/Data/NightLights.csv");
 
+	/** Lights without a post over the wide carriageways of the quays (GTPOpenNight.h). -OpenLights=X: lumens times X, 0 without. */
+	UPROPERTY(Config)
+	FString OpenLightMap;
+
+	UPROPERTY(Config)
+	TArray<FGTPOpenLightLine> OpenLightLines;
+
+	UPROPERTY(Config)
+	float OpenLightEvery = 2200.f;
+
+	UPROPERTY(Config)
+	float OpenLightHeight = 800.f;
+
+	UPROPERTY(Config)
+	float OpenLightAside = 700.f;
+
+	UPROPERTY(Config)
+	float OpenLightLumens = 15000.f;
+
+	UPROPERTY(Config)
+	float OpenLightRadius = 4500.f;
+
 	/** Light budgets; the active graphics profile picks one (m1 when unknown). */
 	UPROPERTY(Config)
 	TArray<FGTPLightBudget> LightBudgets;
@@ -699,6 +742,7 @@ private:
 	FLinearColor DayFogInscattering = FLinearColor::Black;
 	FLinearColor AppliedFogInscattering = FLinearColor(-1.f, -1.f, -1.f);
 	float AppliedRiverFog = -1.f;
+	float CityGlowScale = 1.f;
 	float AppliedCloudSampleScale = 1.f;
 	int32 AppliedCloudMode = -1;
 

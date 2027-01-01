@@ -188,7 +188,14 @@ and lets only the white balance move.
 - **Switch-on**: between +2 and −4 degrees of sun (earlier under cloud).
 - **Emissives**: `EmissiveScale` in `MPC_Environment` goes from 1 to 20 at
   night; shop window and sign materials multiply by it.
-- **Sky**: the fog takes an orange city tint at night.
+- **Sky**: the fog takes an orange city tint at night, and the glow of the city (`CityGlow`, `GTPOpenNight.h`):
+  next to nothing over a street, a pale band behind the far roofs and in the river. `-CityGlow=X`: times X, 0 without.
+- **Quays**: the known lamps stand along one side of 40 m of carriageway, and the ground there had no light at 22:00
+  (median 0 lux). `OpenLightLines`: lights without a post, 8 m up, every 22 m, in turn on each side of a line over
+  quai Jean Moulin, quai Jules Courmont and quai Général Sarrail; no shadow, nothing in the volumetric fog, under the same budget.
+  `-OpenLights=X`: lumens times X, 0 without. Criterion at (36657, -24197), yaw 64, 22:00: the hero read from behind at
+  4 m without headlights, the parapet and the other bank guessed, the streets already set no brighter, under 0.2 ms.
+  Worked out (ground 5 lux median, hero's back 3 lux), not seen in the game yet.
 
 ## 5. Weather
 

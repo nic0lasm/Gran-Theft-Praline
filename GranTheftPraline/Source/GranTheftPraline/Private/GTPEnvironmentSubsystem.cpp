@@ -20,6 +20,7 @@
 #include "GameFramework/Actor.h"
 #include "GTPGraphicsProfile.h"
 #include "GTPLog.h"
+#include "GTPOpenNight.h"
 #include "GTPVehicle.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
@@ -266,6 +267,7 @@ void UGTPEnvironmentSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	ApplyCloudQuality();
 	SpawnRiverFog(InWorld);
 	LoadNightLights(InWorld);
+	AddOpenLights(InWorld);
 	AdoptTaggedLights(InWorld);
 
 	bActive = true;
@@ -620,6 +622,50 @@ void UGTPEnvironmentSubsystem::LoadNightLights(UWorld& World)
 	GTP_TRACE(LogGTPEnvironment, TEXT("Night lights for %s: %d street lamps, %d shop windows, %.0f %% of their light in what shines"), *MapName, Streets, Shops, FMath::Clamp(ShopGloss, 0.f, 1.f) * 100.f);
 }
 
+void UGTPEnvironmentSubsystem::AddOpenLights(UWorld& World)
+{
+	float Scale = 1.f;
+	FParse::Value(FCommandLine::Get(), TEXT("OpenLights="), Scale);
+	const FString MapName = GTPCityDataName(UWorld::RemovePIEPrefix(World.GetMapName()));
+	if (!Holder || Scale <= 0.f || MapName != OpenLightMap)
+	{
+		GTP_TRACE(LogGTPEnvironment, TEXT("open lights: none (-OpenLights=%.2f, %s)"), Scale, *MapName);
+		return;
+	}
+	int32 Added = 0;
+	for (const FGTPOpenLightLine& Line : OpenLightLines)
+	{
+		for (const GTPOpenNight::FSpot& Spot : GTPOpenNight::Along({ Line.From.X, Line.From.Y, Line.From.Z }, { Line.To.X, Line.To.Y, Line.To.Z },
+			OpenLightEvery, OpenLightHeight, OpenLightAside))
+		{
+			UPointLightComponent* Light = NewObject<UPointLightComponent>(Holder);
+			Light->SetMobility(EComponentMobility::Movable);
+			Light->IntensityUnits = ELightUnits::Lumens;
+			Light->Intensity = OpenLightLumens * Scale;
+			Light->SourceRadius = 30.f;
+			Light->bUseTemperature = true;
+			Light->Temperature = 3000.f;
+			Light->AttenuationRadius = OpenLightRadius;
+			// No lantern is there to be seen: little of it in what shines, nothing in the volumetric fog, no shadow.
+			Light->SpecularScale = 0.2f;
+			Light->VolumetricScatteringIntensity = 0.f;
+			Light->CastShadows = false;
+			Light->SetVisibility(false);
+			Light->SetupAttachment(Holder->GetRootComponent());
+			Light->SetRelativeLocation(FVector(Spot.X, Spot.Y, Spot.Z));
+			Light->RegisterComponent();
+
+			FManagedLight& Entry = NightLights.AddDefaulted_GetRef();
+			Entry.Light = Light;
+			Entry.Location = FVector(Spot.X, Spot.Y, Spot.Z);
+			Entry.FullIntensity = Light->Intensity;
+			Entry.bCanShadow = false;
+			++Added;
+		}
+	}
+	GTP_TRACE(LogGTPEnvironment, TEXT("open lights: %d over %d wide carriageways, %.0f lm each (-OpenLights=X, 0 without)"), Added, OpenLightLines.Num(), OpenLightLumens * Scale);
+}
+
 void UGTPEnvironmentSubsystem::AdoptLight(ULocalLightComponent* Light)
 {
 	if (!Light)
@@ -969,6 +1015,11 @@ void UGTPEnvironmentSubsystem::ReadCommandLine()
 			UE_LOG(LogGTPEnvironment, Warning, TEXT("Unknown weather '%s' on the command line"), *Text);
 		}
 	}
+	if (FParse::Value(Cmd, TEXT("CityGlow="), Value))
+	{
+		CityGlowScale = FMath::Max(0.f, Value);
+	}
+	GTP_TRACE(LogGTPEnvironment, TEXT("city glow in the night air: %s nits x%.2f (-CityGlow=X, 0 without)"), *CityGlow.ToString(), CityGlowScale);
 	float SunGain = -1.f;
 	float SkyGain = -1.f;
 	FParse::Value(Cmd, TEXT("RainSun="), SunGain);
@@ -1327,7 +1378,8 @@ void UGTPEnvironmentSubsystem::ApplyAtmosphere()
 		{
 			HeightFog->SetVolumetricFog(Budget.bVolumetricFog);
 		}
-		const FLinearColor Inscattering = FMath::Lerp(DayFogInscattering, NightFogInscattering, NightFactor);
+		const float Glow = CityGlowScale * GTPOpenNight::Stepped(GTPOpenNight::GlowShare(Weather.FogDensity * (1.f + 1.5f * Mist), CityGlowDensity));
+		const FLinearColor Inscattering = FMath::Lerp(DayFogInscattering, NightFogInscattering + CityGlow * Glow, NightFactor);
 		if (!Inscattering.Equals(AppliedFogInscattering, 1e-4f) &&
 			SetColorProperty(HeightFog.Get(), { TEXT("FogInscatteringLuminance"), TEXT("FogInscatteringColor") }, Inscattering))
 		{
