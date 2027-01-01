@@ -6,6 +6,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "MeshDescription.h"
+#include "MeshUVChannelInfo.h"
 #include "Misc/PackageName.h"
 #include "StaticMeshAttributes.h"
 #include "UObject/Package.h"
@@ -72,6 +73,8 @@ namespace
 	/** GTPCarry::PaperBag as a mesh of the engine. */
 	UStaticMesh* GTPMakePaperBag()
 	{
+		// One width of the picture on so many centimetres of paper.
+		constexpr float Across = 40.f;
 		static const FName Slots[2] = {FName(TEXT("Paper")), FName(TEXT("Cord"))};
 		FMeshDescription Description;
 		FStaticMeshAttributes Attributes(Description);
@@ -102,7 +105,7 @@ namespace
 				Tangents[Corner] = Tangent;
 				Signs[Corner] = 1.f;
 				Colours[Corner] = FVector4f(1.f, 1.f, 1.f, 1.f);
-				Places.Set(Corner, 0, FVector2f((At.X + At.Y) / 40.f, -At.Z / 40.f));
+				Places.Set(Corner, 0, FVector2f((At.X + At.Y) / Across, -At.Z / Across));
 				Corners.Add(Corner);
 			}
 			Description.CreateTriangle(Groups[Triangle.Slot == 1 ? 1 : 0], Corners);
@@ -116,9 +119,10 @@ namespace
 #if WITH_EDITORONLY_DATA
 			// The editor looks for the name it was imported under, which the game does not keep.
 			Material.ImportedMaterialSlotName = Slot;
-#else
-			static_cast<void>(Material);
 #endif
+			// Only the editor works this out, from a mesh it has imported; without it the streaming of pictures stops at an
+			// ensure the first time a bag is seen ("UVChannelData.bInitialized", StaticMesh.cpp).
+			Material.UVChannelData = FMeshUVChannelInfo(Across);
 		}
 		Mesh->NeverStream = true;
 		UStaticMesh::FBuildMeshDescriptionsParams How;
