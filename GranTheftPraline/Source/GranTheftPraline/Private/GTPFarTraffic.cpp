@@ -1,5 +1,6 @@
 #include "GTPFarTraffic.h"
 
+#include "GTPCost.h"
 #include "GTPLog.h"
 #include "GTPTraffic.h"
 #include "GTPTrafficGhost.h"
@@ -10,8 +11,10 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
@@ -52,6 +55,12 @@ int32 AGTPFarTraffic::Build(AGTPTrafficNetwork* InNetwork, int32 Count)
 	int32 LeanSwitch = bLeanPuppets ? 1 : 0;
 	FParse::Value(FCommandLine::Get(), TEXT("FarLean="), LeanSwitch);
 	bLeanPuppets = LeanSwitch != 0;
+	int32 StillSwitch = bStillPuppets ? 1 : 0;
+	FParse::Value(FCommandLine::Get(), TEXT("FarStill="), StillSwitch);
+	bStillPuppets = StillSwitch != 0;
+	int32 MovingSwitch = Moving.bOnlyWhatShows ? 1 : 0;
+	FParse::Value(FCommandLine::Get(), TEXT("FarMoving="), MovingSwitch);
+	Moving.bOnlyWhatShows = MovingSwitch != 0;
 	if (InstancesSwitch != 0)
 	{
 		for (const FSoftObjectPath& Path : Meshes)
@@ -350,6 +359,8 @@ bool AGTPFarTraffic::Promote(FFarCar& Car)
 		Network->Cars.Remove(Driven);
 		MakePuppet(Driven);
 		Car.Puppet = Driven;
+		// It stands where it was driven, not where a puppet was last put.
+		Car.DrawnPuppet = nullptr;
 	}
 	else
 	{
@@ -409,6 +420,15 @@ void AGTPFarTraffic::Show(FFarCar& Car)
 		{
 			float Yaw = 0.f;
 			const FVector Location = Where(Car, Yaw) + FVector(0.f, 0.f, PuppetRideHeight);
+			const GTPFar::FStand Now{static_cast<float>(Location.X), static_cast<float>(Location.Y), static_cast<float>(Location.Z), Yaw};
+			++ShownCars;
+			if (Car.DrawnPuppet.Get() == Puppet && !GTPFar::MustMove(Moving, Eye, Car.Drawn, Now))
+			{
+				return;
+			}
+			Car.Drawn = Now;
+			Car.DrawnPuppet = Puppet;
+			++MovedCars;
 			Puppet->SetActorLocationAndRotation(Location, FRotator(0.f, Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
 		}
 		return;
@@ -452,6 +472,10 @@ void AGTPFarTraffic::MakePuppet(AGTPVehicle* Vehicle)
 	if (bLeanPuppets)
 	{
 		SetPuppetLean(Vehicle, true);
+	}
+	else if (bStillPuppets)
+	{
+		Vehicle->SetActorTickEnabled(false);
 	}
 	if (ACharacter* Occupant = Vehicle->GetDriver())
 	{
@@ -502,8 +526,31 @@ void AGTPFarTraffic::Wake(AGTPVehicle* Vehicle, int32 Lane, int32 Point, const F
 	Network->Cars.Add(Vehicle);
 }
 
+void AGTPFarTraffic::LookForEye()
+{
+	const APlayerController* Viewer = GetWorld()->GetFirstPlayerController();
+	const APlayerCameraManager* Camera = Viewer ? Viewer->PlayerCameraManager.Get() : nullptr;
+	if (!Camera)
+	{
+		// No camera yet: with the margin, half a turn on each side, every car counts as seen.
+		Eye.HalfAngle = 160.f;
+		return;
+	}
+	const FVector Place = Camera->GetCameraLocation();
+	const FVector Look = Camera->GetCameraRotation().Vector().GetSafeNormal2D();
+	Eye.X = static_cast<float>(Place.X);
+	Eye.Y = static_cast<float>(Place.Y);
+	Eye.LookX = static_cast<float>(Look.X);
+	Eye.LookY = static_cast<float>(Look.Y);
+	Eye.HalfAngle = FMath::Clamp(0.5f * Camera->GetFOVAngle(), 5.f, 80.f);
+	int32 Width = 0, Height = 0;
+	Viewer->GetViewportSize(Width, Height);
+	Eye.PixelsAtMetre = 0.5f * static_cast<float>(FMath::Max(Width, 640)) / FMath::Tan(FMath::DegreesToRadians(Eye.HalfAngle));
+}
+
 void AGTPFarTraffic::Tick(float DeltaSeconds)
 {
+	GTP_COST(FarTraffic);
 	Super::Tick(DeltaSeconds);
 	const double Start = FPlatformTime::Seconds();
 	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
@@ -511,6 +558,8 @@ void AGTPFarTraffic::Tick(float DeltaSeconds)
 	{
 		return;
 	}
+	LookForEye();
+	++MovedFrames;
 	const FVector PlayerLocation = Player->GetActorLocation();
 	const TArray<FGTPTrafficLane>& Lanes = Network->GetLanes();
 	const FGTPTrafficLights& Lights = Network->GetTrafficLights();
@@ -623,8 +672,11 @@ void AGTPFarTraffic::Tick(float DeltaSeconds)
 		{
 			Placed += Car.Lane != INDEX_NONE ? 1 : 0;
 		}
-		GTP_TRACE(LogGTPFarTraffic, TEXT("far traffic: %d placed of %d, %d handed over, %d started again (last %.0f s)"),
-			Placed, Cars.Num(), Promoted, Relocated, StatsAge);
+		const double Frames = FMath::Max(MovedFrames, 1);
+		GTP_TRACE(LogGTPFarTraffic, TEXT("far traffic: %d placed of %d, %d handed over, %d started again (last %.0f s); %.1f of %.1f moved a frame%s"),
+			Placed, Cars.Num(), Promoted, Relocated, StatsAge, MovedCars / Frames, ShownCars / Frames,
+			Moving.bOnlyWhatShows ? TEXT("") : TEXT(" (-FarMoving=0: all)"));
+		MovedCars = ShownCars = MovedFrames = 0;
 		Promoted = 0;
 		Relocated = 0;
 		StatsAge = 0.f;

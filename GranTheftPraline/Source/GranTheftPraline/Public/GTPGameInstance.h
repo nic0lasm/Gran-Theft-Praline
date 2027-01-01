@@ -18,6 +18,7 @@ class GRANTHEFTPRALINE_API UGTPGameInstance : public UGameInstance
 
 public:
 	virtual void Init() override;
+	virtual void Shutdown() override;
 
 	bool HasDismissedTitle() const { return bTitleDismissed; }
 	void MarkTitleDismissed() { bTitleDismissed = true; }

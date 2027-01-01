@@ -1,6 +1,7 @@
 #include "GTPEnvironmentSubsystem.h"
 #include "GTPCityMap.h"
 
+#include "GTPCost.h"
 #include "GTPDeterminism.h"
 
 #include "Camera/PlayerCameraManager.h"
@@ -1132,6 +1133,7 @@ void UGTPEnvironmentSubsystem::WriteStatusFile() const
 
 void UGTPEnvironmentSubsystem::Tick(float DeltaTime)
 {
+	GTP_COST(Environment);
 	Super::Tick(DeltaTime);
 	if (!bActive || !Sun.IsValid())
 	{

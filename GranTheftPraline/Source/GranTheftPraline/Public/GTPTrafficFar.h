@@ -154,6 +154,66 @@ namespace GTPFar
 		return Best;
 	}
 
+	/** Which far cars are moved this frame. Each one is a whole car, with its wheels, its panes and its driver. */
+	struct FMoving
+	{
+		/** False: every one of them at each frame, as before (-FarMoving=0). */
+		bool bOnlyWhatShows = true;
+		/** In the picture, a car is moved once it is off by more than this (pixels). */
+		float Pixels = 0.35f;
+		/** Out of the picture, it is left behind up to so far (cm). */
+		float UnseenOff = 500.f;
+		/** The picture counts as this much wider on each side (degrees): the camera turns. */
+		float Margin = 20.f;
+	};
+
+	/** The camera: where it is (cm), the way it looks on the ground (a unit vector), half the width of its picture. */
+	struct FEye
+	{
+		float X = 0.f;
+		float Y = 0.f;
+		float LookX = 1.f;
+		float LookY = 0.f;
+		float HalfAngle = 45.f;
+		/** Width on the screen of a thing of one metre, one metre away. */
+		float PixelsAtMetre = 960.f;
+	};
+
+	/** Where a car is drawn: cm and degrees. */
+	struct FStand
+	{
+		float X = 0.f;
+		float Y = 0.f;
+		float Z = 0.f;
+		float Yaw = 0.f;
+	};
+
+	inline bool IsInPicture(const FMoving& Rules, const FEye& Eye, float X, float Y)
+	{
+		const float AwayX = X - Eye.X, AwayY = Y - Eye.Y;
+		const float Half = (Eye.HalfAngle + Rules.Margin) * 3.14159265f / 180.f;
+		return AwayX * Eye.LookX + AwayY * Eye.LookY >= std::hypot(AwayX, AwayY) * std::cos(Half);
+	}
+
+	/** Must the car that is drawn at Drawn be moved to Now? One that stands at a light, never; one that nobody sees, now and then. */
+	inline bool MustMove(const FMoving& Rules, const FEye& Eye, const FStand& Drawn, const FStand& Now)
+	{
+		if (!Rules.bOnlyWhatShows)
+		{
+			return true;
+		}
+		// The ends of the car, 2 m from its middle, go further than it does when it turns.
+		const float Turn = std::fabs(std::remainder(Now.Yaw - Drawn.Yaw, 360.f)) * 3.14159265f / 180.f;
+		const float Off = std::hypot(std::hypot(Now.X - Drawn.X, Now.Y - Drawn.Y), Now.Z - Drawn.Z) + Turn * 200.f;
+		// Drawn in the picture and already out of it, or the other way round: moved like the others that show.
+		if (!IsInPicture(Rules, Eye, Now.X, Now.Y) && !IsInPicture(Rules, Eye, Drawn.X, Drawn.Y))
+		{
+			return Off > Rules.UnseenOff;
+		}
+		const float Away = std::fmax(std::hypot(Now.X - Eye.X, Now.Y - Eye.Y), 100.f);
+		return Off * Eye.PixelsAtMetre > Rules.Pixels * Away;
+	}
+
 	/**
 	 * Whether a lane's bounding box (MinX..MaxX, MinY..MaxY) can hold a point between
 	 * RMin and RMax of (CX, CY): its nearest point is within RMax and its farthest corner

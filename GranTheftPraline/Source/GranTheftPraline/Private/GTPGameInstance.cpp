@@ -1,5 +1,6 @@
 #include "GTPGameInstance.h"
 
+#include "GTPPace.h"
 #include "GeneralProjectSettings.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -12,6 +13,13 @@ void UGTPGameInstance::Init()
 	{
 		bTitleDismissed = true;
 	}
+	GTPPace::Start();
+}
+
+void UGTPGameInstance::Shutdown()
+{
+	GTPPace::Stop();
+	Super::Shutdown();
 }
 
 FString UGTPGameInstance::GetDisplayVersion() const

@@ -1,6 +1,7 @@
 #include "GTPDriverLook.h"
 
 #include "GTPBodyRetarget.h"
+#include "GTPCost.h"
 #include "GTPGameMode.h"
 #include "GTPLiteDriver.h"
 #include "GTPLog.h"
@@ -247,6 +248,7 @@ void UGTPDriverLookComponent::Seated(ACharacter* Driver)
 
 void UGTPDriverLookComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
+	GTP_COST(DriverLook);
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	ACharacter* Driver = Cast<ACharacter>(GetOwner());
 	USkeletalMeshComponent* Own = Driver ? Driver->GetMesh() : nullptr;

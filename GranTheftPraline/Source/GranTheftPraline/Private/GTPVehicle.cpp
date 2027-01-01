@@ -1,4 +1,5 @@
 #include "GTPVehicle.h"
+#include "GTPCost.h"
 #include "GTPOnFoot.h"
 
 #include "Kismet/GameplayStatics.h"
@@ -2218,6 +2219,7 @@ void AGTPVehicle::SetInteriorEyes(const FVector& Eyes)
 
 void AGTPVehicle::Tick(float DeltaSeconds)
 {
+	GTP_COST(Vehicles);
 	Super::Tick(DeltaSeconds);
 	VelocityBefore = GetVelocity();
 	VelocityBeforeTime = GetWorld() ? static_cast<float>(GetWorld()->GetTimeSeconds()) : 0.f;

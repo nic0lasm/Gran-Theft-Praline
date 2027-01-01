@@ -3,6 +3,7 @@
 #include "GTPCarSignal.h"
 #include "GTPCityMap.h"
 
+#include "GTPCost.h"
 #include "GTPDeterminism.h"
 #include "GTPEnvironmentSubsystem.h"
 #include "GTPFlightCircuit.h"
@@ -1647,6 +1648,7 @@ GTPTrafficReact::FOutput UGTPAIDriverComponent::UpdateReactions(AGTPVehicle* Veh
 
 void UGTPAIDriverComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
+	GTP_COST(Drivers);
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	const double TickStart = FPlatformTime::Seconds();
 	ON_SCOPE_EXIT
@@ -3982,6 +3984,7 @@ bool AGTPTrafficNetwork::Recycle(AGTPVehicle* Car)
 
 void AGTPTrafficNetwork::Tick(float DeltaSeconds)
 {
+	GTP_COST(Network);
 	Super::Tick(DeltaSeconds);
 	const double TickStart = FPlatformTime::Seconds();
 	ON_SCOPE_EXIT

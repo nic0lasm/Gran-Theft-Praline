@@ -1,5 +1,6 @@
 #include "GTPCabin.h"
 
+#include "GTPCost.h"
 #include "GTPLog.h"
 #include "GTPVehicle.h"
 #include "GTPWeapon.h"
@@ -128,6 +129,7 @@ void UGTPCabinComponent::Prepare(AGTPVehicle* Car)
 
 void UGTPCabinComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
+	GTP_COST(Cabin);
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	Update();
 	const AGTPVehicle* Car = Cast<AGTPVehicle>(GetOwner());

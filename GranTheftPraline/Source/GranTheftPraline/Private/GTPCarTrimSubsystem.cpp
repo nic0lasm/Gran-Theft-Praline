@@ -1,6 +1,7 @@
 #include "GTPCarTrimSubsystem.h"
 
 #include "GTPCarTrim.h"
+#include "GTPCost.h"
 #include "GTPLog.h"
 #include "GTPVehicle.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -95,6 +96,7 @@ TStatId UGTPCarTrimSubsystem::GetStatId() const
 
 void UGTPCarTrimSubsystem::Tick(float DeltaTime)
 {
+	GTP_COST(CarTrim);
 	Super::Tick(DeltaTime);
 	NextLook -= DeltaTime;
 	NextTold -= DeltaTime;

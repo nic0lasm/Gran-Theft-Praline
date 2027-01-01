@@ -79,6 +79,10 @@ protected:
 	UPROPERTY(Config, EditAnywhere, Category = "Far traffic")
 	bool bLeanPuppets = true;
 
+	/** A puppet has nothing of its own to do at each frame: only this actor moves it (-FarStill=0: it does, as before). */
+	UPROPERTY(Config, EditAnywhere, Category = "Far traffic")
+	bool bStillPuppets = true;
+
 	/** Static meshes, one per model (same as the parked cars: tools/vehicles/unreal/import_parked_static.py). */
 	UPROPERTY(Config, EditAnywhere, Category = "Far traffic")
 	TArray<FSoftObjectPath> Meshes;
@@ -132,6 +136,9 @@ private:
 		/** Puppet mode: the car drawn for this far car (it changes at each handover). */
 		TWeakObjectPtr<AGTPVehicle> Puppet;
 		float ToPlayer = 0.f;
+		/** Puppet mode: where that car was last put (GTPFar::MustMove). */
+		GTPFar::FStand Drawn;
+		TWeakObjectPtr<AGTPVehicle> DrawnPuppet;
 	};
 
 	const GTPFar::FLanePath& LanePath(int32 Lane);
@@ -145,6 +152,13 @@ private:
 	/** Puppet mode: Vehicle is a driven car again, as a ghost at Location on Lane, rolling at SpeedMs. */
 	void Wake(AGTPVehicle* Vehicle, int32 Lane, int32 Point, const FVector& Location, float YawDegrees, float SpeedMs);
 	void SetPuppetLean(AGTPVehicle* Vehicle, bool bLean);
+	/** The camera of this frame, for the cars that need not be moved. */
+	void LookForEye();
+	GTPFar::FMoving Moving;
+	GTPFar::FEye Eye;
+	int32 MovedCars = 0;
+	int32 ShownCars = 0;
+	int32 MovedFrames = 0;
 	bool bPuppets = false;
 
 	UPROPERTY(Transient)

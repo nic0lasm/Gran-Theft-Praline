@@ -1,6 +1,7 @@
 #include "GTPMinimap.h"
 #include "GTPCityMap.h"
 
+#include "GTPCost.h"
 #include "GTPLocalization.h"
 #include "GTPLog.h"
 #include "GTPPlayerController.h"
@@ -252,6 +253,7 @@ void UGTPMinimapSubsystem::RemoveBlip(AActor* Actor)
 
 void UGTPMinimapSubsystem::Draw(UCanvas* Canvas, const AGTPPlayerController* Controller, float Scale)
 {
+	GTP_COST(Minimap);
 	const UGTPUserSettings* User = UGTPUserSettings::Find(this);
 	if (IsDisabledOnCommandLine() || !Canvas || !Controller || !HasData() || (User && !User->Get().bMinimap))
 	{

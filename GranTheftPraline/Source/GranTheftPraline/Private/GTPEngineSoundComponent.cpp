@@ -2,6 +2,7 @@
 
 #include "GTPAudioMix.h"
 #include "GTPAudioSettings.h"
+#include "GTPCost.h"
 #include "GTPLog.h"
 #include "GTPVehicle.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
@@ -151,6 +152,7 @@ void UGTPEngineSoundComponent::StopEngine()
 
 void UGTPEngineSoundComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
+	GTP_COST(EngineSound);
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	const AGTPVehicle* Vehicle = Cast<AGTPVehicle>(GetOwner());
 	if (!Vehicle || !Synth.IsValid())

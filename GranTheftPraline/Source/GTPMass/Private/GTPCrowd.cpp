@@ -1,4 +1,5 @@
 #include "GTPCrowd.h"
+#include "GTPCost.h"
 #include "GTPCrowdSwitch.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInterface.h"
@@ -968,6 +969,7 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 
 void UGTPCrowdSubsystem::Tick(float DeltaTime)
 {
+	GTP_COST(Crowd);
 	Super::Tick(DeltaTime);
 	if (!bRunning)
 	{

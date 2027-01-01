@@ -7,6 +7,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "GTPCost.h"
 #include "GTPLog.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -157,6 +158,7 @@ void UGTPThreatResponseComponent::EndPlay(const EEndPlayReason::Type EndPlayReas
 
 void UGTPThreatResponseComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
+	GTP_COST(Threat);
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	ThinkAccumulator += DeltaTime;
 	if (ThinkAccumulator >= ThinkInterval)
