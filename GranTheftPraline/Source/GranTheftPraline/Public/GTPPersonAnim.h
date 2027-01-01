@@ -6,6 +6,7 @@
 #include "GTPFlinch.h"
 #include "GTPGait.h"
 #include "GTPSeat.h"
+#include "GTPTalkLife.h"
 #include "GTPPersonAnim.generated.h"
 
 class UAnimSequenceBase;
@@ -60,6 +61,17 @@ public:
 	 */
 	void SetFootOff(int32 Side, const FVector& Off) { FootOff[Side] = Off; }
 	const FVector& GetFootOff(int32 Side) const { return FootOff[Side]; }
+	/**
+	 * He stands for a while: his weight goes from one leg to the other, and his back goes along with what is said
+	 * (GTPTalkLife.h). Ahead: the way he faces, in the space of the body.
+	 */
+	void SetStand(bool bStands, bool bSpeaks, bool bListens, float Own, const FVector& Ahead)
+	{
+		Standing.Ask(bStands, bSpeaks, bListens, Own);
+		StandAhead = Ahead;
+	}
+	/** The hips this much lower than the loops have them, from the next pose on, the feet where they are (GTPStagger.h). */
+	void LowerHips(float Down) { HipsDown = Down; }
 	bool HoldsPhone() const { return Gestures.HoldsPhone(); }
 	bool HoldsAtEar() const { return Gestures.HoldsAtEar(); }
 
@@ -92,6 +104,10 @@ private:
 
 	GTPSeat::FSitting Sitting;
 	FVector SeatAhead = FVector::ForwardVector;
+
+	GTPTalkLife::FStanding Standing;
+	FVector StandAhead = FVector::ForwardVector;
+	float HipsDown = 0.f;
 
 	float HeadYaw = 0.f;
 	float ShoulderYaw = 0.f;

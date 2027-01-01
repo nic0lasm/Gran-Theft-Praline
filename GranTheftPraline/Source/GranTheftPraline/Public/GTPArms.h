@@ -47,7 +47,10 @@ enum class EGesture : int
 	Crossed = 11, // the arms crossed: one hand on the other arm, the other hand under it
 	Clasped = 12, // one hand holds the other, low before him
 	Behind = 13,  // the same behind his back
-	Strap = 14    // the right hand on the strap of his backpack
+	Strap = 14,   // the right hand on the strap of his backpack
+	Speak = 15,   // has the word, and one thing after another in his hands (CrowdTalkLife; Talk: the same two waves all along)
+	Hurt = 16,    // has taken a blow in the face: a hand to it, the other one before him
+	Balance = 17  // pushed aside: both arms out, for a moment
 };
 
 /** Where a wrist is counted from. */
@@ -127,6 +130,139 @@ inline FArm LapArm(int Side, float Own, float Forearms = 0.f)
 		Arm.Palm = Mix(Arm.Palm, {-0.3f, -0.6f, -0.75f});
 	}
 	return Side == 0 ? Mirror(Arm) : Arm;
+}
+
+/** What the hands of somebody who speaks can do, in the order of SpeakKey. */
+constexpr int SpeakWays = 7;
+
+/** A number Part of the way from one to the other, no corner at either end. */
+inline float Smooth(float Part) { return Part * Part * (3.f - 2.f * Part); }
+
+/** The Index-th thing he does as he speaks: each differs from the two before and the two after it. */
+inline int SpeakWay(int Index, float Own)
+{
+	const int Step = 2 + static_cast<int>(Own * 50.f) % 4;
+	return (Index * Step + static_cast<int>(Own * 97.f)) % SpeakWays;
+}
+
+/** One of these things, held; Beat: the stress of what he says, from -1 to 1. Main: the hand that does most, as a right one. */
+inline FPose SpeakKey(int Way, float T, float Beat, bool bLeftMain)
+{
+	FPose Pose;
+	FArm Main, Other;
+	Main.bUsed = Other.bUsed = true;
+	// Along his side, hardly bent.
+	Main.Wrist = Other.Wrist = {9.f, 1.f, -46.f};
+	Main.Elbow = Other.Elbow = {-0.8f, 0.45f, -0.5f};
+	Main.Fingers = Other.Fingers = {0.35f, -0.12f, -0.93f};
+	Main.Palm = Other.Palm = {-0.1f, -1.f, 0.05f};
+	switch (Way)
+	{
+	case 0:
+		// So it is: both hands open before him, one further.
+		Main.Wrist = {29.f + 2.f * Beat, 4.f, -27.f + 3.5f * Beat};
+		Other.Wrist = {24.f + 1.5f * Beat, 2.f, -31.f + 2.5f * Beat};
+		Main.Elbow = Other.Elbow = {-0.35f, 0.4f, -1.f};
+		Main.Fingers = Other.Fingers = {0.88f, 0.22f, 0.3f};
+		Main.Palm = Other.Palm = {-0.2f, -0.4f, 0.9f};
+		break;
+	case 1:
+		// I tell you: the hand goes forward at each stress, towards who listens.
+		Main.Wrist = {32.f + 4.f * Beat, -7.f, -17.f + 3.f * Beat};
+		Main.Elbow = {-0.25f, 0.45f, -1.f};
+		Main.Fingers = {0.9f, -0.2f, 0.35f};
+		Main.Palm = {0.05f, -0.9f, -0.4f};
+		Main.Curl = 0.4f;
+		Pose.HeadDown = 3.f + 2.f * Beat;
+		break;
+	case 2:
+		// First, second: one hand taps the other.
+		Other.Wrist = {24.f, -3.f, -29.f};
+		Other.Elbow = {-0.4f, 0.5f, -1.f};
+		Other.Fingers = {0.68f, -0.72f, 0.1f};
+		Other.Palm = {-0.1f, 0.05f, 1.f};
+		Main.Wrist = {25.f, -2.f, -19.f + 3.f * Beat};
+		Main.Elbow = {-0.3f, 0.6f, -0.9f};
+		Main.Fingers = {0.62f, -0.75f, -0.2f};
+		Main.Palm = {0.05f, -0.2f, -1.f};
+		Main.Curl = 0.3f;
+		Pose.HeadDown = 7.f + 1.5f * Beat;
+		break;
+	case 3:
+		// Me: a hand on his chest.
+		Main.Wrist = {16.5f - 0.5f * Beat, -6.f, -18.f};
+		Main.Elbow = {-0.1f, 0.75f, -0.8f};
+		Main.Fingers = {0.1f, -0.95f, 0.25f};
+		Main.Palm = {-1.f, -0.05f, 0.1f};
+		Pose.HeadDown = 2.f;
+		Pose.HeadAside = bLeftMain ? -3.f : 3.f;
+		break;
+	case 4:
+		// How should I know: both hands out, palms up, the head to one side.
+		for (FArm* Arm : {&Main, &Other})
+		{
+			Arm->Wrist = {23.f, 11.f, -21.f + 1.5f * Beat};
+			Arm->Elbow = {-0.4f, 0.15f, -1.f};
+			Arm->Fingers = {0.62f, 0.72f, 0.3f};
+			Arm->Palm = {-0.2f, -0.2f, 0.95f};
+		}
+		Pose.HeadDown = -2.f;
+		Pose.HeadAside = bLeftMain ? -8.f : 8.f;
+		break;
+	case 5:
+		// And so on: the hand goes round before him.
+		Main.Wrist = {29.f + 4.f * std::cos(5.2f * T), -3.f, -21.f + 5.f * std::sin(5.2f * T)};
+		Main.Elbow = {-0.3f, 0.5f, -1.f};
+		Main.Fingers = {0.8f, -0.55f, 0.2f};
+		Main.Palm = {-0.5f, -0.6f, 0.6f};
+		break;
+	default:
+		// The hands rest, the head goes on.
+		Pose.HeadDown = 2.5f * Beat;
+		break;
+	}
+	Pose.Arms[1] = bLeftMain ? Other : Main;
+	Pose.Arms[0] = Mirror(bLeftMain ? Main : Other);
+	return Pose;
+}
+
+/** Somebody who has the word: every two seconds or so his hands do something else, going from one to the next without haste. */
+inline FPose Speaks(float Time, float Own)
+{
+	constexpr float Every = 2.f;
+	constexpr float Comes = 0.6f;
+	// Who has a bag has it in his left hand; of the others some are left-handed.
+	const bool bLeftMain = Own > 0.3f && Own < 0.45f;
+	const float T = std::max(0.f, Time) + 37.f * Own;
+	const auto Begins = [Own](int Index)
+	{
+		const float X = std::sin(static_cast<float>(Index % 509) * 7.13f + 50.f * Own) * 91.7f;
+		return Every * static_cast<float>(Index) + 0.55f * (X - std::floor(X));
+	};
+	int Index = std::max(1, static_cast<int>(T / Every));
+	Index = T < Begins(Index) ? Index - 1 : Index;
+	const float In = Smooth(std::min(1.f, std::max(0.f, (T - Begins(Index)) / Comes)));
+	const float Beat = std::sin(7.3f * T) * (0.55f + 0.45f * std::sin(1.7f * T));
+	FPose Now = SpeakKey(SpeakWay(Index, Own), T, Beat, bLeftMain);
+	if (In >= 1.f || Index < 1)
+	{
+		return Now;
+	}
+	const FPose Was = SpeakKey(SpeakWay(Index - 1, Own), T, Beat, bLeftMain);
+	const auto Mix = [In](const FVec& A, const FVec& B) { return A * (1.f - In) + B * In; };
+	for (int Side = 0; Side < 2; ++Side)
+	{
+		FArm& Arm = Now.Arms[Side];
+		const FArm& Before = Was.Arms[Side];
+		Arm.Wrist = Mix(Before.Wrist, Arm.Wrist);
+		Arm.Elbow = Mix(Before.Elbow, Arm.Elbow);
+		Arm.Fingers = Mix(Before.Fingers, Arm.Fingers);
+		Arm.Palm = Mix(Before.Palm, Arm.Palm);
+		Arm.Curl = Before.Curl * (1.f - In) + Arm.Curl * In;
+	}
+	Now.HeadDown = Was.HeadDown * (1.f - In) + Now.HeadDown * In;
+	Now.HeadAside = Was.HeadAside * (1.f - In) + Now.HeadAside * In;
+	return Now;
 }
 
 /** The ways to stand of who waits: he takes them up and leaves them without haste. */
@@ -285,6 +421,40 @@ inline FPose PoseOf(EGesture Gesture, float Time, float Own, bool bSpeaks = fals
 		}
 		Pose.HeadDown = 5.f;
 		return Pose;
+	case EGesture::Speak:
+		return Speaks(Time, Own);
+	case EGesture::Hurt:
+	{
+		// The right hand on his cheek and his jaw, the left one between him and the next blow.
+		Right.bUsed = true;
+		Right.From = EFrom::Head;
+		Right.Wrist = {12.5f, 10.5f, -7.5f + 0.3f * std::sin(6.f * T)};
+		Right.Elbow = {0.5f, 0.35f, -1.f};
+		Right.Fingers = {-0.3f, -0.35f, 0.88f};
+		Right.Palm = {-0.6f, -0.8f, -0.3f};
+		Right.Curl = 0.25f;
+		FArm Guard;
+		Guard.bUsed = true;
+		Guard.Wrist = {27.f, -5.f, -15.f};
+		Guard.Elbow = {-0.2f, 0.5f, -1.f};
+		Guard.Fingers = {0.35f, -0.35f, 0.87f};
+		Guard.Palm = {0.9f, 0.f, -0.35f};
+		Pose.Arms[0] = Mirror(Guard);
+		Pose.HeadDown = 9.f;
+		break;
+	}
+	case EGesture::Balance:
+		for (int Side = 0; Side < 2; ++Side)
+		{
+			FArm Arm;
+			Arm.bUsed = true;
+			Arm.Wrist = {12.f, 21.f, Side == (Own < 0.5f ? 0 : 1) ? -25.f : -33.f};
+			Arm.Elbow = {-0.6f, 0.9f, -0.3f};
+			Arm.Fingers = {0.55f, 0.65f, -0.3f};
+			Arm.Palm = {0.2f, -0.2f, -0.95f};
+			Pose.Arms[Side] = Side == 0 ? Mirror(Arm) : Arm;
+		}
+		return Pose;
 	case EGesture::Fists:
 		for (int Side = 0; Side < 2; ++Side)
 		{
@@ -397,9 +567,6 @@ inline float Fade(float Now, bool bWanted, float Dt, float Seconds = 0.45f)
 	return bWanted ? std::min(1.f, Now + Most) : std::max(0.f, Now - Most);
 }
 
-/** The same without a corner at either end. */
-inline float Smooth(float Part) { return Part * Part * (3.f - 2.f * Part); }
-
 /** What is shown of the gestures asked for: one goes before the next comes, and nothing jumps. */
 class FGestures
 {
@@ -430,7 +597,9 @@ public:
 	void Advance(float Dt)
 	{
 		const bool bSame = Now == Asked && bNowSpeaks == bAskedSpeaks;
-		Part = Fade(Part, bSame && Now != EGesture::None, Dt, IsRest(Now) ? 0.9f : 0.45f);
+		// A blow does not wait for the hands to come down; who takes the word does not let his arms hang first.
+		const bool bSudden = Asked == EGesture::Hurt || Asked == EGesture::Balance;
+		Part = Fade(Part, bSame && Now != EGesture::None, Dt, bSudden ? (bSame ? 0.2f : 0.1f) : IsRest(Now) && Asked != EGesture::Speak ? 0.9f : 0.45f);
 		// The hands leave the knees before they do anything else.
 		if (!bSame && Part <= 0.f && LapPart[0] <= 0.f && LapPart[1] <= 0.f)
 		{

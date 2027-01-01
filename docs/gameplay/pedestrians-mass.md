@@ -723,6 +723,16 @@ the people at something and another third with something in their hands, no two 
 body. The line "crowd: life" gives the counts. People just put in the street are given something
 to do 24 at a time, 0.05 s apart, instead of all three hundred in one frame (the log read up to 2.9 ms in version `d52fb774`).
 
+**Who stands and talks is alive** (`GTPTalkLife.h`, `CrowdTalkLife=0`: as before). On the films of 27 December those who talk move their
+forearms and nothing else for a whole minute. Of everybody near the player who stands for something, the weight now goes from one leg
+to the other every 3 to 7 s: the hips go 3 cm over the leg that carries him and that side is the higher one, the other knee bends by itself
+because the feet stay where they are, and the shoulders lean the other way. Who has the word does one of seven things with his hands for
+two seconds, then another (`GTPArms::SpeakKey`: both hands open, forward at each stress, counting on the other hand, on his chest, a shrug, round
+and round, at rest), and his back leans and turns with it. The turns to speak last 2 to 7 s instead of 4.3 each. The others look at the one
+who speaks, away for a moment now and then, and nod; who speaks looks from one to the other. The head and the eyes follow the player first.
+Nothing is loaded for it. Test: `talk_life_test.cpp` (540 people seen for twenty seconds each: two changes of leg at least, three different things with
+the hands for who speaks seven seconds, the speaker looked at 79 % of the time); log: "crowd: who stands lives". Not seen in the game when written.
+
 **Some sit on the benches** (`-CrowdBenches=0`: nobody). A mesh whose name has "Bench" in it is felt across, in 13 places, with
 a ball let down on its triangles: that tells the height of the seat, and its front from its back (`GTPSeat.h`,
 `tools/pedestrians/seat_test.cpp`). Somebody without a bag walks to a free place, turns his back to it and sits for 25 to 100 s:
@@ -785,6 +795,16 @@ the blow, the shoulders turn to the side it came from, the head goes further and
 second, on top of whatever he does (sitting, on the phone). A light blow bends him by 21 degrees, a heavy one that leaves him standing
 30, a bullet 20 (11, 19 and 13 at first, over in a quarter of a second: the direction was right on the films of 25 December, but one had to look for it frame by frame); a bump turns his shoulders, by 9 degrees or, when the hero runs, 17. The feet do not move. Test: `flinch_test.cpp`; log:
 "crowd: bodies that give way". Not seen in the game when written.
+
+**Who is hit goes back a few steps** (`GTPStagger.h`, `CrowdStagger=0`: the bust gives way and the feet do not move). On the films of
+27 December the head of somebody hit in the face goes back and his two feet stay as if nailed down. He now goes back 36 to 48 cm for a
+light blow, 56 to 70 for a heavy one, in 0.8 s at most, one foot after the other: the one that is down stays where it is in the street while
+the other one is lifted 7 cm and put down further. His hips go down as much as the longer leg needs. He keeps the way he faced, his right
+hand goes to his cheek and the left one before him, and he stands there 1.6 s before he goes back to his place. Who hits back waits until he
+has both feet on the ground, and a fist already on its way is stopped. Run into at more than 3.3 m/s, he steps out of the runner's way with
+both arms out. Two looks behind him (at 45 and 110 cm) shorten the way before a wall; with no room he stays and only bends. Who sits, lies,
+crouches or leaps out of a car's way is not concerned. Test: `stagger_test.cpp` (30, 60 and 120 images a second, all round him: 2.4 cm of slip at
+most, all steps together); log: "crowd: steps back". Not seen in the game when written.
 
 **Before a gun** (`CrowdHandsUp`, `CrowdArmedRoom`, `CrowdStepBack`, 0: as before). On the pictures of 26 December a woman with her
 hands up had black teeth at the armpits. There is no hole: the baked loop raises the upper arm to 35 degrees from the vertical, a good

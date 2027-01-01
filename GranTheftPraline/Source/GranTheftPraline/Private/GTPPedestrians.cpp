@@ -899,6 +899,22 @@ void AGTPPedestrian::SetSeat(bool bSits, float Back, float Height, bool bHurry, 
 	}
 }
 
+void AGTPPedestrian::SetStand(bool bStands, bool bSpeaks, bool bListens, float Own)
+{
+	if (UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance()))
+	{
+		Person->SetStand(bStands, bSpeaks, bListens, Own, Body->GetRelativeRotation().UnrotateVector(FVector::ForwardVector));
+	}
+}
+
+void AGTPPedestrian::LowerHips(float Down)
+{
+	if (UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance()))
+	{
+		Person->LowerHips(Down / FMath::Max(static_cast<float>(Body->GetComponentScale().Z), 0.1f));
+	}
+}
+
 void AGTPPedestrian::Flinch(const FVector& Towards, const GTPFlinch::FPush& How)
 {
 	UGTPPersonAnim* Person = Cast<UGTPPersonAnim>(Body->GetAnimInstance());

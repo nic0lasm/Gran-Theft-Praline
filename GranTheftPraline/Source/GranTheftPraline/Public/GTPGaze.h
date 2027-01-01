@@ -51,6 +51,9 @@ struct FGaze
 	float LookLeft = 0.f;
 	float RestLeft = 0.f;
 	bool bLooks = false;
+	/** Among people who talk: where he looks, when not at the player (GTPTalkLife::Looks). */
+	bool bTalks = false;
+	float TalkSide = 0.f;
 };
 
 /** One frame. Draw: a number drawn between 0 and 1. True when he begins to look at the player. */
@@ -83,6 +86,10 @@ inline bool Step(FGaze& G, const FSeen& Seen, bool bWalks, bool bBusy, float Dra
 		G.NextAside = 1.5f + 4.f * std::fabs(std::sin(Draw * 91.7f));
 	}
 	float Want = bBusy ? 0.f : G.Aside * (bWalks ? S.AsideWalking : S.AsideStanding);
+	if (G.bTalks && !bBusy)
+	{
+		Want = std::max(-S.Most, std::min(G.TalkSide, S.Most));
+	}
 	if (G.bLooks)
 	{
 		Want = std::max(-S.Most, std::min(Seen.Side, S.Most));

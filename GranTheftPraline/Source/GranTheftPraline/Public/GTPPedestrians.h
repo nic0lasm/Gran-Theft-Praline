@@ -82,6 +82,12 @@ public:
 	 */
 	void SetSeat(bool bSits, float Back, float Height, bool bHurry, float Own = -1.f);
 
+	/** He stands for a while, alone, speaking or listening: his weight, his back and his head live (GTPTalkLife.h). No effect without BlendsLoops. */
+	void SetStand(bool bStands, bool bSpeaks, bool bListens, float Own);
+
+	/** His hips so much lower (cm) than his loops have them, his feet where they are (GTPStagger.h). */
+	void LowerHips(float Down);
+
 	/** His body gives way to a blow that pushes him Towards (in the world) and comes back (GTPFlinch.h). No effect without BlendsLoops. */
 	void Flinch(const FVector& Towards, const GTPFlinch::FPush& How);
 

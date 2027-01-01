@@ -114,6 +114,8 @@ struct FBody
 	/** The part of it that is his own choice, walking among the others; the player and the walls do the rest. */
 	float SteerX = 0.f;
 	float SteerY = 0.f;
+	/** He has taken a blow and was moved by it (GTPStagger.h): he goes round nobody and stays there until he has got over it. */
+	bool bStaggers = false;
 	/** He leaps out of the way of a car: he goes round nobody. */
 	bool bLeaps = false;
 	/** Told by Step: the part of his pace his place on the graph should go at, so that it does not leave him behind. */
@@ -441,7 +443,7 @@ inline void Step(std::vector<FBody>& Bodies, const FPlayer& Player, float Dt, co
 		float MY = 0.f;
 		bool bHeld = false;
 		const float Pace = std::hypot(B.VX, B.VY);
-		const bool bInTime = S.bInTime && Pace > 20.f && !B.bLeaps;
+		const bool bInTime = S.bInTime && Pace > 20.f && !B.bLeaps && !B.bStaggers;
 		if (bInTime)
 		{
 			const GTPSidestep::FVec Goes = Among(Bodies, I, Player, Time, S);
@@ -506,7 +508,7 @@ inline void Step(std::vector<FBody>& Bodies, const FPlayer& Player, float Dt, co
 			N.PushX += MX * Part;
 			N.PushY += MY * Part;
 		}
-		else if (!bHeld && InWall(B, S) <= 0.f)
+		else if (!bHeld && !B.bStaggers && InWall(B, S) <= 0.f)
 		{
 			const float Far = std::hypot(N.PushX, N.PushY);
 			float Back = std::min(Far, S.BackSpeed * Time);

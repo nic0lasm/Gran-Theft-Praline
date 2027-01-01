@@ -25,6 +25,8 @@
 #include "GTPGait.h"
 #include "GTPFootHold.h"
 #include "GTPShopWindows.h"
+#include "GTPStagger.h"
+#include "GTPTalkLife.h"
 #include "GTPStreetScan.h"
 #include "GTPWalkLogic.h"
 #include "GTPWalkRing.h"
@@ -80,6 +82,8 @@ struct GTPMASS_API FGTPCrowdWalkerFragment : public FMassFragment
 	/** What he does about what has just happened near him, after his nature (GTPNature.h). */
 	GTPNature::FAct Act;
 	FVector Location = FVector::ZeroVector;
+	/** A blow sends him back (GTPStagger.h): his place on the walkway waits this long (s). */
+	float Staggers = 0.f;
 	/** His body is drawn this far from Location, for the room people keep (GTPBodySpace.h); zero without a body. */
 	GTPWalk::FPoint Beside;
 	float GroundZ = 0.f;
@@ -792,6 +796,30 @@ private:
 	void TellNatures() const;
 	/** Who is hit by the player's fists does something about it, and the bold hits back (-CrowdHitBack=0: he walks on). */
 	bool bHitBack = true;
+	/**
+	 * People who stand are alive (GTPTalkLife.h; CrowdTalkLife=0: as before): their weight changes legs, who has the word does
+	 * one thing after another with his hands and his back goes with it, the others look at him and nod.
+	 */
+	bool bTalkLife = true;
+	/** The seat of the one who has the word in a group, -1: nobody, or there is no such group. */
+	int32 SpeakerOf(int32 Group) const;
+	/** Of somebody near the player: how he stands and, when he talks, where he looks. */
+	void LiveStand(int32 Slot, AGTPPedestrian& Actor, const FGTPCrowdWalkerFragment& W, bool bStands);
+	void SayTalkLife();
+	int32 StandsNow = 0;
+	int32 TalksNow = 0;
+	double TalkLooked = 0.0;
+	double TalkListened = 0.0;
+	/**
+	 * Who is hit goes back a few steps, a hand to his face, and who is run into steps aside (GTPStagger.h; CrowdStagger=0: his
+	 * bust gives way and his feet stay where they are). False: there is a wall behind him, or he sits or lies.
+	 */
+	bool bStagger = true;
+	bool SendBack(int32 Slot, FGTPCrowdWalkerFragment& W, const FVector& Towards, const GTPStagger::FPush& Push, bool bBlow);
+	int32 SentBack = 0;
+	int32 AtWall = 0;
+	double SentFar = 0.0;
+	double SentFurthest = 0.0;
 	/** Bodies give way to a blow, a bullet or a bump (GTPFlinch.h, -CrowdFlinch=0: nothing to see). */
 	bool bFlinch = true;
 	int32 Flinches = 0;
@@ -908,6 +936,14 @@ private:
 		bool bLastLevel = false;
 		/** The player stands against him since the last frame. */
 		bool bTouched = false;
+		/** The steps he takes when he is hit or run into; the way he faced then, kept until he has both feet on the ground (degrees off his own). */
+		GTPStagger::FStagger Steps;
+		bool bStepped = false;
+		float HeldYaw = 0.f;
+		float Kept = 0.f;
+		/** What his hands do about it, and for how long still (s). */
+		GTPArms::EGesture Hands = GTPArms::EGesture::None;
+		float HandsLeft = 0.f;
 	};
 	/** The player who runs is looked at and let through, and people look round them (-CrowdNotice=0: straight ahead). */
 	bool bNotice = true;

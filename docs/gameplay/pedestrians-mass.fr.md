@@ -793,6 +793,17 @@ film : à moins de 30 m, un tiers des gens occupés et un autre tiers avec quelq
 font la même chose en cadence, pas de main dans un corps. La ligne « crowd: life » donne les nombres. Les gens
 qu'on vient de placer reçoivent une occupation 24 à la fois, à 0,05 s d'écart, au lieu des trois cents dans une même image (le journal lisait jusqu'à 2,9 ms dans la version `d52fb774`).
 
+**Qui est debout et parle est vivant** (`GTPTalkLife.h`, `CrowdTalkLife=0` : comme avant). Sur les films du 27 décembre, ceux qui parlent
+bougent les avant-bras et rien d'autre pendant une minute entière. Chez tous ceux qui sont debout pour quelque chose près du joueur, le poids
+passe maintenant d'une jambe à l'autre toutes les 3 à 7 s : les hanches vont 3 cm au-dessus de la jambe qui porte et ce côté est le plus haut,
+l'autre genou plie tout seul puisque les pieds restent où ils sont, et les épaules penchent de l'autre côté. Qui a la parole fait l'une de sept
+choses avec ses mains pendant deux secondes, puis une autre (`GTPArms::SpeakKey` : mains ouvertes, main en avant à chaque accent, compter sur l'autre main, main
+sur la poitrine, haussement, moulinet, repos), et son dos penche et tourne avec. Les tours de parole durent 2 à 7 s au lieu de 4,3 chacun. Les autres
+regardent celui qui parle, ailleurs un instant de temps en temps, et hochent la tête ; qui parle regarde l'un puis l'autre. La tête et les yeux
+suivent d'abord le joueur. Rien n'est chargé pour cela. Test : `talk_life_test.cpp` (540 personnes vues vingt secondes chacune : deux changements de jambe au moins,
+trois choses différentes avec les mains pour qui parle sept secondes, celui qui parle regardé 79 % du temps) ; journal : « crowd: who stands lives ».
+Pas vu en jeu au moment d'écrire.
+
 **Certains s'assoient sur les bancs** (`-CrowdBenches=0` : personne). Un modèle dont le nom contient « Bench » est tâté en
 travers, en 13 points, avec une boule descendue sur ses triangles : on en tire la hauteur de l'assise, et l'avant et l'arrière
 (`GTPSeat.h`, `tools/pedestrians/seat_test.cpp`). Quelqu'un sans sac marche jusqu'à une place libre, lui tourne le dos et
@@ -862,6 +873,16 @@ le sens du coup, les épaules tournent du côté d'où il vient, la tête part p
 seconde environ, par-dessus ce qu'il fait (assis, au téléphone). Un coup léger le plie de 21 degrés, un coup lourd qui le laisse debout de
 30, une balle de 20 (11, 19 et 13 au début, finis en un quart de seconde : le sens était bon sur les films du 25 décembre, mais il fallait les chercher image par image) ; une bousculade lui tourne les épaules, de 9 degrés ou, si le héros court, de 17. Les pieds ne bougent pas. Test :
 `flinch_test.cpp` ; journal : « crowd: bodies that give way ». Pas vu en jeu à l'écriture.
+
+**Qui prend un coup recule de quelques pas** (`GTPStagger.h`, `CrowdStagger=0` : le buste cède et les pieds ne bougent pas). Sur les films
+du 27 décembre, la tête de quelqu'un frappé au visage part en arrière et ses deux pieds restent comme cloués. Il recule maintenant de 36 à
+48 cm pour un coup léger, de 56 à 70 pour un coup lourd, en 0,8 s au plus, un pied après l'autre : celui qui est posé reste où il est dans la rue
+pendant que l'autre se lève de 7 cm et se pose plus loin. Les hanches descendent de ce qu'il faut à la jambe la plus étirée. Il garde
+l'orientation qu'il avait, porte la main droite à sa joue, la gauche devant lui, et reste là 1,6 s avant de revenir à sa place. Celui qui rend
+les coups attend d'avoir les deux pieds au sol, et un poing déjà parti est arrêté. Percuté à plus de 3,3 m/s, il fait un pas hors du chemin
+du coureur, les deux bras écartés. Deux regards derrière lui (à 45 et 110 cm) raccourcissent le chemin devant un mur ; sans place il reste et
+plie seulement. Qui est assis, couché, accroupi ou saute devant une voiture n'est pas concerné. Test : `stagger_test.cpp` (30, 60 et 120 images par
+seconde, dans toutes les directions : 2,4 cm de glissement au plus, tous pas compris) ; journal : « crowd: steps back ». Pas vu en jeu au moment d'écrire.
 
 **Devant une arme** (`CrowdHandsUp`, `CrowdArmedRoom`, `CrowdStepBack`, 0 : comme avant). Sur les images du 26 décembre, une passante aux
 mains levées avait des dents noires aux aisselles. Ce n'est pas un trou : la boucle préparée monte le bras à 35 degrés de la verticale,

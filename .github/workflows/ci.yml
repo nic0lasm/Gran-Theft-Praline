@@ -187,6 +187,14 @@ jobs:
           /tmp/arms_test
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/flinch_test.cpp -o /tmp/flinch_test
           /tmp/flinch_test
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/talk_life_test.cpp -o /tmp/talk_life_test
+          /tmp/talk_life_test
+          printf '#include "GTPTalkLife.h"\nint main() { return 0; }\n' > /tmp/hdr_GTPTalkLife.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_GTPTalkLife.cpp
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/stagger_test.cpp -o /tmp/stagger_test
+          /tmp/stagger_test
+          printf '#include "GTPStagger.h"\nint main() { return 0; }\n' > /tmp/hdr_GTPStagger.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_GTPStagger.cpp
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/let_go_test.cpp -o /tmp/let_go_test
           /tmp/let_go_test
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/errand_test.cpp -o /tmp/errand_test
