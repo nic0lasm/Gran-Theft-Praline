@@ -221,6 +221,19 @@ public:
 
 	/** He got out of the vehicle the mission needs, and has to go back to it. */
 	bool HasLeftVehicle() const { return Status == EStatus::Active && bLeftVehicle; }
+	/** Got out near enough to the hideout (hide_near_m): he goes there on foot, the vehicle is fetched. */
+	bool GoesToHideoutOnFoot() const { return Status == EStatus::Active && bOnFootToHideout; }
+	/** The hideout he is on his way to now, empty when there is none. */
+	std::string HideoutAhead() const
+	{
+		const FMission* Mission = Status == EStatus::Active ? Tables->Find(ActiveId) : nullptr;
+		if (!Mission)
+		{
+			return std::string();
+		}
+		const FObjective& Objective = Mission->Objectives[static_cast<size_t>(ObjectiveIndex)];
+		return HidesAlways(Objective) || bWayToHideout ? Objective.ParamStr("hideout") : std::string();
+	}
 
 	/** He is heard out: the lines of a talk have begun. */
 	bool IsTalking() const { return Status == EStatus::Active && bTalking; }
@@ -276,8 +289,9 @@ public:
 		if (Hides(Objective, Ctx, Dt))
 		{
 			Emit(ECommand::LosePolice, Objective.ParamStr("hide_text"), Objective.ParamStr("hide_exit"));
-			Say(Objective, "done_hideout");
+			Say(Objective, bHidNear && !Objective.ParamStr("done_hideout_near").empty() ? "done_hideout_near" : "done_hideout");
 			HideTime = 0.f;
+			HideNearTime = 0.f;
 			if (Objective.Type == EObjectiveType::LoseWanted)
 			{
 				Advance();
@@ -471,6 +485,8 @@ private:
 			const float DX = Ctx.X - Zone->X, DY = Ctx.Y - Zone->Y;
 			bOut = Ctx.bInVehicle || Ctx.BoundVehicleDistM > Near || DX * DX + DY * DY > Near * Near;
 		}
+		bOnFootToHideout = bOut && !Ctx.bInVehicle && LeftNearHideout(Objective, Ctx);
+		bOut = bOut && !bOnFootToHideout;
 		OutTime = bOut ? OutTime + Dt : 0.f;
 		bLeftVehicle = OutTime >= 1.f;
 	}
@@ -521,14 +537,40 @@ private:
 		}
 	}
 
-	/** The mission's vehicle stopped in the hideout for long enough, with the police after him (or always: hide_always). Being seen there does not count against him. */
+	/** He and the vehicle he left are both near enough to the hideout (hide_near_m), which would take him now. */
+	bool LeftNearHideout(const FObjective& Objective, const FContext& Ctx) const
+	{
+		const float Near = Objective.Param("hide_near_m", 0.f);
+		const FZone* Zone = Near > 0.f && (Ctx.Stars > 0 || HidesAlways(Objective)) ? Tables->FindZone(Objective.ParamStr("hideout")) : nullptr;
+		return Zone && Ctx.BoundVehicleDistM >= 0.f && Ctx.BoundVehicleDistM <= Near && IsWithin(*Zone, Ctx, Near);
+	}
+
+	/** The mission's vehicle stopped in the hideout for long enough, with the police after him (or always: hide_always). Being seen there does not count against him.
+	 *  With hide_near_m: or held up that near to it for hide_near_s seconds (four times that with no police after him, a red light is no trap), or he comes in on foot. */
 	bool Hides(const FObjective& Objective, const FContext& Ctx, float Dt)
 	{
 		const std::string Hideout = Objective.ParamStr("hideout");
 		const bool bIn = !Hideout.empty() && (Ctx.Stars > 0 || HidesAlways(Objective)) && Ctx.bInVehicle && (BoundVehicle.empty() || Ctx.VehicleTag == BoundVehicle)
 			&& Ctx.SpeedKmh <= Objective.Param("hide_kmh", 12.f) && InZone(Hideout, Ctx);
 		HideTime = bIn ? HideTime + Dt : 0.f;
-		return bIn && HideTime >= Objective.Param("hide_s", 2.f);
+		if (bIn)
+		{
+			bHidNear = false;
+			HideNearTime = 0.f;
+			return HideTime >= Objective.Param("hide_s", 2.f);
+		}
+		const float Near = Objective.Param("hide_near_m", 0.f);
+		const FZone* Zone = Near > 0.f && !BoundVehicle.empty() && (Ctx.Stars > 0 || HidesAlways(Objective)) ? Tables->FindZone(Hideout) : nullptr;
+		if (Zone && !Ctx.bInVehicle)
+		{
+			HideNearTime = 0.f;
+			bHidNear = LeftNearHideout(Objective, Ctx) && InZone(Hideout, Ctx);
+			return bHidNear;
+		}
+		const bool bHeldUp = Zone && Ctx.VehicleTag == BoundVehicle && Ctx.SpeedKmh <= 5.f && IsWithin(*Zone, Ctx, Near);
+		HideNearTime = bHeldUp ? HideNearTime + Dt : 0.f;
+		bHidNear = bHeldUp && HideNearTime >= Objective.Param("hide_near_s", 4.f) * (Ctx.Stars > 0 ? 1.f : 4.f);
+		return bHidNear;
 	}
 
 	void TickTalk(const FObjective& Objective, const FContext& Ctx, float Dt)
@@ -558,6 +600,9 @@ private:
 		HoldTime = 0.f;
 		AwayTime = 0.f;
 		HideTime = 0.f;
+		HideNearTime = 0.f;
+		bHidNear = false;
+		bOnFootToHideout = false;
 		TalkTime = 0.f;
 		bTalking = false;
 		bWayToHideout = false;
@@ -583,6 +628,12 @@ private:
 			Emit(ECommand::EnsureStars, std::string(), std::string(), Stars);
 		}
 		Say(Objective, "say");
+	}
+
+	static bool IsWithin(const FZone& Zone, const FContext& Ctx, float Metres)
+	{
+		const float DX = Ctx.X - Zone.X, DY = Ctx.Y - Zone.Y;
+		return DX * DX + DY * DY <= Metres * Metres;
 	}
 
 	bool InZone(const std::string& ZoneId, const FContext& Ctx) const
@@ -706,6 +757,10 @@ private:
 	float AwayTime = 0.f;
 	/** Seconds stopped in the hideout, and since the lines of a talk began. */
 	float HideTime = 0.f;
+	/** Seconds held up near the hideout; the last time he hid, it was from near it; he walks there. */
+	float HideNearTime = 0.f;
+	bool bHidNear = false;
+	bool bOnFootToHideout = false;
 	float TalkTime = 0.f;
 	static constexpr float LongestTalk = 120.f;
 	bool bTalking = false;

@@ -71,6 +71,14 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
   Nono pour les plaques (`hide_always`, `alone_hint`). La règle est écrite à l'écran. Sans place libre rue Childebert, la
   camionnette reste où elle est. Journal : `mission: the car comes out at ...` ou `NO WAY OUT`.
   Une étoile gagnée pendant la livraison ramène chez Nono.
+- **Bloqué avant chez Nono** : la camionnette arrêtée 4 s à moins de 70 m de lui avec la police aux trousses (16 s sans elle,
+  un feu rouge n'y suffit pas), ou laissée à moins de 70 m et le joueur venu à pied, c'est caché aussi (`hide_near_m`,
+  `hide_near_s`, `afoot_near_hint`, `done_hideout_near`) : les gars de Nono vont la chercher, et il ressort au volant rue
+  Childebert. Les 4 s passent avant les 6 s de l'arrestation au volant. Journal : `mission: he came in on foot, the car is fetched at ...`.
+- **La voie dégagée** : tant qu'il doit y passer, la circulation évite les voies qui mènent chez Nono sur les 150 derniers mètres
+  (`clear_m`, `GTPClearWay.h`) : aucune voiture n'y est mise ni n'y tourne si elle a un autre chemin, celles qui y sont
+  s'en vont, et hors de vue elles sont retirées. Les voitures de police viennent quand même. `-TrafficClearWay=0` : comme
+  avant. Journal : `traffic: N lane(s) kept clear over 150 m`. Arrêté à 58 m de Nono dans une file de la rue Grolée, au premier essai.
 - **La camionnette** : garée rue Édouard-Herriot, juste après le carrefour de la rue des Archers, où une file bloquait le départ, puis poussée contre le
   trottoir (`GTPKerbSide.h`, d'après les chemins des passants) si rien ne gêne ; le livreur se tient sur ce trottoir. Journal :
   `mission: the car goes against the kerb` et `story: beside the car, on the pavement`.

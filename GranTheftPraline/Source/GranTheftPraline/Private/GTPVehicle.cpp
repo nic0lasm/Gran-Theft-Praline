@@ -2827,6 +2827,23 @@ bool AGTPVehicle::BeginEnter(ACharacter* Character, AController* DriverControlle
 	return true;
 }
 
+bool AGTPVehicle::PutAtWheel(ACharacter* Character, AController* DriverController)
+{
+	if (Driver || !CanEnter(Character) || !DriverController)
+	{
+		return false;
+	}
+	bLocked = false;
+	if (!BeginEnter(Character, DriverController))
+	{
+		return false;
+	}
+	GetWorldTimerManager().ClearTimer(SequenceTimer);
+	Character->StopAnimMontage();
+	FinishEnter();
+	return Driver == Character;
+}
+
 void AGTPVehicle::FinishEnter()
 {
 	ACharacter* Character = EnteringCharacter;

@@ -12,6 +12,7 @@
 #include "GTPSirenRoom.h"
 #include "GTPTrafficReactLogic.h"
 #include "GTPTrafficHeld.h"
+#include "GTPClearWay.h"
 #include "GTPTrafficJam.h"
 #include "GTPTrafficRoom.h"
 #include "GTPTrafficLights.h"
@@ -759,6 +760,14 @@ public:
 	/** The traffic cannot get along Lane for now: it is held, or leads nowhere but to held lanes (GTPTrafficHeld.h). */
 	bool IsLaneShut(int32 Lane) const;
 
+	/**
+	 * The traffic keeps off the lanes that lead to Place over the last Metres before it (GTPClearWay.h): no car is put
+	 * there nor turns in there while it has another way, those there drive on, and out of sight they are taken away.
+	 * 0 metres: nowhere any more. Asked again with the same place it costs nothing. -TrafficClearWay=0: never.
+	 */
+	void KeepClearBefore(const FVector& Place, float Metres);
+	bool IsKeptClear(int32 Lane) const { return ClearLanes.Contains(Lane); }
+
 	/** A car on Lane can do nothing but wait there (FGTPHeldLanes::Report). Told when the lane was not held before. */
 	void ReportLaneHeld(int32 Lane, const AActor* Car, float StoppedSeconds, const TCHAR* Behind);
 
@@ -1286,6 +1295,11 @@ private:
 
 	FGTPJunctionTable JunctionTable;
 	FGTPHeldLanes HeldLanes;
+	/** KeepClearBefore: the lanes, and what was asked. */
+	TSet<int32> ClearLanes;
+	FVector ClearPlace = FVector::ZeroVector;
+	float ClearMetres = 0.f;
+	int32 TakenOffClearLanes = 0;
 	int32 CarsTurnedAway = 0;
 	int32 CarsPassed = 0;
 	int32 RingsFound = 0;

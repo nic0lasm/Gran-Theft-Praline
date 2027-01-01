@@ -1,6 +1,7 @@
 #include "GTPMissionSubsystem.h"
 
 #include "Engine/Engine.h"
+#include "GameFramework/Character.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "CollisionQueryParams.h"
@@ -333,6 +334,7 @@ void UGTPMissionSubsystem::TendCurtain(float DeltaTime)
 		{
 			Police->SendAllAway();
 		}
+		FetchCar();
 		if (AGTPVehicle* Car = CurtainCar.Get(); Car && !CurtainExit.IsEmpty())
 		{
 			BringOut(*Car, CurtainExit);
@@ -346,6 +348,38 @@ void UGTPMissionSubsystem::TendCurtain(float DeltaTime)
 	{
 		Car->SetScriptedDriveInput(0.f, 0.f, 0.f, true);
 	}
+}
+
+void UGTPMissionSubsystem::FetchCar()
+{
+	AGTPVehicle* Car = BoundVehicle.Get();
+	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	ACharacter* OnFoot = PC ? Cast<ACharacter>(PC->GetPawn()) : nullptr;
+	if (CurtainCar.IsValid() || !OnFoot || !HasActiveMission())
+	{
+		return;
+	}
+	if (!Car || !Car->PutAtWheel(OnFoot, PC))
+	{
+		GTP_TRACE(LogGTPMission, TEXT("mission: the car is NOT fetched, %s cannot be taken"), *GetNameSafe(Car));
+		return;
+	}
+	CurtainCar = Car;
+	Car->DisableInput(nullptr);
+	Car->SetScriptedDriveInput(0.f, 0.f, 0.f, true);
+	GTP_TRACE(LogGTPMission, TEXT("mission: he came in on foot, the car is fetched at %s"), *Car->GetActorLocation().ToCompactString());
+}
+
+void UGTPMissionSubsystem::KeepWayClear()
+{
+	TActorIterator<AGTPTrafficNetwork> Network(GetWorld());
+	if (!Network)
+	{
+		return;
+	}
+	GTPMission::FObjective Objective;
+	const GTPMission::FZone* Hideout = GetObjective(Objective) ? Tables.FindZone(Runner->HideoutAhead()) : nullptr;
+	Network->KeepClearBefore(Hideout ? ToCm(Hideout->X, Hideout->Y) : FVector::ZeroVector, Hideout ? Objective.Param("clear_m", 0.f) : 0.f);
 }
 
 void UGTPMissionSubsystem::BringOut(AGTPVehicle& Car, const FString& ZoneId)
@@ -470,6 +504,13 @@ bool UGTPMissionSubsystem::GetWaypoint(FVector& OutLocationCm, float& OutRadiusC
 FName UGTPMissionSubsystem::GetCurrentHintKey() const
 {
 	GTPMission::FObjective Objective;
+	if (Runner && Runner->GoesToHideoutOnFoot() && GetObjective(Objective))
+	{
+		if (const std::string Run = Objective.ParamStr("afoot_near_hint"); !Run.empty())
+		{
+			return FName(*ToFString(Run));
+		}
+	}
 	if (Runner && Runner->HasLeftVehicle() && GetObjective(Objective))
 	{
 		if (const std::string Back = Objective.ParamStr("afoot_hint"); !Back.empty())
@@ -672,6 +713,7 @@ void UGTPMissionSubsystem::Tick(float DeltaTime)
 	{
 		TendTimer = 0.f;
 		TendCars();
+		KeepWayClear();
 	}
 	if (HasResult())
 	{

@@ -1,5 +1,6 @@
 // Checks, outside Unreal, of who crosses a junction (GTPDriveLogic.h) and of the lanes the traffic keeps off
 // (GTPTrafficHeld.h): g++ -std=c++17 -I <Public> junction_test.cpp
+#include "GTPClearWay.h"
 #include "GTPDriveLogic.h"
 #include "GTPTrafficHeld.h"
 #include "GTPTrafficLights.h"
@@ -18,6 +19,17 @@ static void Check(bool bOk, const char* What)
 
 int main()
 {
+	// --- The lanes kept clear before a place (GTPClearWay.h) ---
+	{
+		// 0 -> 1 -> 2 (the place, 20 m in) -> 3 -> 0; 4 -> 1; 5 -> 3; 6 -> 6.
+		const std::vector<GTPClearWay::FLane> Lanes = {{80.f, {1}}, {50.f, {2}}, {70.f, {3}}, {30.f, {0}}, {10.f, {1, 9}}, {40.f, {3}}, {5.f, {6}}};
+		Check(GTPClearWay::LanesBefore(Lanes, 2, 20.f, 20.f) == std::vector<int>({2}), "over 20 m: the lane of the place");
+		Check(GTPClearWay::LanesBefore(Lanes, 2, 20.f, 60.f) == std::vector<int>({1, 2}), "over 60 m: the one before it too");
+		Check(GTPClearWay::LanesBefore(Lanes, 2, 20.f, 100.f) == std::vector<int>({0, 1, 2, 4}), "over 100 m: both that lead into that one");
+		Check(GTPClearWay::LanesBefore(Lanes, 2, 20.f, 500.f) == std::vector<int>({0, 1, 2, 3, 4, 5}), "a long way goes round the block and ends");
+		Check(GTPClearWay::LanesBefore(Lanes, 2, 20.f, 0.f).empty() && GTPClearWay::LanesBefore(Lanes, -1, 0.f, 50.f).empty(), "nothing asked, or no lane there: none");
+	}
+
 	// --- A junction: the cars of one lane follow each other through, the others wait ---
 	{
 		FGTPJunctionTable Table;

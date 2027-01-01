@@ -18,6 +18,8 @@ dlg_van_theft,0,driver,dlg.van.theft.0,protest,0
 dlg_van_theft,1,lulu_phone,dlg.van.theft.1,,0
 dlg_van_plates,0,nono,dlg.van.plates.0,talk,0
 dlg_van_plates,1,nono,dlg.van.plates.1,talk,0
+dlg_van_fetched,0,nono,dlg.van.fetched.0,talk,0
+dlg_van_fetched,1,nono,dlg.van.plates.1,talk,0
 dlg_van_alone,0,lulu_phone,dlg.van.alone.0,,0
 dlg_van_near,0,lulu_phone,dlg.van.near.0,,0
 dlg_van_pay,0,lulu,dlg.van.pay.0,talk,0

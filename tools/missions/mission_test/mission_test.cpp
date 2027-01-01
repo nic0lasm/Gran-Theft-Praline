@@ -677,6 +677,96 @@ static void TestVan(const std::string& Dir)
 	}
 }
 
+/** The way to the hideout blocked: held up near it, or come in on foot, he is hidden all the same. */
+static void TestHideoutNear(const std::string& Dir)
+{
+	const FTables T = LoadFolder(Dir);
+	const FZone* Hideout = T.FindZone("z_hideout");
+	const auto Chased = [&T](FRunner& R)
+	{
+		CHECK(R.Start("story_pralus_van"));
+		R.Tick(0.1f, At(T, "z_lulu"));
+		R.OnEvent({"dialogue.done", "dlg_van_job", 0.f});
+		FContext Ctx = At(T, "z_van");
+		R.Tick(0.1f, Ctx);
+		CHECK(R.HideoutAhead().empty());
+		Ctx.bInVehicle = true;
+		Ctx.VehicleTag = "pralus_van";
+		Ctx.BoundVehicleDistM = 0.f;
+		R.Tick(0.1f, Ctx);
+		CHECK(R.GetObjectiveIndex() == 3 && R.HideoutAhead() == "z_hideout");
+		R.TakeCommands();
+		// Where he was arrested in the first game played on etape-4c, rue Grolee, 58 m from Nono.
+		Ctx.X = 278.4f;
+		Ctx.Y = -246.4f;
+		Ctx.Stars = 2;
+		return Ctx;
+	};
+	FRunner R(&T);
+	FContext Ctx = Chased(R);
+	Ctx.SpeedKmh = 30.f; // drives by
+	R.Tick(10.f, Ctx);
+	Ctx.SpeedKmh = 2.f;
+	R.Tick(3.5f, Ctx);
+	Ctx.SpeedKmh = 12.f; // on again: from the start
+	R.Tick(0.1f, Ctx);
+	Ctx.SpeedKmh = 2.f;
+	R.Tick(3.5f, Ctx);
+	CHECK(R.GetObjectiveIndex() == 3);
+	// Sooner than an officer at the door arrests him (6 s).
+	R.Tick(0.6f, Ctx);
+	std::vector<FCommand> Out = R.TakeCommands();
+	CHECK(R.GetObjectiveIndex() == 4 && Get(Out, ECommand::LosePolice)->Extra == "z_van_out" && Get(Out, ECommand::StartDialogue)->Key == "dlg_van_fetched");
+	CHECK(R.HideoutAhead().empty());
+	// The police back on the delivery: the same again.
+	R.Tick(0.1f, Ctx);
+	CHECK(R.HideoutAhead() == "z_hideout");
+	R.TakeCommands();
+	R.Tick(4.1f, Ctx);
+	Out = R.TakeCommands();
+	CHECK(R.GetObjectiveIndex() == 4 && Has(Out, ECommand::LosePolice) && Get(Out, ECommand::StartDialogue)->Key == "dlg_van_fetched");
+	R.Abort();
+
+	// No police after him: a red light does not hide him, a queue that never ends does.
+	Ctx = Chased(R);
+	Ctx.Stars = 0;
+	R.Tick(12.f, Ctx);
+	CHECK(R.GetObjectiveIndex() == 3);
+	R.Tick(5.f, Ctx);
+	CHECK(R.GetObjectiveIndex() == 4);
+	R.Abort();
+
+	// Too far from it, or in another car: nothing.
+	Ctx = Chased(R);
+	Ctx.Y = Hideout->Y - 75.f;
+	R.Tick(20.f, Ctx);
+	Ctx.Y = Hideout->Y - 40.f;
+	Ctx.VehicleTag = "taxi_yellow";
+	R.Tick(20.f, Ctx);
+	CHECK(R.GetObjectiveIndex() == 3);
+	R.Abort();
+
+	// On foot: on to Nono's when the van is near enough, back to it when it is not.
+	Ctx = Chased(R);
+	Ctx.bInVehicle = false;
+	Ctx.VehicleTag.clear();
+	Ctx.BoundVehicleDistM = 3.f;
+	R.Tick(2.f, Ctx);
+	CHECK(R.GoesToHideoutOnFoot() && !R.HasLeftVehicle() && R.GetObjectiveIndex() == 3);
+	Ctx.X = Hideout->X;
+	Ctx.Y = Hideout->Y;
+	Ctx.BoundVehicleDistM = 90.f;
+	R.Tick(2.f, Ctx);
+	CHECK(!R.GoesToHideoutOnFoot() && R.HasLeftVehicle() && R.GetObjectiveIndex() == 3);
+	Ctx.BoundVehicleDistM = 58.f;
+	R.Tick(0.1f, Ctx);
+	Out = R.TakeCommands();
+	CHECK(R.GetObjectiveIndex() == 4 && Has(Out, ECommand::LosePolice) && Get(Out, ECommand::StartDialogue)->Key == "dlg_van_fetched");
+	CHECK(!R.GoesToHideoutOnFoot());
+	R.Abort();
+	CHECK(R.HideoutAhead().empty());
+}
+
 static GTPDialogue::FBook LoadBook(const std::string& Dir)
 {
 	GTPDialogue::FBook Book;
@@ -957,6 +1047,7 @@ int main(int Argc, char** Argv)
 	TestHeld(Data);
 	TestPlaces(Data);
 	TestVan(Data);
+	TestHideoutNear(Data);
 	TestDialogues(Data);
 	TestLinePlayer();
 	TestLabels();

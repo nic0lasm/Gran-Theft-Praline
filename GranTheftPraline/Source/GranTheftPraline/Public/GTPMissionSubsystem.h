@@ -167,6 +167,10 @@ private:
 	void LosePolice();
 	/** Behind the dark picture his car is put on the road of that zone. It stays where it is when there is no room. */
 	void BringOut(AGTPVehicle& Car, const FString& ZoneId);
+	/** Come in on foot: in the dark he is put at the wheel of the vehicle that was fetched. */
+	void FetchCar();
+	/** The traffic keeps off the lanes before the hideout he is on his way to (clear_m). */
+	void KeepWayClear();
 	/** The car just put there is held until its physics are back. */
 	void TendMovedCar();
 	GTPDialogue::FCurtain Curtain;

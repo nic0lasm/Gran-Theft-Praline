@@ -128,6 +128,8 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Vehicle|Seats")
 	bool BeginEnter(ACharacter* Character, AController* DriverController);
+	/** At the wheel at once, with nothing of it shown: for a dark picture. False when the car cannot be taken, or has a driver. */
+	bool PutAtWheel(ACharacter* Character, AController* DriverController);
 
 	/** Asks the driver to get out: stops first, or bails out above BailOutSpeedKmh. */
 	UFUNCTION(BlueprintCallable, Category = "Vehicle|Seats")

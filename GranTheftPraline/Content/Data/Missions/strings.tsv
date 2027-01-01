@@ -50,6 +50,7 @@ objective.van.deliver	Livrez la camionnette à Lulu, rue de la Barre	Deliver the
 objective.van.paid	Descendez et parlez à Lulu	Get out and talk to Lulu
 objective.order.back	Remontez dans la voiture du client	Get back into the client's car
 objective.van.back	Remontez dans la camionnette	Get back into the van
+objective.van.run	Courez chez Nono : ses gars iront chercher la camionnette	Run to Nono's: his men will fetch the van
 speaker.lulu	Lulu	Lulu
 speaker.lulu_phone	Lulu (au téléphone)	Lulu (on the phone)
 speaker.hero	Nicolito	Nicolito
@@ -70,6 +71,7 @@ dlg.van.theft.0	Hé ! Ma camionnette ! Au voleur !	Hey! My van! Stop, thief!
 dlg.van.theft.1	La police a déjà ta plaque. File chez Nono, rue Grolée, et ne t'arrête pas avant !	The police already have your plate. Get to Nono's, rue Grolee, and don't stop before that!
 dlg.van.plates.0	Voilà, plaques changées. Je t'ai fait sortir par la cour, rue Childebert.	There, new plates. I let you out through the yard, rue Childebert.
 dlg.van.plates.1	Ils cherchent une autre camionnette, maintenant. Roule doucement.	They're looking for another van now. Drive gently.
+dlg.van.fetched.0	Mes gars ont sorti la camionnette de la file sous le nez des flics. Plaques changées, te voilà rue Childebert.	My guys pulled the van out of the queue under the cops' noses. New plates, and here you are in rue Childebert.
 dlg.van.alone.0	Plus personne derrière toi ? Bien joué. Passe quand même chez Nono, rue Grolée : ils ont ta plaque.	Nobody behind you any more? Well done. Go to Nono's all the same, rue Grolee: they have your plate.
 dlg.van.near.0	Je te vois d'ici. Laisse-la dans la file, un gars à moi s'en occupe. Viens à pied.	I can see you from here. Leave it in the queue, a man of mine will see to it. Come on foot.
 dlg.van.pay.0	Douze caisses, et pas une d'écrasée. Tu n'as pas perdu la main.	Twelve crates, and not one crushed. You haven't lost your touch.

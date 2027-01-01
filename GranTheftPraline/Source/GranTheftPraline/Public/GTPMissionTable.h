@@ -38,6 +38,9 @@ enum class EObjectiveType
 	 * Wanted stars at 0 for hold_s seconds. With hideout=<zone>: or the bound vehicle stopped there for hide_s seconds, and
 	 * the police lose him. With hide_always=1 only there, the police after him or not; alone_hint is what to do once he has
 	 * shaken them off by himself. hide_exit=<zone>: where he comes out again, at the wheel, behind the dark picture.
+	 * With hide_near_m: or held up that near to it for hide_near_s seconds, or come in on foot with the vehicle left that near
+	 * (afoot_near_hint is what to do then): it is fetched, said by done_hideout_near.
+	 * clear_m: the traffic keeps off the lanes that lead there, over that many metres (AGTPTrafficNetwork::KeepClearBefore).
 	 */
 	LoseWanted,
 	/** Come to somebody in a zone, on foot, and hear the lines of dialogue=<id> to their end (GTPDialogue.h). */
@@ -101,7 +104,7 @@ struct FObjective
 };
 
 /** The params that name a dialogue: heard as the objective begins, on a talk, once hidden, once away from the police without it. */
-constexpr const char* DialogueParams[] = {"say", "dialogue", "done_hideout", "done_alone", "done_near"};
+constexpr const char* DialogueParams[] = {"say", "dialogue", "done_hideout", "done_hideout_near", "done_alone", "done_near"};
 
 struct FMission
 {
@@ -457,6 +460,7 @@ inline std::vector<std::string> MissingStringKeys(const FTables& Tables, const s
 			Need(Objective.ParamStr("wanted_hint"));
 			Need(Objective.ParamStr("alone_hint"));
 			Need(Objective.ParamStr("afoot_hint"));
+			Need(Objective.ParamStr("afoot_near_hint"));
 			Need(Objective.ParamStr("hide_text"));
 		}
 	}
