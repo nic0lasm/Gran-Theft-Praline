@@ -550,6 +550,10 @@ some walkways end on the axis of the next street: one stop in thirteen of the re
 lanes of the traffic (`<Map>.lanes.csv`, `GTPRoadway.h`), and nobody stops for a phone, a window or a talk on one, nor within
 40 cm of it. `CrowdOffRoad=0`: as before.
 
+**Nor right by the player** (`CrowdPlayerRoom`, 350). On the film of the south of the square of 1 January a man stopped to talk 1.5 m from
+the camera and hid a third of the picture for 45 s. Nobody begins an errand within 3.5 m of the player, of the camera or of the line
+between them any more; people walk past as before, and those the player walks up to stay. `CrowdPlayerRoom=0`: as before.
+
 **Round a car that stands on the crossing** (`CrowdRoundCars`, 1). A crossing is 2 m wide and a car 4.4 m long: before one that
 stood across it there was no way, so people waited 4 s, turned back, waited 4 s before the next car, and so on (a woman between
 two cars and the player for 14 s, same film). After 0.7 s they now look for a way over the road, from corner to corner of the cars

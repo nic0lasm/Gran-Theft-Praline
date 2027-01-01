@@ -353,6 +353,15 @@ int main()
 		TwoHanded += GTPArms::IsRest(Way) || Way == GTPArms::EGesture::Pockets ? 1 : 0;
 	}
 	Check(TwoHanded == 0, "who carries a bag uses his other hand only", TwoHanded);
+	// The camera is 3 m behind the player: nobody stops by either, nor between them; 5 m before him they may.
+	{
+		const GTPWalk::FPoint Player{0.f, 0.f}, Eye{-300.f, 40.f};
+		Check(IsInPlayersWay({-150.f, -170.f}, Player, Eye, 350.f), "by the player, beside the camera", 0);
+		Check(IsInPlayersWay({-560.f, 0.f}, Player, Eye, 350.f), "right behind the camera", 0);
+		Check(!IsInPlayersWay({500.f, 0.f}, Player, Eye, 350.f), "5 m before the player", 0);
+		Check(!IsInPlayersWay({-150.f, -170.f}, Player, Eye, 0.f), "switched off", 0);
+		Check(IsInPlayersWay({100.f, 0.f}, Player, Player, 350.f), "the camera in his eyes", 0);
+	}
 	std::printf(Failures ? "%d FAILED\n" : "all good\n", Failures);
 	return Failures ? 1 : 0;
 }

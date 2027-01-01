@@ -1328,6 +1328,8 @@ private:
 	void LoadRoadway(const FString& MapName, bool bFindSides);
 	GTPRoadway::FLanes Roadway;
 	bool bOffRoad = true;
+	/** Nobody stops for an errand nearer than this to the player and the camera (cm, CrowdPlayerRoom; 0: anywhere). */
+	int32 PlayerRoom = 350;
 	bool bRoundCars = true;
 	GTPRoundCar::FTally RoundTally;
 	int32 RoundNow = 0;

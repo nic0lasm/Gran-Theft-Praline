@@ -355,6 +355,7 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	GTP_TRACE(LogGTPCrowd, TEXT("crowd: bodies and standing cars: %s"), bCarBody ? TEXT("kept out of them") : TEXT("off"));
 	int32 OffRoad = 1, RoundCars = 1;
 	GTPCrowdSwitch::Read(TEXT("CrowdOffRoad"), OffRoad);
+	GTPCrowdSwitch::Read(TEXT("CrowdPlayerRoom"), PlayerRoom);
 	GTPCrowdSwitch::Read(TEXT("CrowdRoundCars"), RoundCars);
 	bOffRoad = bLife && OffRoad != 0;
 	bRoundCars = bCarBody && bLife && RoundCars != 0;
@@ -1965,7 +1966,10 @@ void UGTPCrowdSubsystem::GiveErrands(float Seconds)
 		}, ErrandTally, bBenches ? &StreetScan.GetBenches() : nullptr, [this, bAnywhere](const GTPWalk::FPoint& Where)
 		{
 			return bAnywhere || !GTPWalk::IsLookedAt(Sight, Where) || (++LinesForErrands <= MostLinesForErrands && !IsSeen(Where));
-		}, bOffRoad ? GTPErrand::FMayStand([this](const GTPWalk::FPoint& Where) { return !Roadway.IsOn(Where, 40.f); }) : GTPErrand::FMayStand());
+		}, [this, Player](const GTPWalk::FPoint& Where)
+		{
+			return !(bOffRoad && Roadway.IsOn(Where, 40.f)) && !GTPErrand::IsInPlayersWay(Where, Player, Sight.Eye, static_cast<float>(PlayerRoom));
+		});
 	StandingPeople.clear();
 	for (std::size_t Index = 0; Index < People.size(); ++Index)
 	{
@@ -4917,7 +4921,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: faces waking: %s; the first pose takes %.2f ms of the game thread on average (%.2f at most), it is there after %.2f (%.2f at most); %d of the %d frames that made one were under 58 a second; %d faces made one at the start, there after %.2f ms (%.2f at most)"),
 				AGTPPedestrian::FacesReady() ? TEXT("prepared, one at a time") : TEXT("all at once (CrowdFacesReady=0)"), WakesTimed > 0 ? WakeSum / WakesTimed : 0.0, SlowestWake,
 				WakesTimed > 0 ? WakeWhole / WakesTimed : 0.0, SlowestWhole, SlowWakes, WakesTimed, AheadTimed, AheadTimed > 0 ? AheadSum / AheadTimed : 0.0, SlowestAhead);
-			int32 StandOnRoad = 0, StandAll = 0;
+			int32 StandOnRoad = 0, StandByPlayer = 0, StandAll = 0;
 			for (int32 Index = 0; Index < Entities.Num(); ++Index)
 			{
 				const FGTPCrowdWalkerFragment* W = WalkerOf(Index);
@@ -4925,10 +4929,11 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 				{
 					++StandAll;
 					StandOnRoad += Roadway.IsOn(W->Errand.Spot, 0.f) ? 1 : 0;
+					StandByPlayer += GTPErrand::IsInPlayersWay(W->Errand.Spot, GTPWalk::FPoint{static_cast<float>(PlayerLocation.X), static_cast<float>(PlayerLocation.Y)}, Sight.Eye, static_cast<float>(PlayerRoom)) ? 1 : 0;
 				}
 			}
-			GTP_TRACE(LogGTPCrowd, TEXT("crowd: off the road: %s; %d stand at something now, %d of them on a lane; round a standing car: %s, %d on their way now, since the start %d went round one, %d turned back for want of a way, %d looks, %.2f ms at most in a frame"),
-				bOffRoad ? TEXT("on") : TEXT("off (CrowdOffRoad=0)"), StandAll, StandOnRoad, bRoundCars ? TEXT("on") : TEXT("off (CrowdRoundCars=0)"),
+			GTP_TRACE(LogGTPCrowd, TEXT("crowd: off the road: %s; %d stand at something now, %d of them on a lane, %d within %d cm of the player and the camera; round a standing car: %s, %d on their way now, since the start %d went round one, %d turned back for want of a way, %d looks, %.2f ms at most in a frame"),
+				bOffRoad ? TEXT("on") : TEXT("off (CrowdOffRoad=0)"), StandAll, StandOnRoad, StandByPlayer, PlayerRoom, bRoundCars ? TEXT("on") : TEXT("off (CrowdRoundCars=0)"),
 				RoundNow, RoundTally.Round, RoundTally.Back, RoundTally.Looks, SlowestRounds);
 			int32 HeadsAsleep = 0, HeadsBehind = 0;
 			for (const AGTPPedestrian* Whose : NearActors)

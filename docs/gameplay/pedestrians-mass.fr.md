@@ -600,6 +600,10 @@ treize, sur la vraie carte, était sur une voie. La foule lit maintenant les voi
 `GTPRoadway.h`), et personne ne s'arrête pour un téléphone, une vitrine ou une discussion sur l'une d'elles, ni à moins de 40 cm.
 `CrowdOffRoad=0` : comme avant.
 
+**Ni juste à côté du joueur** (`CrowdPlayerRoom`, 350). Sur le film du sud de la place du 1er janvier, un homme s'est arrêté pour parler à
+1,5 m de la caméra et a caché un tiers de l'image pendant 45 s. Plus personne ne commence une occupation à moins de 3,5 m du joueur, de la
+caméra ou de la ligne entre les deux ; les gens passent comme avant, et ceux dont le joueur s'approche restent. `CrowdPlayerRoom=0` : comme avant.
+
 **Autour d'une voiture arrêtée sur le passage** (`CrowdRoundCars`, 1). Un passage fait 2 m de large et une voiture 4,4 m de long :
 devant celle qui le barrait il n'y avait pas de place, donc les gens attendaient 4 s, faisaient demi-tour, attendaient 4 s devant
 la voiture suivante, et ainsi de suite (une femme entre deux voitures et le joueur pendant 14 s, même film). Après 0,7 s ils

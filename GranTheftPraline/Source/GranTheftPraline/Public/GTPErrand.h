@@ -463,6 +463,18 @@ using FIsUnseen = std::function<bool(const GTPWalk::FPoint& Where)>;
 /** Is this a place to stand at? Not the road (GTPRoadway.h). */
 using FMayStand = std::function<bool(const GTPWalk::FPoint& Where)>;
 
+/**
+ * Is this place right by the player, by the camera behind him or between the two? Who stops there for a minute hides a third
+ * of the picture (gens-place-sud, 1 January). Room: 0, nobody minds.
+ */
+inline bool IsInPlayersWay(const GTPWalk::FPoint& Where, const GTPWalk::FPoint& Player, const GTPWalk::FPoint& Eye, float Room)
+{
+	const float DX = Player.X - Eye.X, DY = Player.Y - Eye.Y;
+	const float Long = DX * DX + DY * DY;
+	const float Part = Long > 1.f ? std::max(0.f, std::min(1.f, ((Where.X - Eye.X) * DX + (Where.Y - Eye.Y) * DY) / Long)) : 0.f;
+	return std::hypot(Where.X - Eye.X - DX * Part, Where.Y - Eye.Y - DY * Part) < Room;
+}
+
 /** Will he get up in time to go when his errand is over? Before that he sits, once he has turned his back to the bench. */
 inline bool Sits(const FErrand& E) { return E.Kind == EKind::Bench && E.Phase == EPhase::There && E.Left > GTPSeat::UpSeconds + 0.1f; }
 
