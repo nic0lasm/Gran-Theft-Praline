@@ -447,6 +447,12 @@ jobs:
           /tmp/vault_test
           printf '#include "GTPVault.h"\nint main() { return 0; }\n' > /tmp/hdr.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr.cpp
+      - name: The textures give way when the graphics card is nearly full
+        run: |
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/performance/card_room_test/card_room_test.cpp -o /tmp/card_room_test
+          /tmp/card_room_test
+          printf '#include "GTPCardRoom.h"\nint main() { return 0; }\n' > /tmp/hdr.cpp
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr.cpp
       - name: A car against street furniture (no dead stop, nothing to climb on)
         run: |
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/furniture_test/furniture_test.cpp -o /tmp/furniture_test
