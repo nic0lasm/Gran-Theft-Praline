@@ -47,6 +47,8 @@ struct FPerson
 	float Given = 0.f;
 	/** Told by a look: how far to his left he should go to walk past somebody slower (cm, - = to his right). */
 	float Past = 0.f;
+	/** Walks with somebody (GTPPairs.h): the two do not mind each other, and what holds up one holds up both. -1: alone. */
+	int Pair = -1;
 };
 
 /** The part of his pace A should go at because of B. */
@@ -153,6 +155,10 @@ inline void Look(std::vector<FPerson>& People, float Dt, const FSettings& S)
 	}
 	const auto Mind = [&People, &Wanted, &S](std::size_t A, std::size_t B)
 	{
+		if (People[A].Pair >= 0 && People[A].Pair == People[B].Pair)
+		{
+			return;
+		}
 		Wanted[A] = std::min(Wanted[A], PartFor(People[A], People[B], A < B, S));
 		const float Past = PastOf(People[A], People[B], A < B, S);
 		People[A].Past = Past != 0.f ? Past : People[A].Past;
@@ -169,6 +175,20 @@ inline void Look(std::vector<FPerson>& People, float Dt, const FSettings& S)
 				Mind(B, A);
 			}
 		}
+	}
+	std::vector<float> OfPair;
+	for (std::size_t I = 0; I < People.size(); ++I)
+	{
+		if (People[I].Pair >= 0)
+		{
+			const std::size_t Pair = static_cast<std::size_t>(People[I].Pair);
+			OfPair.resize(std::max(OfPair.size(), Pair + 1), 1.f);
+			OfPair[Pair] = std::min(OfPair[Pair], Wanted[I]);
+		}
+	}
+	for (std::size_t I = 0; I < People.size(); ++I)
+	{
+		Wanted[I] = People[I].Pair >= 0 ? OfPair[static_cast<std::size_t>(People[I].Pair)] : Wanted[I];
 	}
 	for (std::size_t I = 0; I < People.size(); ++I)
 	{

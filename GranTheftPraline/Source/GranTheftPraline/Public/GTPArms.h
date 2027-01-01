@@ -50,7 +50,8 @@ enum class EGesture : int
 	Strap = 14,   // the right hand on the strap of his backpack
 	Speak = 15,   // has the word, and one thing after another in his hands (CrowdTalkLife; Talk: the same two waves all along)
 	Hurt = 16,    // has taken a blow in the face: a hand to it, the other one before him
-	Balance = 17  // pushed aside: both arms out, for a moment
+	Balance = 17, // pushed aside: both arms out, for a moment
+	SpeakWalking = 18 // has the word as he walks with somebody: one hand speaks, the other arm swings with his steps
 };
 
 /** Where a wrist is counted from. */
@@ -227,7 +228,7 @@ inline FPose SpeakKey(int Way, float T, float Beat, bool bLeftMain)
 }
 
 /** Somebody who has the word: every two seconds or so his hands do something else, going from one to the next without haste. */
-inline FPose Speaks(float Time, float Own)
+inline FPose Speaks(float Time, float Own, bool bWalks = false)
 {
 	constexpr float Every = 2.f;
 	constexpr float Comes = 0.6f;
@@ -243,12 +244,20 @@ inline FPose Speaks(float Time, float Own)
 	Index = T < Begins(Index) ? Index - 1 : Index;
 	const float In = Smooth(std::min(1.f, std::max(0.f, (T - Begins(Index)) / Comes)));
 	const float Beat = std::sin(7.3f * T) * (0.55f + 0.45f * std::sin(1.7f * T));
-	FPose Now = SpeakKey(SpeakWay(Index, Own), T, Beat, bLeftMain);
+	// Walking, only what one hand does.
+	const auto WayOf = [Own, bWalks](int Which)
+	{
+		constexpr int OneHand[SpeakWays] = {0, 1, 5, 3, 0, 5, 1};
+		const int Way = SpeakWay(Which, Own);
+		return bWalks ? OneHand[Way] : Way;
+	};
+	FPose Now = SpeakKey(WayOf(Index), T, Beat, bLeftMain);
+	Now.Arms[bLeftMain ? 1 : 0].bUsed = !bWalks;
 	if (In >= 1.f || Index < 1)
 	{
 		return Now;
 	}
-	const FPose Was = SpeakKey(SpeakWay(Index - 1, Own), T, Beat, bLeftMain);
+	const FPose Was = SpeakKey(WayOf(Index - 1), T, Beat, bLeftMain);
 	const auto Mix = [In](const FVec& A, const FVec& B) { return A * (1.f - In) + B * In; };
 	for (int Side = 0; Side < 2; ++Side)
 	{
@@ -423,6 +432,8 @@ inline FPose PoseOf(EGesture Gesture, float Time, float Own, bool bSpeaks = fals
 		return Pose;
 	case EGesture::Speak:
 		return Speaks(Time, Own);
+	case EGesture::SpeakWalking:
+		return Speaks(Time, Own, true);
 	case EGesture::Hurt:
 	{
 		// The right hand on his cheek and his jaw, the left one between him and the next blow.
@@ -599,7 +610,7 @@ public:
 		const bool bSame = Now == Asked && bNowSpeaks == bAskedSpeaks;
 		// A blow does not wait for the hands to come down; who takes the word does not let his arms hang first.
 		const bool bSudden = Asked == EGesture::Hurt || Asked == EGesture::Balance;
-		Part = Fade(Part, bSame && Now != EGesture::None, Dt, bSudden ? (bSame ? 0.2f : 0.1f) : IsRest(Now) && Asked != EGesture::Speak ? 0.9f : 0.45f);
+		Part = Fade(Part, bSame && Now != EGesture::None, Dt, bSudden ? (bSame ? 0.2f : 0.1f) : IsRest(Now) && Asked != EGesture::Speak && Asked != EGesture::SpeakWalking ? 0.9f : 0.45f);
 		// The hands leave the knees before they do anything else.
 		if (!bSame && Part <= 0.f && LapPart[0] <= 0.f && LapPart[1] <= 0.f)
 		{

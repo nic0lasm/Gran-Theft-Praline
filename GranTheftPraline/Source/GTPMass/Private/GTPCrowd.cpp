@@ -64,6 +64,7 @@
 #include "Misc/Paths.h"
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
+#include "Misc/ScopeExit.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "CollisionQueryParams.h"
 #include "Engine/HitResult.h"
@@ -237,6 +238,9 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	GTPCrowdSwitch::Read(TEXT("CrowdStagger"), Staggering);
 	int32 TalkLife = 1;
 	GTPCrowdSwitch::Read(TEXT("CrowdTalkLife"), TalkLife);
+	int32 Pairing = 1;
+	GTPCrowdSwitch::Read(TEXT("CrowdPairs"), Pairing);
+	bPairs = bLife && Pairing != 0;
 	bTalkLife = bLife && TalkLife != 0 && AGTPPedestrian::BlendsLoops();
 	int32 LettingGo = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrowdLetGo="), LettingGo);
@@ -828,6 +832,7 @@ GTPWalk::FPoint UGTPCrowdSubsystem::Settle(FGTPCrowdWalkerFragment& Person)
 	Person.Aside = GTPStreetThings::FAside();
 	Person.Errand = GTPErrand::FErrand();
 	Person.Round = GTPRoundCar::FRound();
+	Person.Pair.bTogether = false;
 	Person.bNewHere = true;
 	Person.bBagGone = Person.bPhoneGone = false;
 	Person.Act = GTPNature::FAct();
@@ -874,6 +879,170 @@ bool UGTPCrowdSubsystem::PutBack(FGTPCrowdWalkerFragment& Person, GTPWalk::FRng&
 	}
 	PuttingNow += FPlatformTime::Seconds() - Started;
 	return bPut;
+}
+
+bool UGTPCrowdSubsystem::WalkWith(FGTPCrowdWalkerFragment& W, float Dt, double Now, TConstArrayView<GTPWalk::FCarBox> CarBoxes, GTPErrand::FMoved& Out)
+{
+	GTPPairs::FPair& Pair = W.Pair;
+	if (!bPairs || Pair.Index < 0 || Pair.bLeads || static_cast<std::size_t>(Pair.Index) >= PairLeads.size())
+	{
+		return false;
+	}
+	const double Began = FPlatformTime::Seconds();
+	ON_SCOPE_EXIT
+	{
+		if (PairFrame != GFrameCounter)
+		{
+			PairFrame = GFrameCounter;
+			SlowestPairs = FMath::Max(SlowestPairs, PairSeconds);
+			PairSeconds = 0.0;
+		}
+		PairSeconds += FPlatformTime::Seconds() - Began;
+	};
+	GTPPairs::FLead& Lead = PairLeads[static_cast<std::size_t>(Pair.Index)];
+	const float Late = static_cast<float>(Now - Lead.When);
+	if (!Lead.bFree || Late > 0.25f || W.Errand.IsOn() || W.Act.IsOn() || W.Round.IsOn() || W.Staggers > 0.f || !GTPPairs::IsFree(W.Walker))
+	{
+		PairsParted += Pair.bTogether ? 1 : 0;
+		Pair.bTogether = false;
+		return false;
+	}
+	const GTPWalk::FPoint At{static_cast<float>(W.Location.X), static_cast<float>(W.Location.Y)};
+	const float Apart = GTPWalk::Distance(At, Lead.At);
+	const bool bNear = Apart < PairRules.Near && W.Walker.Edge == Lead.Walker.Edge && W.Walker.bForward == Lead.Walker.bForward;
+	if (!Pair.bTogether && !bNear && Now < Pair.NextTry)
+	{
+		return false;
+	}
+	PairThings.clear();
+	if (bThings)
+	{
+		StreetScan.GetStore().Near(Lead.At.X, Lead.At.Y, 400.f, PairThings);
+	}
+	for (const GTPWalk::FCarBox& Car : CarBoxes)
+	{
+		if (GTPWalk::Distance(Car.Center, Lead.At) < Car.HalfLength + 400.f)
+		{
+			PairThings.push_back(GTPRoundCar::AsThing(Car, Settings));
+		}
+	}
+	const GTPPairs::FIsTaken IsTaken = [this](const GTPWalk::FPoint& Where, float Gap)
+	{
+		return std::any_of(PairThings.begin(), PairThings.end(), [&Where, Gap](const GTPStreetThings::FThing& Thing) { return GTPStreetThings::Within(Thing, Where.X, Where.Y, Gap); });
+	};
+	if (!Pair.bTogether && bNear)
+	{
+		GTPPairs::Join(Pair, Graph, Lead, &At, IsTaken, PairRules);
+		++PairsJoined;
+	}
+	else if (!Pair.bTogether)
+	{
+		// Put beside him where nobody sees it, neither him go nor him come; near the player he may have a body.
+		Pair.NextTry = Now + 0.8 + 0.4 * static_cast<double>(W.Own);
+		const bool bAnywhere = Now <= PutAnywhereUntil;
+		if (!bAnywhere && (FVector::Dist2D(W.Location, PlayerLocation) < NearRadius + 500.f || IsSeen(At)))
+		{
+			return false;
+		}
+		GTPPairs::FPair Asked = Pair;
+		GTPPairs::Join(Asked, Graph, Lead, nullptr, IsTaken, PairRules);
+		const GTPWalk::FPoint Off = GTPPairs::OffsetAt(Asked.Angle, Asked.Heading, PairRules);
+		const GTPWalk::FPoint Where{Lead.At.X + Off.X, Lead.At.Y + Off.Y};
+		if (!bAnywhere && IsSeen(Where))
+		{
+			return false;
+		}
+		GTPPairs::Level(Graph, W.Walker, Asked, Lead, PairRules);
+		Settle(W);
+		W.Stand = GTPRoadSide::FStand();
+		W.bNewHere = false;
+		++W.Visits;
+		W.Location = FVector(Where.X, Where.Y, 0.f);
+		W.Yaw = Lead.Yaw;
+		Pair = Asked;
+		++PairsPut;
+	}
+	const GTPWalk::FPoint From{static_cast<float>(W.Location.X), static_cast<float>(W.Location.Y)};
+	GTPPairs::FMoved Moved;
+	if (!GTPPairs::Step(Pair, Graph, Lead, From, FMath::Clamp(Late, 0.f, 0.1f), Dt, IsTaken, PairRules, Moved))
+	{
+		++PairsParted;
+		return false;
+	}
+	GTPPairs::Level(Graph, W.Walker, Pair, Lead, PairRules);
+	GTPWalk::FPoint Place, Way;
+	GTPWalk::Locate(Graph, W.Walker, Place, Way);
+	W.Aside.X = W.Aside.ToX = Moved.At.X - Place.X;
+	W.Aside.Y = W.Aside.ToY = Moved.At.Y - Place.Y;
+	W.Aside.bFresh = false;
+	W.Aside.bNoWay = false;
+	// Held up by people in his way: the other one waits for him.
+	Lead.Among = FMath::Min(1.f, W.Walker.Among);
+	W.Walker.Among = FMath::Min(1.f, W.Walker.Among + Dt);
+	Lead.Other = Moved.At;
+	Lead.With = Now;
+	Out.Way = Moved.Way;
+	Out.Speed = Moved.Speed;
+	return true;
+}
+
+void UGTPCrowdSubsystem::HoldPair(FGTPCrowdWalkerFragment& W)
+{
+	if (bPairs && W.Pair.bLeads && W.Pair.Index >= 0)
+	{
+		GTPPairs::FLead& Lead = PairLeads[static_cast<std::size_t>(W.Pair.Index)];
+		W.Walker.Among = FMath::Min(W.Walker.Among, Lead.Among);
+		Lead.Among = 1.f;
+	}
+}
+
+void UGTPCrowdSubsystem::TellPair(const FGTPCrowdWalkerFragment& W, double Now)
+{
+	if (bPairs && W.Pair.bLeads && W.Pair.Index >= 0)
+	{
+		GTPPairs::FLead& Lead = PairLeads[static_cast<std::size_t>(W.Pair.Index)];
+		Lead.Walker = W.Walker;
+		Lead.At = GTPWalk::FPoint{static_cast<float>(W.Location.X), static_cast<float>(W.Location.Y)};
+		Lead.Yaw = W.Yaw;
+		Lead.Speed = W.Speed;
+		Lead.bFree = GTPPairs::IsFree(W.Walker) && !W.Errand.IsOn() && !W.Act.IsOn() && !W.Round.IsOn() && W.Staggers <= 0.f;
+		Lead.When = Now;
+	}
+}
+
+bool UGTPCrowdSubsystem::IsWithSomebody(const FGTPCrowdWalkerFragment& W) const
+{
+	if (!bPairs || W.Pair.Index < 0 || !GetWorld())
+	{
+		return false;
+	}
+	return W.Pair.bLeads ? GetWorld()->GetTimeSeconds() - PairLeads[static_cast<std::size_t>(W.Pair.Index)].With < 0.25 : W.Pair.bTogether;
+}
+
+bool UGTPCrowdSubsystem::SpeaksWalking(const FGTPCrowdWalkerFragment& W, bool& bOutTalk) const
+{
+	const int32 Who = IsWithSomebody(W) ? GTPPairs::WhoSpeaks(W.Pair.Index, GetWorld()->GetTimeSeconds()) : INDEX_NONE;
+	bOutTalk = Who != INDEX_NONE;
+	return bOutTalk && Who == (W.Pair.bLeads ? 0 : 1);
+}
+
+void UGTPCrowdSubsystem::SayPairs()
+{
+	int32 Pairs = 0, Near = 0;
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	double ApartSum = 0.0;
+	for (const GTPPairs::FLead& Lead : PairLeads)
+	{
+		if (Lead.With > 0.0 && Now - Lead.With < 0.25)
+		{
+			++Pairs;
+			ApartSum += GTPWalk::Distance(Lead.At, Lead.Other);
+			Near += FMath::Square(Lead.At.X - PlayerLocation.X) + FMath::Square(Lead.At.Y - PlayerLocation.Y) < FMath::Square(3000.0) ? 1 : 0;
+		}
+	}
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: pairs: %s; %d pairs walk together now, %d of them within 30 m of the player, %.0f cm from each other on average; since the start %d joined as they met, %d put together out of sight, %d parted; %.3f ms in a frame at most"),
+		bPairs ? TEXT("on") : TEXT("off (CrowdPairs=0)"), Pairs, Near, Pairs > 0 ? ApartSum / Pairs : 0.0, PairsJoined, PairsPut, PairsParted, SlowestPairs * 1000.0);
+	SlowestPairs = 0.0;
 }
 
 void UGTPCrowdSubsystem::StartPutting()
@@ -1145,6 +1314,7 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 	FRandomStream Kept(GTPCrowdLocal::ColourSeed + 7);
 	LooksPassedOver = 0;
 	int32 CoatsWorn[3] = {0, 0, 0};
+	PairLeads.assign(static_cast<std::size_t>(CrowdCount / 8 + 1), GTPPairs::FLead());
 	for (int32 Index = 0; Index < CrowdCount; ++Index)
 	{
 		const FMassEntityHandle Entity = EntityManager.CreateEntity(Archetype);
@@ -1152,6 +1322,8 @@ void UGTPCrowdSubsystem::Spawn(UWorld& InWorld)
 		FGTPCrowdLookFragment& Look = EntityManager.GetFragmentDataChecked<FGTPCrowdLookFragment>(Entity);
 		// Spread evenly over the crowd, no two neighbours alike.
 		WalkFrag.Own = FMath::Frac(0.31f + 0.6180340f * static_cast<float>(Index));
+		WalkFrag.Pair.Index = bPairs ? GTPPairs::PairOf(Index) : -1;
+		WalkFrag.Pair.bLeads = GTPPairs::LeadsPair(Index);
 		if (PutBack(WalkFrag, Rng))
 		{
 			++Placed;
@@ -1337,7 +1509,7 @@ void UGTPCrowdSubsystem::SendThrough(float DeltaTime)
 			}
 			const float Away = GTPWalk::Distance(PlaceOf(*W), Player);
 			if (Away <= Furthest || !Watch.MayTake(Who, Now, Rules, bJustCome) || W->Errand.IsOn() || W->Walker.FleeTimeLeft > 0.f || W->Walker.Pause > 0.f
-				|| W->Walker.Down > 0.f || W->HasPlaceAtKerb())
+				|| W->Walker.Down > 0.f || W->HasPlaceAtKerb() || W->Pair.bTogether)
 			{
 				continue;
 			}
@@ -1468,6 +1640,7 @@ void UGTPCrowdSubsystem::LetPass(float Seconds)
 			&& W->Walker.Down <= 0.f && !W->HasPlaceAtKerb() && !W->Errand.IsOn();
 		P.Part = W->Walker.Yield;
 		P.Given = W->Walker.Given;
+		P.Pair = IsWithSomebody(*W) ? W->Pair.Index : -1;
 	}
 	GTPWalkFlow::Look(FlowPeople, Seconds, Flow);
 	GivingWay = 0;
@@ -1761,6 +1934,12 @@ void UGTPCrowdSubsystem::GiveErrands(float Seconds)
 		{
 			continue;
 		}
+		if (IsWithSomebody(*W))
+		{
+			// They walk on: a window or a phone would part them.
+			W->bNewHere = false;
+			continue;
+		}
 		GTPErrand::FSomebody& Somebody = People.emplace_back();
 		Somebody.Walker = &W->Walker;
 		Somebody.Errand = &W->Errand;
@@ -1883,7 +2062,18 @@ GTPArms::EGesture UGTPCrowdSubsystem::GestureWanted(const FGTPCrowdWalkerFragmen
 	const GTPErrand::FErrand& E = W.Errand;
 	if (!E.IsOn() || E.Phase != GTPErrand::EPhase::There)
 	{
-		const GTPArms::EGesture Walking = GTPErrand::WaysOf(W.Own).Walking;
+		GTPArms::EGesture Walking = GTPErrand::WaysOf(W.Own).Walking;
+		if (IsWithSomebody(W))
+		{
+			bool bTalk = false;
+			bOutSpeaks = SpeaksWalking(W, bTalk);
+			if (bOutSpeaks && FMath::Frac(W.Own * 29.f) < 0.75f)
+			{
+				return GTPArms::EGesture::SpeakWalking;
+			}
+			// Nobody reads his phone beside somebody he walks with.
+			Walking = Walking == GTPArms::EGesture::ReadPhone || Walking == GTPArms::EGesture::Call ? GTPArms::EGesture::None : Walking;
+		}
 		// Once he stands at the crossing, and not at the same moment as the others.
 		const bool bWaits = bOwnStands && W.HasPlaceAtKerb() && W.Speed < 5.f && W.Walker.CrossingWait > 0.4f + 1.2f * FMath::Frac(W.Own * 53.f);
 		return Walking == GTPArms::EGesture::None && bWaits
@@ -2662,12 +2852,16 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 #endif
 				continue;
 			}
+			// Beside somebody who leads the way (GTPPairs.h), he neither chooses his own nor waits for himself.
+			GTPErrand::FMoved WithHim;
+			const bool bWith = Crowd->WalkWith(W, Dt, Now, CarBoxes, WithHim);
+			Crowd->HoldPair(W);
 			// About to step onto a crossing: is a car about to go over it, and is it this crossing's turn to walk?
 			// And a car that comes fast keeps at the kerb even somebody who runs from something (GTPWalk::Step).
 			bool bCrossingUnsafe = false;
 			bool bCrossingDangerous = false;
-			int32 StepsOnto = Graph.IsValidEdge(W.Walker.Edge) && Graph.Edges[W.Walker.Edge].Kind == GTPWalk::EKind::Crossing && W.Walker.S < 30.f ? W.Walker.Edge : INDEX_NONE;
-			if (WaitRoom && StepsOnto == INDEX_NONE && !W.Errand.IsOn())
+			int32 StepsOnto = !bWith && Graph.IsValidEdge(W.Walker.Edge) && Graph.Edges[W.Walker.Edge].Kind == GTPWalk::EKind::Crossing && W.Walker.S < 30.f ? W.Walker.Edge : INDEX_NONE;
+			if (WaitRoom && !bWith && StepsOnto == INDEX_NONE && !W.Errand.IsOn())
 			{
 				StepsOnto = GTPWalk::LookAhead(Graph, W.Walker, Rng, Settings);
 			}
@@ -2714,6 +2908,11 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			const bool bSentBack = W.Staggers > 0.f;
 			W.Staggers = FMath::Max(0.f, W.Staggers - Dt);
 			bool bAtErrand = bLife && GTPErrand::Walk(Graph, W.Walker, W.Errand, W.Aside, bSentBack ? 0.f : Settings.WalkSpeed * W.Walker.SpeedScale, Dt, Crowd->GetErrands(), Moved);
+			if (bWith && !bAtErrand)
+			{
+				bAtErrand = true;
+				Moved = WithHim;
+			}
 			// Or a car stands on his crossing, which is too narrow to pass it: over the road round it (GTPRoundCar.h).
 			const bool bOnRoad = bRounds && Graph.IsValidEdge(W.Walker.Edge) && (Graph.Edges[W.Walker.Edge].Kind == GTPWalk::EKind::Crossing
 				|| Roadway.IsOn(GTPWalk::FPoint{static_cast<float>(W.Location.X), static_cast<float>(W.Location.Y)}, 0.f));
@@ -2926,7 +3125,8 @@ void UGTPCrowdMoveProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			}
 			W.Location = FVector(P.X, P.Y, 0.f);
 			// Too far from the player: put back around him, or, without room there, left to walk on where he is.
-			if (FVector::Dist2D(W.Location, Player) > Recycle && Crowd->PutBack(W, Rng))
+			Crowd->TellPair(W, Now);
+			if (!bWith && FVector::Dist2D(W.Location, Player) > Recycle && Crowd->PutBack(W, Rng))
 			{
 				GTPWalk::Locate(Graph, W.Walker, P, D);
 			}
@@ -4701,6 +4901,7 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			SayClothes();
 			SayStands();
 			SayTalkLife();
+			SayPairs();
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: builds: %s; %d bodies given since the start, %d of another build for want of a free one"),
 				bBuilds ? TEXT("on") : TEXT("off (-CrowdBuilds=0)"), BodiesGiven, BodiesOfAnotherBuild);
 			GTP_TRACE(LogGTPCrowd, TEXT("crowd: same hair: %s; bodies given with the hair he had from afar %d, with the same outline %d, with another %d; %d wear far hair now, within %.0f m"),
@@ -4974,6 +5175,20 @@ void UGTPCrowdSubsystem::UpdateNear(float DeltaTime)
 			if (bTalkLife)
 			{
 				LiveStand(Slot, *Actor, *W, !Own.bWalks);
+			}
+			if (bPairs && W->Pair.Index >= 0)
+			{
+				// He looks at the one he walks and talks with, now and then.
+				bool bTalk = false;
+				const bool bHisWord = SpeaksWalking(*W, bTalk);
+				Own.Gaze.bTalks = bTalk || (bTalkLife && Own.Gaze.bTalks);
+				if (bTalk)
+				{
+					const GTPPairs::FLead& Lead = PairLeads[static_cast<std::size_t>(W->Pair.Index)];
+					const GTPWalk::FPoint& There = W->Pair.bLeads ? Lead.Other : Lead.At;
+					const float To = static_cast<float>(FMath::FindDeltaAngleDegrees(static_cast<double>(W->Yaw), FMath::RadiansToDegrees(FMath::Atan2(There.Y - W->Location.Y, There.X - W->Location.X))));
+					Own.Gaze.TalkSide = GTPPairs::Looks(GetWorld()->GetTimeSeconds(), W->Own, bHisWord, To);
+				}
 			}
 			if (bNotice)
 			{

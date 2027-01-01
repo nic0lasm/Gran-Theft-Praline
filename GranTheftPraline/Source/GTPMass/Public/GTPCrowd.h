@@ -18,6 +18,7 @@
 #include "GTPFaceLife.h"
 #include "GTPGaze.h"
 #include "GTPNature.h"
+#include "GTPPairs.h"
 #include "GTPPassBy.h"
 #include "GTPPersonCost.h"
 #include "GTPPoseShare.h"
@@ -82,6 +83,8 @@ struct GTPMASS_API FGTPCrowdWalkerFragment : public FMassFragment
 	/** What he does about what has just happened near him, after his nature (GTPNature.h). */
 	GTPNature::FAct Act;
 	FVector Location = FVector::ZeroVector;
+	/** With whom he walks, if he does (GTPPairs.h). */
+	GTPPairs::FPair Pair;
 	/** A blow sends him back (GTPStagger.h): his place on the walkway waits this long (s). */
 	float Staggers = 0.f;
 	/** His body is drawn this far from Location, for the room people keep (GTPBodySpace.h); zero without a body. */
@@ -293,6 +296,14 @@ public:
 	 * light he goes by it (GTPCrossingLight.h), elsewhere by the cars. Before: from where the kerb is to the road (cm).
 	 */
 	bool MustWait(int32 Road, const FGTPCrowdWalkerFragment& W, float Before, double Now) const;
+
+	/**
+	 * One in four walks with somebody (GTPPairs.h; CrowdPairs=0: everybody alone, as before). WalkWith: one frame of the one who
+	 * walks beside the other; false: he is on his own. TellPair: what the other one needs to know, told when the one who leads has moved.
+	 */
+	bool WalkWith(FGTPCrowdWalkerFragment& W, float Dt, double Now, TConstArrayView<GTPWalk::FCarBox> CarBoxes, GTPErrand::FMoved& Out);
+	void HoldPair(FGTPCrowdWalkerFragment& W);
+	void TellPair(const FGTPCrowdWalkerFragment& W, double Now);
 	/** He goes over it now: at the green man, at the red one on an empty road, or neither. */
 	enum class ECrosses : uint8
 	{
@@ -806,6 +817,20 @@ private:
 	/** Of somebody near the player: how he stands and, when he talks, where he looks. */
 	void LiveStand(int32 Slot, AGTPPedestrian& Actor, const FGTPCrowdWalkerFragment& W, bool bStands);
 	void SayTalkLife();
+	bool bPairs = true;
+	GTPPairs::FSettings PairRules;
+	std::vector<GTPPairs::FLead> PairLeads;
+	bool IsWithSomebody(const FGTPCrowdWalkerFragment& W) const;
+	/** He has the word, or the other one (bOutTalk), as they walk. */
+	bool SpeaksWalking(const FGTPCrowdWalkerFragment& W, bool& bOutTalk) const;
+	void SayPairs();
+	std::vector<GTPStreetThings::FThing> PairThings;
+	int32 PairsJoined = 0;
+	int32 PairsPut = 0;
+	int32 PairsParted = 0;
+	double PairSeconds = 0.0;
+	double SlowestPairs = 0.0;
+	uint64 PairFrame = 0;
 	int32 StandsNow = 0;
 	int32 TalksNow = 0;
 	double TalkLooked = 0.0;

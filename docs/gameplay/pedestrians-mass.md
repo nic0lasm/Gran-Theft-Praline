@@ -806,6 +806,14 @@ both arms out. Two looks behind him (at 45 and 110 cm) shorten the way before a 
 crouches or leaps out of a car's way is not concerned. Test: `stagger_test.cpp` (30, 60 and 120 images a second, all round him: 2.4 cm of slip at
 most, all steps together); log: "crowd: steps back". Not seen in the game when written.
 
+**One in four walks with somebody** (`GTPPairs.h`, `CrowdPairs=0`: everybody alone). On the films of 27 December nobody walks with
+anybody. Of every eight people two now go together: the first goes where he goes, as before, the other walks 76 cm beside him at his pace,
+on the side there is room on, and goes behind him for a moment where a tree, a bin, a parked car or a narrow pavement leaves room for one.
+They turn and wait at the lights together, and what slows down one slows down both. Two times in three they talk: the one who has the
+word moves one hand, the other arm goes with his steps, and each looks at the other now and then. Neither reads his phone nor stops at a
+window. A fright, a blow or a car that comes parts them, each on his own as before; they join again when they are within 3 m on the same
+way, or out of sight. Test: `pairs_test.cpp`; log: "crowd: pairs". Not seen in the game when written.
+
 **Before a gun** (`CrowdHandsUp`, `CrowdArmedRoom`, `CrowdStepBack`, 0: as before). On the pictures of 26 December a woman with her
 hands up had black teeth at the armpits. There is no hole: the baked loop raises the upper arm to 35 degrees from the vertical, a good
 hundred degrees over the pose the clothes are made in, the pack's small bones that shape the shoulder follow none of our loops, and the

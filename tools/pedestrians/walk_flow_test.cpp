@@ -136,6 +136,21 @@ int main(int Count, char** Values)
 		Two[1].Pace = 100.f;
 		Check(GTPWalkFlow::PartFor(Two[0], Two[1], true, S) < 0.75f, "behind somebody slower he slows down", GTPWalkFlow::PartFor(Two[0], Two[1], true, S));
 		Check(GTPWalkFlow::PartFor(Two[1], Two[0], false, S) > 0.99f, "who is followed goes on", GTPWalkFlow::PartFor(Two[1], Two[0], false, S));
+		// Together (GTPPairs.h) the one behind does not mind the other; somebody who crosses holds up both.
+		Two[0].Pair = Two[1].Pair = 3;
+		GTPWalkFlow::Look(Two, 0.5f, S);
+		Check(Two[0].Part > 0.99f && Two[1].Part > 0.99f && Two[0].Past == 0.f, "two who walk together do not mind each other", Two[0].Part);
+		std::vector<GTPWalkFlow::FPerson> Three(3);
+		Three[0] = Two[0];
+		Three[0].At = {-200.f, 0.f};
+		Three[1] = Two[0];
+		Three[1].At = {-200.f, -700.f};
+		Three[2].At = {0.f, 170.f};
+		Three[2].Way = {0.f, -1.f};
+		Three[2].Pace = 140.f;
+		Three[2].bWalks = true;
+		GTPWalkFlow::Look(Three, 0.1f, S);
+		Check(Three[0].Part < 0.99f && std::fabs(Three[0].Part - Three[1].Part) < 0.001f, "what holds up one holds up both", Three[0].Part);
 	}
 	FGraph G = Town();
 	FPoint Middle{36800.f, 36800.f};

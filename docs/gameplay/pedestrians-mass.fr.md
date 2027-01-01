@@ -884,6 +884,15 @@ du coureur, les deux bras écartés. Deux regards derrière lui (à 45 et 110 cm
 plie seulement. Qui est assis, couché, accroupi ou saute devant une voiture n'est pas concerné. Test : `stagger_test.cpp` (30, 60 et 120 images par
 seconde, dans toutes les directions : 2,4 cm de glissement au plus, tous pas compris) ; journal : « crowd: steps back ». Pas vu en jeu au moment d'écrire.
 
+**Une personne sur quatre marche avec quelqu'un** (`GTPPairs.h`, `CrowdPairs=0` : tout le monde seul). Sur les films du 27 décembre
+personne ne marche avec personne. Sur huit passants, deux vont maintenant ensemble : le premier va où il va, comme avant, l'autre marche à
+76 cm à côté de lui, à son allure, du côté où il y a de la place, et passe un moment derrière lui là où un arbre, une poubelle, une voiture
+garée ou un trottoir étroit ne laisse passer qu'une personne. Ils tournent et attendent aux feux ensemble, et ce qui ralentit l'un ralentit les
+deux. Deux fois sur trois ils se parlent : qui a la parole bouge une main, l'autre bras suit les pas, et chacun regarde l'autre de temps en
+temps. Aucun des deux ne lit son téléphone ni ne s'arrête devant une vitrine. Une frayeur, un coup ou une voiture qui arrive les sépare, chacun
+pour soi comme avant ; ils se rejoignent quand ils sont à moins de 3 m dans le même sens, ou hors de vue. Test : `pairs_test.cpp` ; journal :
+« crowd: pairs ». Pas vu en jeu au moment d'écrire.
+
 **Devant une arme** (`CrowdHandsUp`, `CrowdArmedRoom`, `CrowdStepBack`, 0 : comme avant). Sur les images du 26 décembre, une passante aux
 mains levées avait des dents noires aux aisselles. Ce n'est pas un trou : la boucle préparée monte le bras à 35 degrés de la verticale,
 une bonne centaine de degrés au-dessus de la pose dans laquelle les vêtements sont faits, les petits os du pack qui modèlent l'épaule ne

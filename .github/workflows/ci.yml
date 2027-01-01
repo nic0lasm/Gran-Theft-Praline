@@ -189,6 +189,9 @@ jobs:
           /tmp/flinch_test
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/talk_life_test.cpp -o /tmp/talk_life_test
           /tmp/talk_life_test
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/pairs_test.cpp -o /tmp/pairs_test
+          /tmp/pairs_test
+          clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wshadow -I GranTheftPraline/Source/GranTheftPraline/Public -x c++ -include GTPPairs.h /dev/null
           printf '#include "GTPTalkLife.h"\nint main() { return 0; }\n' > /tmp/hdr_GTPTalkLife.cpp
           clang++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wdouble-promotion -I GranTheftPraline/Source/GranTheftPraline/Public /tmp/hdr_GTPTalkLife.cpp
           g++ -O2 -std=c++17 -Wall -Wextra -Werror -I GranTheftPraline/Source/GranTheftPraline/Public tools/pedestrians/stagger_test.cpp -o /tmp/stagger_test
