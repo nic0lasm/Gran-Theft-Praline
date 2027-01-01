@@ -59,6 +59,11 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
   rues finies : le vol se fait donc sur la camionnette.
 - **Objectifs** : 1. parler à Lulu. 2. aller rue Édouard-Herriot (point de reprise). 3. voler la camionnette. 4. passer chez
   Nono, deux étoiles aux trousses. 5. livrer rue de la Barre, sans étoile. 6. descendre et parler à Lulu. 1 200 €, payés une fois par passage.
+- **L'appel** : à qui ne l'a jamais jouée, Lulu téléphone au bout de 10 s de liberté (pas de mission en cours, pas
+  d'étoile, à plus de 20 m de lui), une fois par partie, et « suivez le repère rose » reste 30 s en haut de l'écran. Dialogue
+  `call_<mission>`, texte `mission.invite.<mission>`, obligatoires pour toute mission d'histoire. Journal : `story: called about ...`.
+- **Descendu en route** : une seconde hors de la camionnette et l'écran dit d'y remonter, le repère au-dessus d'elle
+  (`afoot_hint`) ; pas quand il l'a laissée à moins de 60 m de la livraison. Avant, le repère restait chez Nono, où rien ne se passe à pied.
 - **Semer la police** : arrêter la camionnette chez Nono, à moins de 10 m du point et sous 12 km/h pendant 2 s. L'image
   devient noire 5 s (« Nono baisse son rideau de fer et change les plaques... », `hide_text`) ; dans
   le noir, les étoiles tombent et la police s'en va, qu'elle l'ait vu ou non, et la camionnette ressort rue Childebert

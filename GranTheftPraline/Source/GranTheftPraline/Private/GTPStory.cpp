@@ -13,11 +13,13 @@
 #include "Engine/World.h"
 #include "GTPArms.h"
 #include "GTPEnvironmentSubsystem.h"
+#include "GTPGameInstance.h"
 #include "GTPLocalization.h"
 #include "GTPLog.h"
 #include "GTPMissionSubsystem.h"
 #include "GTPPedestrians.h"
 #include "GTPVehicle.h"
+#include "GTPWanted.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
@@ -49,6 +51,9 @@ namespace
 	constexpr double GroundSure = 2500.0;
 	/** The wall a lamp hangs on is this near behind him (cm); further, in the open, there is its light and no lamp to be seen. */
 	constexpr double WallReach = 450.0;
+	/** Free for this long he is called about the next mission of the story, and where to go stays written for that long (s). */
+	constexpr float CallAfter = 10.f;
+	constexpr float InviteFor = 30.f;
 	constexpr float CapsuleRadius = 32.f;
 	constexpr float CapsuleHalf = 90.f;
 
@@ -225,9 +230,11 @@ void UGTPStorySubsystem::Tick(float DeltaTime)
 		return;
 	}
 	const FVector Player = Pawn->GetActorLocation();
+	InviteSeconds = FMath::Max(0.f, InviteSeconds - DeltaTime);
 	TendTimer += DeltaTime;
 	if (TendTimer >= 0.5f)
 	{
+		TendCall(Player, TendTimer);
 		TendTimer = 0.f;
 		TendPeople(Player);
 	}
@@ -235,6 +242,44 @@ void UGTPStorySubsystem::Tick(float DeltaTime)
 	{
 		Move(Index, Player, DeltaTime);
 	}
+}
+
+void UGTPStorySubsystem::TendCall(const FVector& Player, float Seconds)
+{
+	const UGTPMissionSubsystem* Missions = UGTPMissionSubsystem::Get(this);
+	const UGTPGameInstance* Game = GetWorld()->GetGameInstance<UGTPGameInstance>();
+	const UGTPWantedComponent* Police = UGTPWantedComponent::Find(this);
+	const bool bFree = Missions && !Missions->HasActiveMission() && !Missions->HasFailedMission() && !Missions->HasResult() && !Lines.IsOn()
+		&& (!Game || Game->HasDismissedTitle()) && !(Police && Police->GetStars() > 0);
+	FreeSeconds = bFree ? FreeSeconds + Seconds : 0.f;
+	if (FreeSeconds < CallAfter)
+	{
+		return;
+	}
+	for (const UGTPMissionSubsystem::FStartMarker& Start : Missions->GetStartMarkers())
+	{
+		if (!Start.bStory || !Start.bAvailable || Called.Contains(Start.MissionId) || Missions->GetTimesDone(Start.MissionId) > 0)
+		{
+			continue;
+		}
+		Called.Add(Start.MissionId);
+		const double Away = FVector::Dist2D(Player, Start.LocationCm);
+		const std::string Id(TCHAR_TO_UTF8(*Start.MissionId.ToString()));
+		// With who would call him before his eyes, he needs no call.
+		if (Away > 2000.0 && Play(FName(*FromStd(GTPMission::CallDialogue(Id))), false))
+		{
+			InviteKey = FName(*FromStd(GTPMission::InviteKey(Id)));
+			InviteSeconds = InviteFor;
+			GTP_TRACE(LogGTPStory, TEXT("story: called about %s, %.0f m from its start"), *Start.MissionId.ToString(), Away / 100.0);
+		}
+		return;
+	}
+}
+
+bool UGTPStorySubsystem::GetInvite(FName& OutTextKey) const
+{
+	OutTextKey = InviteKey;
+	return InviteSeconds > 0.f;
 }
 
 void UGTPStorySubsystem::TendPeople(const FVector& Player)

@@ -219,6 +219,9 @@ public:
 		}
 	}
 
+	/** He got out of the vehicle the mission needs, and has to go back to it. */
+	bool HasLeftVehicle() const { return Status == EStatus::Active && bLeftVehicle; }
+
 	/** He is heard out: the lines of a talk have begun. */
 	bool IsTalking() const { return Status == EStatus::Active && bTalking; }
 
@@ -251,7 +254,8 @@ public:
 			Fail("time");
 			return;
 		}
-		if (!BoundVehicle.empty() && (Objective.Type == EObjectiveType::DeliverVehicle || Objective.Type == EObjectiveType::LoseWanted))
+		SeeVehicle(Objective, Ctx, Dt);
+		if (NeedsVehicle(Objective))
 		{
 			const float AbandonM = Objective.Param("abandon_m", 0.f);
 			const float AbandonS = Objective.Param("abandon_s", 0.f);
@@ -452,6 +456,25 @@ private:
 		Emit(Zone.empty() ? ECommand::ClearWaypoint : ECommand::SetWaypoint, Zone);
 	}
 
+	bool NeedsVehicle(const FObjective& Objective) const
+	{
+		return !BoundVehicle.empty() && (Objective.Type == EObjectiveType::DeliverVehicle || Objective.Type == EObjectiveType::LoseWanted);
+	}
+
+	/** Out of the mission's vehicle for a second: he is shown the way back to it, unless he brings it by leaving it there (near_m). */
+	void SeeVehicle(const FObjective& Objective, const FContext& Ctx, float Dt)
+	{
+		bool bOut = NeedsVehicle(Objective) && !(Ctx.bInVehicle && Ctx.VehicleTag == BoundVehicle);
+		const float Near = Objective.Param("near_m", 0.f);
+		if (const FZone* Zone = bOut && Near > 0.f && !HeldByPolice(Objective, Ctx) ? Tables->FindZone(Objective.Target) : nullptr)
+		{
+			const float DX = Ctx.X - Zone->X, DY = Ctx.Y - Zone->Y;
+			bOut = Ctx.bInVehicle || Ctx.BoundVehicleDistM > Near || DX * DX + DY * DY > Near * Near;
+		}
+		OutTime = bOut ? OutTime + Dt : 0.f;
+		bLeftVehicle = OutTime >= 1.f;
+	}
+
 	/** The police are after him where the objective wants them gone (max_stars on a delivery or a talk). */
 	static bool HeldByPolice(const FObjective& Objective, const FContext& Ctx)
 	{
@@ -541,6 +564,8 @@ private:
 		bAlone = false;
 		bToldAlone = false;
 		bLeftNear = false;
+		bLeftVehicle = false;
+		OutTime = 0.f;
 		if (Objective.bCheckpoint && ObjectiveIndex > CheckpointObjective)
 		{
 			CheckpointObjective = ObjectiveIndex;
@@ -691,6 +716,9 @@ private:
 	bool bToldAlone = false;
 	/** Delivered from near and not in the zone. */
 	bool bLeftNear = false;
+	/** Out of the mission's vehicle, and for how long (s). */
+	bool bLeftVehicle = false;
+	float OutTime = 0.f;
 	std::string BoundVehicle;
 	std::string FailReason;
 	std::map<std::string, int> Completions;

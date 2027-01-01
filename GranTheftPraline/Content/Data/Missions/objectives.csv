@@ -6,7 +6,7 @@ act_holdup_shop,0,EnterInterior,fastfood_bellecour,,objective.holdup.enter,0,0,
 act_holdup_shop,1,WaitEvent,holdup.cash_taken,min=1,objective.holdup.take_cash,0,0,
 act_holdup_shop,2,LoseWanted,,hold_s=2,objective.holdup.escape,0,180,
 act_order_car,0,EnterVehicle,order_car,search_zone=z_order_search,objective.order.steal,0,0,vehicle.destroyed@bound
-act_order_car,1,DeliverVehicle,z_garage_fictif,min_health=0.4;abandon_m=150;abandon_s=20,objective.order.deliver,0,0,vehicle.destroyed@bound
+act_order_car,1,DeliverVehicle,z_garage_fictif,min_health=0.4;abandon_m=150;abandon_s=20;afoot_hint=objective.order.back,objective.order.deliver,0,0,vehicle.destroyed@bound
 act_lose_cops,0,LoseWanted,,hold_s=2,objective.flee.lose,0,0,
 act_time_trial,0,EnterVehicle,any,search_zone=z_trial_car;clock=off,objective.trial.enter,0,180,
 act_time_trial,1,GoTo,z_trial_cp1,in_vehicle=1,objective.trial.cp,0,0,
@@ -21,6 +21,6 @@ act_courier,3,GoTo,z_courier_statue,,objective.courier.sell,0,0,
 story_pralus_van,0,Talk,z_lulu,dialogue=dlg_van_job;max_stars=0;wanted_hint=objective.van.shake_first,objective.van.talk,0,0,
 story_pralus_van,1,GoTo,z_van,spawn_vehicle=pralus_van@z_van,objective.van.go,1,0,
 story_pralus_van,2,EnterVehicle,pralus_van,search_zone=z_van;spawn_vehicle=pralus_van@z_van;say=dlg_van_phone,objective.van.steal,0,0,
-story_pralus_van,3,LoseWanted,,ensure_stars=2;hold_s=2;hideout=z_hideout;hide_s=2;hide_always=1;alone_hint=objective.van.plates;hide_text=mission.van.curtain;hide_exit=z_van_out;min_health=0.2;abandon_m=150;abandon_s=25;say=dlg_van_theft;done_hideout=dlg_van_plates;done_alone=dlg_van_alone,objective.van.shake,0,0,vehicle.destroyed@bound
-story_pralus_van,4,DeliverVehicle,z_van_end,min_health=0.2;abandon_m=150;abandon_s=25;max_stars=0;wanted_hint=objective.van.shake;hideout=z_hideout;hide_s=2;hide_text=mission.van.curtain;hide_exit=z_van_out;done_hideout=dlg_van_plates;near_m=60;near_s=4;done_near=dlg_van_near,objective.van.deliver,0,0,vehicle.destroyed@bound
+story_pralus_van,3,LoseWanted,,ensure_stars=2;hold_s=2;hideout=z_hideout;hide_s=2;hide_always=1;alone_hint=objective.van.plates;afoot_hint=objective.van.back;hide_text=mission.van.curtain;hide_exit=z_van_out;min_health=0.2;abandon_m=150;abandon_s=25;say=dlg_van_theft;done_hideout=dlg_van_plates;done_alone=dlg_van_alone,objective.van.shake,0,0,vehicle.destroyed@bound
+story_pralus_van,4,DeliverVehicle,z_van_end,min_health=0.2;abandon_m=150;abandon_s=25;max_stars=0;wanted_hint=objective.van.shake;hideout=z_hideout;hide_s=2;hide_text=mission.van.curtain;hide_exit=z_van_out;done_hideout=dlg_van_plates;near_m=60;near_s=4;done_near=dlg_van_near;afoot_hint=objective.van.back,objective.van.deliver,0,0,vehicle.destroyed@bound
 story_pralus_van,5,Talk,z_lulu_end,dialogue=dlg_van_pay;max_stars=0;wanted_hint=objective.van.shake_first,objective.van.paid,0,0,

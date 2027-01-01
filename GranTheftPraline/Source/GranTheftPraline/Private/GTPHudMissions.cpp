@@ -443,6 +443,15 @@ void GTPHudMissions::Draw(UCanvas* Canvas, const APlayerController* Controller, 
 		DrawPlaces(Canvas, Controller, Player, Places, Scale);
 	}
 
+	FName Invite;
+	if (const UGTPStorySubsystem* Story = UGTPStorySubsystem::Get(Controller); Offered.IsNone() && Story && Story->GetInvite(Invite))
+	{
+		// Who has just called him, and where to go: a new player knows neither Lulu nor the pink mark.
+		AddWrapped(Lines, Controller, Loc(Invite), TitlePx * TextScale, FLinearColor(1.f, 0.92f, 0.5f), MostWidth);
+		const FVector2D Size = PanelSize(Controller, Lines, 0.f, TextScale);
+		DrawLines(Canvas, Controller, Lines, FVector2D(CentreX - Size.X * 0.5f, 20.f * Scale), Size, 0.f, TextScale);
+	}
+
 	if (!Offered.IsNone())
 	{
 		FString Title;

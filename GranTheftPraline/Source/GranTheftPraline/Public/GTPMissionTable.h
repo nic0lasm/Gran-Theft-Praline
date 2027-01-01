@@ -31,6 +31,7 @@ enum class EObjectiveType
 	/**
 	 * Bring the bound vehicle into a zone, whole enough (min_health), not abandoned; with max_stars, not with the police after
 	 * him. With near_m: or held up that near to it, stopped for near_s seconds, or come on foot with the vehicle left that near.
+	 * afoot_hint, here and below: what to do once he has got out of the vehicle on the way; the mark is then over it.
 	 */
 	DeliverVehicle,
 	/**
@@ -430,6 +431,10 @@ inline void LoadTables(const std::string& MissionsCsv, const std::string& Object
 	}
 }
 
+/** A mission of the story never played yet is told of: the dialogue of the call, and the text that says where to go. */
+inline std::string CallDialogue(const std::string& MissionId) { return "call_" + MissionId; }
+inline std::string InviteKey(const std::string& MissionId) { return "mission.invite." + MissionId; }
+
 /** Every string key used by the tables must exist in the key set; returns the missing keys. */
 inline std::vector<std::string> MissingStringKeys(const FTables& Tables, const std::set<std::string>& Known)
 {
@@ -445,11 +450,13 @@ inline std::vector<std::string> MissingStringKeys(const FTables& Tables, const s
 		Need(Mission.TitleKey);
 		Need(Mission.BriefKey);
 		Need(Mission.PromptKey);
+		Need(Mission.Kind == "story" ? InviteKey(Mission.Id) : std::string());
 		for (const FObjective& Objective : Mission.Objectives)
 		{
 			Need(Objective.HintKey);
 			Need(Objective.ParamStr("wanted_hint"));
 			Need(Objective.ParamStr("alone_hint"));
+			Need(Objective.ParamStr("afoot_hint"));
 			Need(Objective.ParamStr("hide_text"));
 		}
 	}

@@ -165,6 +165,14 @@ inline std::vector<std::string> Unknown(const GTPMission::FTables& Tables, const
 	std::set<std::string> Heard;
 	for (const GTPMission::FMission& Mission : Tables.Missions)
 	{
+		if (Mission.Kind == "story")
+		{
+			Heard.insert(GTPMission::CallDialogue(Mission.Id));
+			if (!Book.Find(GTPMission::CallDialogue(Mission.Id)))
+			{
+				Out.push_back(Mission.Id + ": nobody calls him for it, no dialogue '" + GTPMission::CallDialogue(Mission.Id) + "'");
+			}
+		}
 		for (const GTPMission::FObjective& Objective : Mission.Objectives)
 		{
 			for (const char* Param : GTPMission::DialogueParams)

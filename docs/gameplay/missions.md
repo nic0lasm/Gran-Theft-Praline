@@ -59,6 +59,11 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
   streets yet, so it is the van that is stolen.
 - **Objectives**: 1. talk to Lulu. 2. go to rue Édouard-Herriot (checkpoint). 3. steal the van. 4. go to Nono's with
   two stars after him. 5. deliver in rue de la Barre, with no star. 6. get out and talk to Lulu. 1,200 €, paid once a run.
+- **The call**: who never played it gets a call from Lulu after 10 s of freedom (no mission being played, no star, more than
+  20 m from him), once a game, and "follow the pink mark" stays 30 s at the top of the screen. Dialogue `call_<mission>`, text
+  `mission.invite.<mission>`, both required for every mission of the story. Log: `story: called about ...`.
+- **Out of it on the way**: a second out of the van and the screen says to get back in, the mark over it (`afoot_hint`);
+  not when he left it within 60 m of the delivery. The mark used to stay at Nono's, where nothing happens on foot.
 - **Losing the police**: stop the van at Nono's, within 10 m of the point and under 12 km/h for 2 s. The picture goes dark
   for 5 s ("Nono pulls down his shutter and swaps the plates...", `hide_text`); in the dark the stars
   fall and the police leave, whether they saw him or not, and the van comes out in rue Childebert (`hide_exit`), 400 m from

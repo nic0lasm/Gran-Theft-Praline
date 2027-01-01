@@ -456,9 +456,33 @@ bool UGTPMissionSubsystem::GetWaypoint(FVector& OutLocationCm, float& OutRadiusC
 		OutRadiusCm = 300.f;
 		return true;
 	}
+	if (Runner && Runner->HasLeftVehicle() && BoundVehicle.IsValid())
+	{
+		OutLocationCm = BoundVehicle->GetActorLocation();
+		OutRadiusCm = 300.f;
+		return true;
+	}
 	OutLocationCm = ToCm(Zone->X, Zone->Y);
 	OutRadiusCm = Zone->RadiusM * 100.f;
 	return true;
+}
+
+FName UGTPMissionSubsystem::GetCurrentHintKey() const
+{
+	GTPMission::FObjective Objective;
+	if (Runner && Runner->HasLeftVehicle() && GetObjective(Objective))
+	{
+		if (const std::string Back = Objective.ParamStr("afoot_hint"); !Back.empty())
+		{
+			return FName(*ToFString(Back));
+		}
+	}
+	return CurrentHint;
+}
+
+int32 UGTPMissionSubsystem::GetTimesDone(FName MissionId) const
+{
+	return Runner ? Runner->GetCompletions(ToStd(MissionId.ToString())) : 0;
 }
 
 bool UGTPMissionSubsystem::GetObjective(GTPMission::FObjective& Out) const

@@ -36,6 +36,7 @@ DECLARE_DELEGATE_RetVal_TwoParams(bool, FGTPStreetGround, const FVector& /*Where
  * people of people.csv who stand where the mission wants them, dressed as the crowd is, and turn to the player.
  * UGTPMissionSubsystem asks for a dialogue and is told of its end by the event "dialogue.done".
  *
+ * Somebody who never played a mission of the story is called about it a little after the game has begun (call_<mission>).
  * Nobody is there but within PersonNear of the player, and nothing is done when no mission needs anybody. Nobody of the
  * story can be hurt: cars and bullets go through him, only somebody on foot is stopped by him.
  *
@@ -77,6 +78,9 @@ public:
 	/** The next line, asked with the key. False: there was nothing to pass. */
 	bool Skip();
 
+	/** He has just been called about a mission of the story: the text that says where to go. False: nothing to say. */
+	bool GetInvite(FName& OutTextKey) const;
+
 	/** The pavement on the right of a car, by the walkways of the map; not found without them. */
 	GTPKerbSide::FPavement PavementBeside(const AGTPVehicle& Car);
 
@@ -102,6 +106,8 @@ private:
 	const GTPDialogue::FLine* LineNow() const;
 	/** Is this person there at this point of the missions? OutObjective: which one, for his hands. */
 	bool IsWanted(const GTPDialogue::FPerson& Person, const UGTPMissionSubsystem& Missions, int32& OutObjective) const;
+	/** Twice a second: a mission of the story never played yet, and he is free: he is called about it, once in a game. */
+	void TendCall(const FVector& Player, float Seconds);
 	/** Twice a second: who comes, who goes. */
 	void TendPeople(const FVector& Player);
 	void Bring(int32 Row, const FVector& Player);
@@ -129,4 +135,9 @@ private:
 	/** Rows of people who wait for the street to be there. */
 	TSet<int32> NoStreet;
 	float TendTimer = 0.f;
+	/** Missions he has been called about in this game, how long he has been free, and what is still written about the last call. */
+	TSet<FName> Called;
+	float FreeSeconds = 0.f;
+	FName InviteKey;
+	float InviteSeconds = 0.f;
 };

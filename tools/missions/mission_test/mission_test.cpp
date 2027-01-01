@@ -502,6 +502,29 @@ static void TestVan(const std::string& Dir)
 		Out = R.TakeCommands();
 		CHECK(Get(Out, ECommand::SpawnVehicle)->Key == "pralus_van" && !Has(Out, ECommand::GiveReward));
 	}
+	// Out of the van on the way: shown back to it, until he is at its wheel again. A second is not enough to be told.
+	Ctx = Steal();
+	CHECK(!R.HasLeftVehicle());
+	Ctx.bInVehicle = false;
+	Ctx.VehicleTag.clear();
+	Ctx.BoundVehicleDistM = 5.f;
+	R.Tick(0.5f, Ctx);
+	CHECK(!R.HasLeftVehicle());
+	R.Tick(0.6f, Ctx);
+	CHECK(R.HasLeftVehicle() && R.GetObjectiveIndex() == 3);
+	Ctx.bInVehicle = true;
+	Ctx.VehicleTag = "taxi_yellow"; // another car is not the one
+	R.Tick(1.f, Ctx);
+	CHECK(R.HasLeftVehicle());
+	Ctx.VehicleTag = "pralus_van";
+	R.Tick(0.1f, Ctx);
+	CHECK(!R.HasLeftVehicle());
+	Ctx.bInVehicle = false;
+	R.Tick(2.f, Ctx);
+	CHECK(R.HasLeftVehicle());
+	R.OnEvent({"player.died", "", 0.f});
+	CHECK(!R.HasLeftVehicle() && R.Retry() && !R.HasLeftVehicle());
+	R.TakeCommands();
 	// Through the hideout without a stop: nothing. Stopped there, seen or not: the police lose him.
 	Ctx = Steal();
 	const FZone* Hideout = T.FindZone("z_hideout");
@@ -634,6 +657,13 @@ static void TestVan(const std::string& Dir)
 			Ctx.BoundVehicleDistM = 40.f;
 			R.Tick(1.f, Ctx);
 			CHECK(R.GetObjectiveIndex() == 4); // out of it, and not there yet
+			R.Tick(1.f, Ctx);
+			CHECK(!R.HasLeftVehicle()); // near enough: he goes on by foot
+			Ctx.Stars = 1;
+			R.Tick(1.f, Ctx);
+			CHECK(R.HasLeftVehicle()); // not with the police after him
+			Ctx.Stars = 0;
+			R.Tick(0.1f, Ctx);
 			Ctx.X = End->X;
 			Ctx.Y = End->Y;
 			Ctx.BoundVehicleDistM = 90.f;

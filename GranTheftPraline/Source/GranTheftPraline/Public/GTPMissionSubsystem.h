@@ -56,7 +56,8 @@ public:
 	bool HasActiveMission() const { return Runner && Runner->GetStatus() == GTPMission::EStatus::Active; }
 	bool HasFailedMission() const { return Runner && Runner->GetStatus() == GTPMission::EStatus::Failed; }
 	FName GetActiveMissionId() const { return Runner ? FName(UTF8_TO_TCHAR(Runner->GetActiveId().c_str())) : NAME_None; }
-	FName GetCurrentHintKey() const { return CurrentHint; }
+	/** What to do; out of the mission's car on the way, to go back to it (afoot_hint). */
+	FName GetCurrentHintKey() const;
 	/** Seconds left before it fails by time, negative when nothing counts down. */
 	float GetTimeLeft() const { return Runner ? Runner->GetTimeLeft() : -1.f; }
 	/** The ones offered in this game, in the order of the table. */
@@ -65,6 +66,8 @@ public:
 	AGTPVehicle* GetMissionCar() const { return MissionCar.Get(); }
 	/** Offered in this game (neither held back nor switched off), whether it can start now or not. */
 	bool IsOffered(FName MissionId) const;
+	/** How often he has been through it to the end, the games before counted. */
+	int32 GetTimesDone(FName MissionId) const;
 	/** Which objective of the mission being played, or that has just been lost, he is at. */
 	int32 GetObjectiveIndex() const { return Runner ? Runner->GetObjectiveIndex() : 0; }
 	/** Somebody speaks to him and the mission waits for the end of it. */
@@ -78,7 +81,7 @@ public:
 	/** What the player has to do now, for the automatic player. */
 	bool GetObjective(GTPMission::FObjective& Out) const;
 
-	/** Waypoint in Unreal cm (the car itself while it is to be taken); false when there is none. */
+	/** Waypoint in Unreal cm (the car itself while it is to be taken, or taken again); false when there is none. */
 	bool GetWaypoint(FVector& OutLocationCm, float& OutRadiusCm) const;
 	/** Start zones for the map markers: mission id, centre in Unreal cm, radius in cm. */
 	struct FStartMarker

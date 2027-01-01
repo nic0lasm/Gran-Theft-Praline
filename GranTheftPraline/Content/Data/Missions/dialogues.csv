@@ -1,7 +1,10 @@
 # What is said in the missions, one row per line, in order (index from 0). speaker: "speaker.<speaker>" is the name shown; when
 # somebody of people.csv has this name and stands there, he speaks. gesture: talk | call | protest | easy | pockets, or empty.
+# call_<mission>: heard once, a little after the game has begun, by who never played that mission of the story.
 # seconds: on the screen, 0 for the time it takes to read. The texts are in strings.tsv and in GTPStringTable.h.
 dialogue_id,index,speaker,text_key,gesture,seconds
+call_story_pralus_van,0,lulu_phone,dlg.van.call.0,,0
+call_story_pralus_van,1,lulu_phone,dlg.van.call.1,,0
 dlg_van_job,0,lulu,dlg.van.job.0,talk,0
 dlg_van_job,1,hero,dlg.van.job.1,,0
 dlg_van_job,2,lulu,dlg.van.job.2,talk,0
