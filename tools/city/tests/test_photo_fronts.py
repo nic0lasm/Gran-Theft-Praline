@@ -102,7 +102,6 @@ class PhotoFronts(unittest.TestCase):
         self.assertAlmostEqual(50 - p[:, 2].min(), 10.2, places=5)
         self.assertAlmostEqual(p[:, 0].min(), 10.0 - relief_panel.BACK - 1.4, places=5)
 
-    @unittest.skipIf(build is None, "opencv or Pillow is not installed")
     def test_an_end_lengthened_by_much_stretches_its_pier_only(self):
         spec = dict(SPEC, windows=[], shop=[], blind=[], bands=[], corner=[None, 1.2])
         us, ys, cells = relief_panel.relief(dict(spec, windows=[[8.5, 6, 9.5, 8]]), BLOCK, WALL["y_cut"], 1)
@@ -112,6 +111,7 @@ class PhotoFronts(unittest.TestCase):
         self.assertIn((9.5, 9.5), along)            # the picture is at its place up to the last pier
         self.assertEqual(max(u for u, _ in along), 11.2)
 
+    @unittest.skipIf(build is None, "opencv or Pillow is not installed")
     def test_a_front_can_have_its_own_pavement_and_no_attic(self):
         self.assertEqual(build.own(SPEC, BLOCK), BLOCK)
         here = build.own(dict(SPEC, ground=0.1, attic=False), BLOCK)
