@@ -428,7 +428,9 @@ verre allumé sur chaque phare et chaque feu arrière de nos trois voitures, dè
 suit le verre peint, 1 cm devant lui (mesuré sur les modèles d'origine, nulle part dessous sauf 0,01 % des feux arrière de la
 Clio). Même matière que les lentilles des feux tricolores, 15 gris moyens pour les phares, un tiers pour les feux arrière, autant
 que les phares quand l'une des dix voitures les plus proches freine. Éteints sur une épave, au bout d'une voiture enfoncée de plus
-d'un quart, et depuis l'intérieur de la voiture du joueur. La voiture de police est un autre modèle et n'est pas faite.
+d'un quart, et depuis l'intérieur de la voiture du joueur. La voiture de police est un autre modèle : sa matière des ampoules et des réflecteurs (`MI_Veh_Light`, City Sample) sait briller et
+porte ses quantités à 0. Elles sont mises à 1, avec la clarté des autres voitures (ses 750 nits sont faits pour une image en plein
+soleil), et les feux de freinage comme sur les nôtres.
 
 Coût, calculé : un composant, deux dessins et 640 triangles vus par voiture, rien de jour. Interrupteurs : `-CarLamps=0` (comme
 avant), `-CarLampGreys=N`, `-CarLampNear=M`. Journal : « car trim: ... with lit lamps » toutes les 30 s. Ni compilé ni vu en jeu à

@@ -380,7 +380,8 @@ headlight and each tail light of our three cars, from dusk on, as far as 250 m: 
 before it (measured on the source models, nowhere under it but for 0.01 % of the Clio's tail lights). Same paint as the lenses of
 the traffic lights, 15 middle greys for the headlights, a third of that for the tail lights, as much when one of the ten nearest
 cars brakes. Out on a wreck, at the end of a car dented by more than a quarter, and from inside the player's car. The police car
-is another model and is not done.
+is another model: its paint for bulbs and reflectors (`MI_Veh_Light`, City Sample) can shine and carries the amounts at 0. They are
+set to 1, as bright as the other cars' (its own 750 nits are made for a sunlit picture), the brake lights as on ours.
 
 Cost, reckoned: one component, two draws and 640 triangles seen per car, none by day. Switches: `-CarLamps=0` (as before),
 `-CarLampGreys=N`, `-CarLampNear=M`. Log: "car trim: ... with lit lamps" every 30 s. Not compiled nor seen in the game when written.

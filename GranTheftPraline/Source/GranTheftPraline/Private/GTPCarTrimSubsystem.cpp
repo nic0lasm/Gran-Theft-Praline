@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
+#include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/CommandLine.h"
@@ -31,6 +32,21 @@ namespace
 	/** Against the headlights: the tail lights, and when it brakes. */
 	constexpr float CarTailShare = 0.3f;
 	constexpr float CarBrakeShare = 1.f;
+
+	/** Of City Sample's paint for bulbs and reflectors: its lamps shine when told to. */
+	bool IsLampPaint(const UMaterialInterface* Paint)
+	{
+		for (int32 Step = 0; Paint && Step < 8; ++Step)
+		{
+			if (Paint->GetName() == TEXT("MI_Veh_Light"))
+			{
+				return true;
+			}
+			const UMaterialInstance* Made = Cast<UMaterialInstance>(Paint);
+			Paint = Made ? Made->Parent.Get() : nullptr;
+		}
+		return false;
+	}
 	const TCHAR* const CarTrimWheels[] = {TEXT("Phys_Wheel_FL"), TEXT("Phys_Wheel_FR"), TEXT("Phys_Wheel_BL"), TEXT("Phys_Wheel_BR")};
 
 	void FillTrim(UProceduralMeshComponent& Piece, int32 Section, const GTPCarTrim::FMesh& Shape)
@@ -163,11 +179,14 @@ void UGTPCarTrimSubsystem::Tick(float DeltaTime)
 				}
 			}
 		}
+		const double Metres = FVector::Dist(Eye, Car->GetActorLocation()) / 100.0;
 		if (Worn->Model == INDEX_NONE)
 		{
+			Worn->bLampsShown = Hour && Hour->AreCarLampsLit() && !Car->IsHidden() && !Car->IsWrecked() && GTPCarTrim::IsShown(Worn->bLampsShown, Metres, LampNearMetres);
+			KeepOwnLamps(*Car, *Worn, Worn->bLampsShown ? Hour->GetGreyNits(HeadlightGreys) : 0.f, Worn->bLampsShown && Hour->IsBrakeShown(Car));
+			Shining += Worn->bLampsShown && Worn->OwnLamps.Num() > 0 ? 1 : 0;
 			continue;
 		}
-		const double Metres = FVector::Dist(Eye, Car->GetActorLocation()) / 100.0;
 		const bool bShow = !Car->IsHidden() && Hull->IsVisible() && GTPCarTrim::IsShown(Worn->bShown, Metres, NearMetres);
 		// Not while he looks from inside: what is then drawn of the car was chosen when he got in (GTPCabin.h).
 		if (bShow && !Worn->bMade && StillToMake > 0 && !(Car->IsPlayersCar() && Car->IsInteriorView()))
@@ -373,5 +392,52 @@ void UGTPCarTrimSubsystem::KeepLamps(const USkeletalMeshComponent& Hull, FWorn& 
 	if (!Piece->GetRelativeScale3D().Equals(Stretch, 0.001))
 	{
 		Piece->SetRelativeScale3D(Stretch);
+	}
+}
+
+void UGTPCarTrimSubsystem::KeepOwnLamps(const AGTPVehicle& Car, FWorn& Worn, float Nits, bool bBraking)
+{
+	if (!Worn.bLookedForOwnLamps)
+	{
+		if (Nits <= 0.f)
+		{
+			return;
+		}
+		Worn.bLookedForOwnLamps = true;
+		for (const TObjectPtr<USkeletalMeshComponent>& LookPart : Car.GetLookComponents())
+		{
+			if (!LookPart)
+			{
+				continue;
+			}
+			for (int32 Slot = 0; Slot < LookPart->GetNumMaterials(); ++Slot)
+			{
+				UMaterialInterface* Paint = LookPart->GetMaterial(Slot);
+				if (IsLampPaint(Paint))
+				{
+					Worn.OwnLamps.Add(LookPart->CreateDynamicMaterialInstance(Slot, Paint));
+				}
+			}
+		}
+		GTP_TRACE(LogGTPCarTrim, TEXT("car trim: %s: %d paint(s) of its own lamps lit"), *Car.GetClass()->GetName(), Worn.OwnLamps.Num());
+	}
+	if (FMath::Abs(Nits - Worn.OwnNits) <= 0.05f * Nits && bBraking == Worn.bOwnBraking)
+	{
+		return;
+	}
+	Worn.OwnNits = Nits;
+	Worn.bOwnBraking = bBraking;
+	const float On = Nits > 0.f ? 1.f : 0.f;
+	for (const TWeakObjectPtr<UMaterialInstanceDynamic>& Each : Worn.OwnLamps)
+	{
+		if (UMaterialInstanceDynamic* Paint = Each.Get())
+		{
+			Paint->SetScalarParameterValue(TEXT("Headlight Amt LE"), On);
+			Paint->SetScalarParameterValue(TEXT("Headlight Brightness LE"), Nits);
+			Paint->SetScalarParameterValue(TEXT("Run Amt LE"), On);
+			Paint->SetScalarParameterValue(TEXT("Run Brightness LE"), Nits * CarTailShare);
+			Paint->SetScalarParameterValue(TEXT("Brake Amt LE"), bBraking ? 1.f : 0.f);
+			Paint->SetScalarParameterValue(TEXT("Brake Brightness LE"), Nits * CarBrakeShare);
+		}
 	}
 }
