@@ -40,7 +40,7 @@ DECLARE_DELEGATE_RetVal_TwoParams(bool, FGTPStreetGround, const FVector& /*Where
  * Nobody is there but within PersonNear of the player, and nothing is done when no mission needs anybody. Nobody of the
  * story can be hurt: cars and bullets go through him, only somebody on foot is stopped by him.
  *
- * Offered or not by Story in DefaultGame.ini; -Story=1 and -Story=0 win. At 0 none of this exists. Log: "story: ...".
+ * Offered or not by Story in DefaultGame.ini, then by Story= in Saved/Config/GTPStory.ini, then by -Story= (the last one wins). At 0 none of this exists. Log: "story: ...".
  */
 UCLASS()
 class GRANTHEFTPRALINE_API UGTPStorySubsystem : public UTickableWorldSubsystem

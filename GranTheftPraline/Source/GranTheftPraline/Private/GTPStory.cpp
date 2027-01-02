@@ -74,11 +74,28 @@ namespace
 
 bool UGTPStorySubsystem::IsEnabled()
 {
-	// DefaultGame.ini says what a version offers, the command line wins.
-	int32 Value = 0;
-	GConfig->GetInt(TEXT("/Script/GranTheftPraline.GTPStorySubsystem"), TEXT("Story"), Value, GGameIni);
-	FParse::Value(FCommandLine::Get(), TEXT("Story="), Value);
-	return Value != 0;
+	// DefaultGame.ini says what a version offers. A file of ours beside the saved settings wins over it, so that a packaged
+	// version can be changed without building it again (the engine may empty its own Saved/Config/<platform>/Game.ini), and the
+	// command line wins over both.
+	static const bool bEnabled = []()
+	{
+		int32 Value = 0;
+		GConfig->GetInt(TEXT("/Script/GranTheftPraline.GTPStorySubsystem"), TEXT("Story"), Value, GGameIni);
+		const TCHAR* From = TEXT("DefaultGame.ini");
+		const FString File = FPaths::ProjectSavedDir() / TEXT("Config/GTPStory.ini");
+		FString Text;
+		if (FFileHelper::LoadFileToString(Text, *File) && FParse::Value(*Text, TEXT("Story="), Value))
+		{
+			From = TEXT("Saved/Config/GTPStory.ini");
+		}
+		if (FParse::Value(FCommandLine::Get(), TEXT("Story="), Value))
+		{
+			From = TEXT("the command line");
+		}
+		GTP_TRACE(LogGTPStory, TEXT("story: %s by %s (the file would be %s)"), Value != 0 ? TEXT("offered") : TEXT("NOT offered"), From, *FPaths::ConvertRelativePathToFull(File));
+		return Value != 0;
+	}();
+	return bEnabled;
 }
 
 bool UGTPStorySubsystem::ShouldCreateSubsystem(UObject* Outer) const

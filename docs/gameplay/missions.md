@@ -99,8 +99,9 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
   the pad, during a talk) passes to the next. With nobody to speak the mission goes on by itself.
 - **People** (`GTPStory.h`): dressed by the crowd, always the same for the same number, there within 120 m only; bullets,
   blows and cars do not touch them. No logo: the name Pralus is in the texts only.
-- **Switch**: `Story` in `DefaultGame.ini`, section `GTPStorySubsystem`, at 0 (not offered) until the test is won three times out of three;
-  `-Story=1` offers it, `-Story=0` takes it and its people away. Log: `story: ...`.
+- **Switch**: `Story` in `DefaultGame.ini`, section `GTPStorySubsystem`, at 1 (offered) since 2 January. A file
+  `Saved/Config/GTPStory.ini` with the line `Story=0` wins over it, without building the game again, and `-Story=0` or `-Story=1` wins
+  over both. At 0 its people do not exist. Log: `story: offered by ...` or `story: NOT offered by ...`.
 - **Criterion**: played from start to end in under ten minutes, three times out of three, never stuck; taken up again after a
   death and after an arrest; won at least once by a slow driver (`-MissionTestKmh=25`). First played on 27/12: one out of three, in 639 s; two
   arrests at the wheel in queues. Corrected since, not compiled nor played again when written.
@@ -156,7 +157,7 @@ on foot or at the wheel. It then gives one up with the keys, and dies in the mid
 `mission test: <id> 3/3 done` and `mission test: over, 12/12 plays done, give up ok, death ok`.
 Criterion: three out of three, or the activity goes into `HeldBack`.
 
-With `-Story=1` the story mission is played with the others (12 plays then, 9 without it), another way each round: 1. straight through; 2. he dies in the
+The story mission is played with the others (12 plays then, 9 with `-Story=0`), another way each round: 1. straight through; 2. he dies in the
 chase, tries again with Enter, and passes the lines with the key; 3. he stops, is arrested, and tries again.
 `-MissionTestTrips=0`: straight through each time. `-MissionTestKmh=<n>`: how fast he drives (45), 25 for somebody slow. By
 itself: `-Story=1 -MissionTestOnly=story_pralus_van`. 60 m from Nono's the police are put after him again when he had lost

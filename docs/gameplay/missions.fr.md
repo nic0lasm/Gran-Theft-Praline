@@ -99,8 +99,9 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
   manette, pendant une conversation) passe à la suivante. Sans personne pour parler, la mission continue toute seule.
 - **Les gens** (`GTPStory.h`) : habillés par la foule, toujours les mêmes pour un même numéro, présents à moins de 120 m
   seulement ; ni balles, ni coups, ni voitures ne les touchent. Aucun logo : le nom Pralus n'existe que dans les textes.
-- **Interrupteur** : `Story` dans `DefaultGame.ini`, section `GTPStorySubsystem`, à 0 (pas proposée) tant que l'essai n'est pas gagné trois fois
-  sur trois ; `-Story=1` la propose, `-Story=0` la retire avec ses gens. Journal : `story: ...`.
+- **Interrupteur** : `Story` dans `DefaultGame.ini`, section `GTPStorySubsystem`, à 1 (proposée) depuis le 2 janvier. Un fichier
+  `Saved/Config/GTPStory.ini` avec la ligne `Story=0` l'emporte, sans reconstruire le jeu, et `-Story=0` ou `-Story=1` l'emporte sur les
+  deux. À 0, ses gens n'existent pas. Journal : `story: offered by ...` ou `story: NOT offered by ...`.
 - **Critère** : jouée du début à la fin en moins de dix minutes, trois fois sur trois, sans blocage ; reprise après une mort
   et après une arrestation ; gagnée au moins une fois par un pilote lent (`-MissionTestKmh=25`). Premier essai en jeu, le 27/12 : une partie gagnée sur trois,
   en 639 s ; deux arrestations au volant dans des files. Corrigé depuis, ni compilé ni rejoué à l'écriture.
@@ -156,7 +157,7 @@ l'écran demande, à pied ou au volant. Il en abandonne ensuite une avec les tou
 ligne par partie, puis `mission test: <id> 3/3 done` et `mission test: over, 12/12 plays done, give up ok, death ok`.
 Critère : trois sur trois, sinon l'activité va dans `HeldBack`.
 
-Avec `-Story=1`, la mission d'histoire est jouée comme les autres (donc 12 parties, 9 sans elle), d'une façon différente à chaque tour : 1. tout droit ;
+La mission d'histoire est jouée comme les autres (donc 12 parties, 9 avec `-Story=0`), d'une façon différente à chaque tour : 1. tout droit ;
 2. il meurt dans la fuite puis réessaie avec Entrée, et passe les répliques avec la touche ; 3. il s'arrête, se fait arrêter,
 puis réessaie. `-MissionTestTrips=0` : tout droit à chaque fois. `-MissionTestKmh=<n>` : sa vitesse (45), 25 pour quelqu'un
 de lent. Seule : `-Story=1 -MissionTestOnly=story_pralus_van`. À 60 m de chez Nono la police est
