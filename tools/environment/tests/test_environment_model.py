@@ -60,12 +60,17 @@ def test_a_street_in_the_rain_by_day_is_no_darker_than_in_the_shade_of_a_clear_d
     for name in ("Rain", "Storm"):
         # Above Overcast here, not on the picture: what rain wets gets darker (0.86 EV), which this does not count. Measured in
         # the game on 2 January 2027: 2.5 and 1.4 left the streets under their own night, 5 and 2.3 do not.
-        assert seen["Overcast"] + 1.0 <= seen[name] <= seen["Overcast"] + 1.5, seen
-        before = dict(presets[name], DaySunGain=1.0, DaySkyGain=1.0)
+        lit = seen[name] + presets[name]["DayDim"]
+        assert seen["Overcast"] + 1.0 <= lit <= seen["Overcast"] + 1.5, seen
+        before = dict(presets[name], DaySunGain=1.0, DaySkyGain=1.0, DayDim=0.0)
         assert em.shaded_street(CFG, elev, before) < -0.9, name  # the defect of 27 December
         # The night keeps its light.
         assert abs(em.shaded_street(CFG, -30.0, presets[name]) - em.shaded_street(CFG, -30.0, before)) < 1e-9
-    assert seen["Storm"] < seen["Rain"], seen
+    # The eye made up for the storm's lower light: 98 of 255 against 97 in the rain and 81 under a covered sky. It now comes off
+    # the picture, and not so much that the streets fall back under their night (reckoned on the pictures: 1 EV is the limit).
+    assert presets["Rain"]["DayDim"] + 0.3 <= presets["Storm"]["DayDim"] <= 1.0
+    assert 0.3 <= presets["Rain"]["DayDim"] <= 0.6
+    assert seen["Storm"] < seen["Rain"] - 0.3, seen
     for name in ("Clear", "Cloudy", "Overcast", "Fog"):
         assert "DaySunGain" not in presets[name] and "DaySkyGain" not in presets[name], name
 

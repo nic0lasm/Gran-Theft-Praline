@@ -961,15 +961,19 @@ void UGTPEnvironmentSubsystem::ReadCommandLine()
 	}
 	float SunGain = -1.f;
 	float SkyGain = -1.f;
+	float Dim = -1.f;
 	FParse::Value(Cmd, TEXT("RainSun="), SunGain);
 	FParse::Value(Cmd, TEXT("RainSky="), SkyGain);
+	FParse::Value(Cmd, TEXT("RainDim="), Dim);
 	for (FGTPWeatherPreset& Preset : WeatherPresets)
 	{
 		if (Preset.Rain > 0.f)
 		{
 			Preset.DaySunGain = SunGain >= 0.f ? SunGain : Preset.DaySunGain;
 			Preset.DaySkyGain = SkyGain >= 0.f ? SkyGain : Preset.DaySkyGain;
-			GTP_TRACE(LogGTPEnvironment, TEXT("daylight in the rain: %s, sun x%.2f, sky light x%.2f (-RainSun=X -RainSky=X)"), *Preset.Name.ToString(), Preset.DaySunGain, Preset.DaySkyGain);
+			Preset.DayDim = Dim >= 0.f ? Dim : Preset.DayDim;
+			GTP_TRACE(LogGTPEnvironment, TEXT("daylight in the rain: %s, sun x%.2f, sky light x%.2f, picture %.2f EV darker (-RainSun=X -RainSky=X -RainDim=X)"), *Preset.Name.ToString(),
+				Preset.DaySunGain, Preset.DaySkyGain, Preset.DayDim);
 		}
 	}
 }
@@ -1044,6 +1048,7 @@ FGTPWeatherPreset UGTPEnvironmentSubsystem::BlendedWeather() const
 	// Rain starts late and stops early in a transition: clouds come first.
 	Out.Rain = FMath::Lerp(A->Rain, B->Rain, FMath::Clamp(T * 1.6f - 0.6f * (B->Rain > A->Rain ? 1.f : 0.f), 0.f, 1.f));
 	Out.ExposureOffset = FMath::Lerp(A->ExposureOffset, B->ExposureOffset, T);
+	Out.DayDim = FMath::Lerp(A->DayDim, B->DayDim, T);
 	Out.Saturation = FMath::Lerp(A->Saturation, B->Saturation, T);
 	Out.CloudSampleScale = FMath::Lerp(A->CloudSampleScale, B->CloudSampleScale, T);
 	const float CoverA = A->CloudShadowCoverage >= 0.f ? A->CloudShadowCoverage : A->CloudCoverage;
@@ -1374,11 +1379,17 @@ float UGTPEnvironmentSubsystem::ExposureForElevation(float ElevationDeg) const
 	return static_cast<float>(ExposureCurve.Last().Y);
 }
 
-float UGTPEnvironmentSubsystem::GetLampGlow(float Greys) const
+float UGTPEnvironmentSubsystem::GetGreyNits(float Greys) const
 {
 	// Between the two ends the eye may adapt to (ApplyExposure). Middle grey: 0.125 x 2^EV100 nits.
-	const float Eye = PostProcess ? 0.5f * (PostProcess->Settings.AutoExposureMinBrightness + PostProcess->Settings.AutoExposureMaxBrightness) : ExposureTarget;
-	return Greys * 0.125f * FMath::Pow(2.f, Eye) / FMath::Max(1.f, FMath::Lerp(1.f, NightEmissiveScale, NightFactor));
+	const float Eye = PostProcess ? 0.5f * (PostProcess->Settings.AutoExposureMinBrightness + PostProcess->Settings.AutoExposureMaxBrightness) - PostProcess->Settings.AutoExposureBias
+		: ExposureTarget;
+	return Greys * 0.125f * FMath::Pow(2.f, Eye);
+}
+
+float UGTPEnvironmentSubsystem::GetLampGlow(float Greys) const
+{
+	return GetGreyNits(Greys) / FMath::Max(1.f, FMath::Lerp(1.f, NightEmissiveScale, NightFactor));
 }
 
 bool UGTPEnvironmentSubsystem::IsBrakeShown(const AActor* Car) const
@@ -1411,6 +1422,8 @@ void UGTPEnvironmentSubsystem::ApplyExposure()
 	FPostProcessSettings& S = PostProcess->Settings;
 	S.AutoExposureMinBrightness = ExposureTarget - FMath::Lerp(ExposureHalfRange, FMath::Max(ExposureShadeRange, ExposureHalfRange), Day);
 	S.AutoExposureMaxBrightness = ExposureTarget + ExposureHalfRange;
+	// After the eye and its two ends: the same picture, that much darker.
+	S.AutoExposureBias = -Weather.DayDim * Day;
 	constexpr float NightContrast = 0.8f;   // r.DefaultFeature.LocalExposure.* of DefaultEngine.ini
 	S.LocalExposureShadowContrastScale = FMath::Lerp(NightContrast, FMath::Clamp(DayShadowContrast, 0.f, 1.f), Day);
 	S.LocalExposureHighlightContrastScale = FMath::Lerp(NightContrast, FMath::Clamp(DayHighlightContrast, 0.f, 1.f), Day);

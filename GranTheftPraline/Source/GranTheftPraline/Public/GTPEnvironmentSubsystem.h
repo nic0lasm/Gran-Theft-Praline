@@ -77,6 +77,13 @@ struct FGTPWeatherPreset
 	UPROPERTY()
 	float ExposureOffset = 0.f;
 
+	/**
+	 * By day only: how much darker the picture is, wherever the eye has gone (EV, 0: as it comes out). The eye makes up for
+	 * the light it gets, and heavy weather came out brighter than a covered sky.
+	 */
+	UPROPERTY()
+	float DayDim = 0.f;
+
 	/** Post-process colour saturation. */
 	UPROPERTY()
 	float Saturation = 1.f;
@@ -239,6 +246,7 @@ struct FGTPLightBudget
  *  shadow map; volumetric clouds with light function shadows; 2D dome with light function shadows)
  * -CloudShadowLF=0|1 (cheap light function cloud shadows)
  * -RainSun=X -RainSky=X (DaySunGain and DaySkyGain of the weathers with rain; 1 and 1: as before 27 December)
+ * -RainDim=X (DayDim of the weathers with rain, in EV; 0: as before 2 January 2027)
  * -RainWet=X (how much soaked surfaces darken and shine, 0 to 1; 1: as the materials have it; the puddles stay)
  * -CloudShadows=0 (no cloud shadows, exposure compensated by NoCloudShadowExposureOffset)
  * -CloudDome=1 (2D cloud dome instead of the volumetric clouds, 0 = never)
@@ -271,6 +279,9 @@ public:
 	 * material whose emissive is multiplied by EmissiveScale (M_City_Kit).
 	 */
 	float GetLampGlow(float Greys) const;
+
+	/** The same in nits, for a material that has no EmissiveScale. */
+	float GetGreyNits(float Greys) const;
 
 	/** Dark enough for the cars to have their lamps on. */
 	bool AreCarLampsLit() const { return NightFactor > 0.3f; }

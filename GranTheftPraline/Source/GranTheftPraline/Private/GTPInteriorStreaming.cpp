@@ -390,6 +390,9 @@ void UGTPInteriorExposureModifier::ModifyPostProcess(float DeltaTime, float& Pos
 	S.bOverride_AutoExposureMaxBrightness = true;
 	S.AutoExposureMinBrightness = Streaming->InteriorExposureMinEV;
 	S.AutoExposureMaxBrightness = FMath::Max(Streaming->InteriorExposureMinEV, Streaming->InteriorExposureMaxEV);
+	// The weather's own darkening stays in the street.
+	S.bOverride_AutoExposureBias = true;
+	S.AutoExposureBias = 0.f;
 	S.bOverride_AutoExposureSpeedDown = true;
 	S.bOverride_AutoExposureSpeedUp = true;
 	S.AutoExposureSpeedDown = Streaming->InteriorExposureSpeed;

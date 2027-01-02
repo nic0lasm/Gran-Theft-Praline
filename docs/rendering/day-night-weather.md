@@ -102,7 +102,21 @@ Seen in the game on 2 January 2027, mean brightness of the picture at 2 pm in th
 | shop windows and ground | 61 | 70 | 80 | 87 |
 
 2.5 and 1.4, worked out from older captures, were not enough. 5 and 2.3 are the values since: 0.17 % of white pixels at most, as
-before. Storm was raised by as much and has not been looked at in the game.
+before. Storm was raised by as much.
+
+Side by side the same day, heavy weather was the brighter one: the eye makes up for what light is missing. `DayDim` of a weather
+takes its share off the picture itself, by day only, after the eye has settled: Rain 0.5 EV, Storm 0.9, the others 0. Inside a
+building there is none. `-RainDim=X` tries another value for both, 0 gives the picture from before. Mean brightness at 2 pm, the last
+two columns reckoned on the pictures through the film curve, not seen in the game when written:
+
+| View | Overcast | Rain, before | Storm, before | Rain, 0.5 EV | Storm, 0.9 EV |
+|---|---|---|---|---|---|
+| rue Émile-Zola, whole | 81 | 97 | 98 | 79 | 68 |
+| rue Émile-Zola, paving | 82 | 84 | 92 | 67 | 63 |
+| way into the square | 105 | 115 | 119 | 97 | 88 |
+| shop windows and ground | 80 | 83 | 88 | 66 | 58 |
+
+Two views of Storm then go under their night (98 and 87), which warm lamps and windows light: no more than 1 EV.
 
 ### Lens of the picture
 

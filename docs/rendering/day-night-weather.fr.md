@@ -103,7 +103,21 @@ Vu en jeu le 2 janvier 2027, clarté moyenne de l'image à 14 h sous la pluie, s
 | vitrines et sol | 61 | 70 | 80 | 87 |
 
 2,5 et 1,4, calculés sur d'anciennes captures, ne suffisaient pas. 5 et 2,3 sont les valeurs depuis : 0,17 % de pixels blancs au
-plus, comme avant. Storm a été remonté d'autant et n'a pas été regardé en jeu.
+plus, comme avant. Storm a été remonté d'autant.
+
+Côte à côte le même jour, le gros temps était le plus clair : l'œil compense la lumière qui manque. `DayDim` d'une météo retire sa
+part sur l'image elle-même, de jour seulement, une fois l'œil réglé : Rain 0,5 EV, Storm 0,9, les autres 0. Rien à l'intérieur d'un
+bâtiment. `-RainDim=X` essaie une autre valeur pour les deux, 0 rend l'image d'avant. Clarté moyenne à 14 h, les deux dernières
+colonnes calculées sur les images à travers la courbe du film, pas vues en jeu à l'écriture :
+
+| Vue | Overcast | Rain, avant | Storm, avant | Rain, 0,5 EV | Storm, 0,9 EV |
+|---|---|---|---|---|---|
+| rue Émile-Zola, entière | 81 | 97 | 98 | 79 | 68 |
+| rue Émile-Zola, pavés | 82 | 84 | 92 | 67 | 63 |
+| entrée de la place | 105 | 115 | 119 | 97 | 88 |
+| vitrines et sol | 80 | 83 | 88 | 66 | 58 |
+
+Deux vues de Storm passent alors sous leur nuit (98 et 87), éclairée par des lampes chaudes et les vitrines : pas plus de 1 EV.
 
 ### Objectif de l'image
 
