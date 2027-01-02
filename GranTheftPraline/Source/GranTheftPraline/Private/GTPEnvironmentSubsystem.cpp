@@ -1381,6 +1381,12 @@ float UGTPEnvironmentSubsystem::GetLampGlow(float Greys) const
 	return Greys * 0.125f * FMath::Pow(2.f, Eye) / FMath::Max(1.f, FMath::Lerp(1.f, NightEmissiveScale, NightFactor));
 }
 
+bool UGTPEnvironmentSubsystem::IsBrakeShown(const AActor* Car) const
+{
+	const FCarLights* Entry = CarLights.FindByPredicate([Car](const FCarLights& Each) { return Each.Car.Get() == Car; });
+	return Entry && Entry->bOn && Entry->bBrakeShown;
+}
+
 float UGTPEnvironmentSubsystem::Daylight() const
 {
 	return Saturate((static_cast<float>(SunPosition.ElevationDeg) + 6.f) / 12.f);
@@ -1852,7 +1858,7 @@ void UGTPEnvironmentSubsystem::TellCarLamps()
 void UGTPEnvironmentSubsystem::UpdateCarLights(const FVector& CameraLocation)
 {
 	TArray<TPair<float, int32>> Ranked;
-	if (NightFactor > 0.3f)
+	if (AreCarLampsLit())
 	{
 		for (int32 i = 0; i < CarLights.Num(); ++i)
 		{

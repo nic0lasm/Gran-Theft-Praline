@@ -132,6 +132,39 @@ int main(int Count, char** Words)
 			}
 		}
 	}
+	for (const FModel& Car : Models())
+	{
+		const std::string Name = Car.Match;
+		Check(Car.Lamps.size() == 2 && Car.Lamps[0].End > 0.0 && Car.Lamps[1].End < 0.0, Name + ": headlights, then tail lights");
+		for (const FLamp& Lamp : Car.Lamps)
+		{
+			const std::string End = Name + (Lamp.End > 0.0 ? " headlights" : " tail lights");
+			const FMesh Shape = LitGlass(Lamp);
+			CheckMesh(Shape, End);
+			double LeftMost = 0.0;
+			double RightMost = 0.0;
+			double Nearest = 1000.0;
+			double Farthest = 0.0;
+			bool bLooksOut = true;
+			for (size_t Index = 0; Index < Shape.Points.size(); ++Index)
+			{
+				const FPoint& P = Shape.Points[Index];
+				LeftMost = std::min(LeftMost, P.Y);
+				RightMost = std::max(RightMost, P.Y);
+				Nearest = std::min(Nearest, std::fabs(P.Y));
+				Farthest = std::max(Farthest, P.X * Lamp.End);
+				bLooksOut = bLooksOut && Shape.Normals[Index].X * Lamp.End >= 0.0;
+			}
+			Check(std::fabs(LeftMost + RightMost) < 1e-9 && Nearest > 40.0 && RightMost < 85.0, End + ": one each side, alike, within the car's width");
+			Check(Farthest > 170.0 && Farthest < 203.0, End + ": at the end of the car");
+			Check(bLooksOut, End + ": look away from the car");
+			if (File)
+			{
+				Write(File, Shape, Name + (Lamp.End > 0.0 ? "_headlights" : "_taillights"));
+			}
+		}
+	}
+	Check(LampStretch(10.0) == 1.0 && LampStretch(300.0) * 200.0 - 200.0 < 5.0, "lit glasses stand out a little more far away, 5 cm at most");
 	Check(PushedIn(0.0, 6.0) == 0.0 && std::fabs(PushedIn(0.5, 6.0) - 3.0) < 1e-9 && PushedIn(4.0, 6.0) == 6.0, "a knock pushes the oval in, up to a full dent");
 	Check(IsShown(false, 29.0, 30.0) && !IsShown(false, 31.0, 30.0) && IsShown(true, 31.0, 30.0) && !IsShown(true, 36.0, 30.0), "no blinking at the limit");
 	if (File)

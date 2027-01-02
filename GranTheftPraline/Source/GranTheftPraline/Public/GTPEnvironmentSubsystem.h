@@ -272,6 +272,12 @@ public:
 	 */
 	float GetLampGlow(float Greys) const;
 
+	/** Dark enough for the cars to have their lamps on. */
+	bool AreCarLampsLit() const { return NightFactor > 0.3f; }
+
+	/** The car is among the nearest, whose lamps light the road, and its brake lights are on. */
+	bool IsBrakeShown(const AActor* Car) const;
+
 	/** Local date (time of day is kept). */
 	void SetDate(const FDateTime& Date);
 

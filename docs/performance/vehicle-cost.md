@@ -371,3 +371,16 @@ them culled), no shadow, no ray tracing, one look round every 0.2 s, two cars fi
 Switches: `-CarTyres=0` (the holes), `-CarBadges=0` (the badges), `-CarTrimNear=M`. Log: "car trim: ..." at the start, once per
 model (4 treads and 1 or 2 ovals expected, no "NOT THERE" nor "NOT AS MEASURED"), then every 30 s. Checked on the source models
 outside the game: no badge comes through its oval, no hole left at any turn. Not compiled nor seen in the game when written.
+
+### Lit lamps at night (2/1/2027)
+
+At 22:00 the street views showed cars with dark fronts: the lamps of the ten nearest light the road, but they are lights
+without a body, and the headlights are only painted in the car's texture. The same subsystem now lays a lit glass on each
+headlight and each tail light of our three cars, from dusk on, as far as 250 m: an ellipse that follows the painted glass, 1 cm
+before it (measured on the source models, nowhere under it but for 0.01 % of the Clio's tail lights). Same paint as the lenses of
+the traffic lights, 15 middle greys for the headlights, a third of that for the tail lights, as much when one of the ten nearest
+cars brakes. Out on a wreck, at the end of a car dented by more than a quarter, and from inside the player's car. The police car
+is another model and is not done.
+
+Cost, reckoned: one component, two draws and 640 triangles seen per car, none by day. Switches: `-CarLamps=0` (as before),
+`-CarLampGreys=N`, `-CarLampNear=M`. Log: "car trim: ... with lit lamps" every 30 s. Not compiled nor seen in the game when written.

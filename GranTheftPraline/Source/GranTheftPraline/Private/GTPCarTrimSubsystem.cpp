@@ -2,6 +2,7 @@
 
 #include "GTPCarTrim.h"
 #include "GTPCost.h"
+#include "GTPEnvironmentSubsystem.h"
 #include "GTPLog.h"
 #include "GTPVehicle.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -9,6 +10,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -21,9 +23,17 @@ namespace
 	/** Seconds between two looks round, and how many cars get their pieces at one of them. */
 	constexpr float CarTrimEvery = 0.2f;
 	constexpr int32 CarTrimAtOnce = 2;
+	constexpr int32 CarLampsAtOnce = 8;
+	/** The same paint as the lenses of the traffic lights: its Emissive shines. */
+	const TCHAR* const CarLampPaint = TEXT("/Game/Environment/City/PresquIle/Materials/M_City_Kit.M_City_Kit");
+	const FLinearColor CarLampWhite(1.f, 0.93f, 0.82f);
+	const FLinearColor CarLampRed(1.f, 0.02f, 0.01f);
+	/** Against the headlights: the tail lights, and when it brakes. */
+	constexpr float CarTailShare = 0.3f;
+	constexpr float CarBrakeShare = 1.f;
 	const TCHAR* const CarTrimWheels[] = {TEXT("Phys_Wheel_FL"), TEXT("Phys_Wheel_FR"), TEXT("Phys_Wheel_BL"), TEXT("Phys_Wheel_BR")};
 
-	UProceduralMeshComponent* AddTrim(AGTPVehicle& Car, USkeletalMeshComponent& Hull, const GTPCarTrim::FMesh& Shape, FName Bone, const FTransform& Place)
+	void FillTrim(UProceduralMeshComponent& Piece, int32 Section, const GTPCarTrim::FMesh& Shape)
 	{
 		TArray<FVector> Points;
 		TArray<FVector> Normals;
@@ -48,7 +58,11 @@ namespace
 		}
 		Tangents.Init(FProcMeshTangent(0.f, 1.f, 0.f), Count);
 		Triangles.Append(Shape.Triangles.data(), static_cast<int32>(Shape.Triangles.size()));
+		Piece.CreateMeshSection(Section, Points, Triangles, Normals, Texels, TArray<FColor>(), Tangents, false);
+	}
 
+	UProceduralMeshComponent* AddTrim(AGTPVehicle& Car, USkeletalMeshComponent& Hull, const GTPCarTrim::FMesh& Shape, FName Bone, const FTransform& Place)
+	{
 		UProceduralMeshComponent* Piece = NewObject<UProceduralMeshComponent>(&Car, NAME_None, RF_Transient);
 		Piece->SetMobility(EComponentMobility::Movable);
 		Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -62,7 +76,7 @@ namespace
 		Piece->SetupAttachment(&Hull, Bone);
 		Piece->SetRelativeTransform(Place);
 		Piece->RegisterComponent();
-		Piece->CreateMeshSection(0, Points, Triangles, Normals, Texels, TArray<FColor>(), Tangents, false);
+		FillTrim(*Piece, 0, Shape);
 		Piece->SetMaterial(0, Hull.GetMaterial(0));
 		return Piece;
 	}
@@ -79,14 +93,24 @@ void UGTPCarTrimSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 	int32 TyresSwitch = 1;
 	int32 BadgesSwitch = 1;
+	int32 GlassSwitch = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CarTyres="), TyresSwitch);
 	FParse::Value(FCommandLine::Get(), TEXT("CarBadges="), BadgesSwitch);
 	FParse::Value(FCommandLine::Get(), TEXT("CarTrimNear="), NearMetres);
+	FParse::Value(FCommandLine::Get(), TEXT("CarLamps="), GlassSwitch);
+	FParse::Value(FCommandLine::Get(), TEXT("CarLampNear="), LampNearMetres);
+	FParse::Value(FCommandLine::Get(), TEXT("CarLampGreys="), HeadlightGreys);
+	bLamps = GlassSwitch != 0;
+	LampNearMetres = FMath::Clamp(LampNearMetres, 10.f, 1000.f);
+	HeadlightGreys = FMath::Clamp(HeadlightGreys, 0.f, 200.f);
 	bTyres = TyresSwitch != 0;
 	bOvals = BadgesSwitch != 0;
 	NearMetres = FMath::Clamp(NearMetres, 5.f, 150.f);
 	GTP_TRACE(LogGTPCarTrim, TEXT("car trim: within %.0f m, treads all round the wheels %s, plain ovals over the badges %s"), NearMetres,
 		bTyres ? TEXT("on") : TEXT("off (-CarTyres=0)"), bOvals ? TEXT("on") : TEXT("off (-CarBadges=0)"));
+	const FString Glasses = bLamps ? FString::Printf(TEXT("lit at night within %.0f m, headlights %.0f middle greys"), LampNearMetres, HeadlightGreys)
+		: FString(TEXT("as painted (-CarLamps=0)"));
+	GTP_TRACE(LogGTPCarTrim, TEXT("car trim: glasses of the lamps %s"), *Glasses);
 }
 
 TStatId UGTPCarTrimSubsystem::GetStatId() const
@@ -102,7 +126,7 @@ void UGTPCarTrimSubsystem::Tick(float DeltaTime)
 	NextTold -= DeltaTime;
 	UWorld* World = GetWorld();
 	const APlayerController* Viewer = World ? World->GetFirstPlayerController() : nullptr;
-	if (NextLook > 0.f || !Viewer || (!bTyres && !bOvals))
+	if (NextLook > 0.f || !Viewer || (!bTyres && !bOvals && !bLamps))
 	{
 		return;
 	}
@@ -112,6 +136,10 @@ void UGTPCarTrimSubsystem::Tick(float DeltaTime)
 	Viewer->GetPlayerViewPoint(Eye, Aim);
 	int32 StillToMake = CarTrimAtOnce;
 	int32 Wearing = 0;
+	const UGTPEnvironmentSubsystem* Hour = bLamps ? World->GetSubsystem<UGTPEnvironmentSubsystem>() : nullptr;
+	const bool bLampTime = Hour && Hour->AreCarLampsLit() && KeepLampPaint(*Hour);
+	int32 LampsToMake = CarLampsAtOnce;
+	int32 Shining = 0;
 	for (TActorIterator<AGTPVehicle> It(World); It; ++It)
 	{
 		AGTPVehicle* Car = *It;
@@ -152,6 +180,18 @@ void UGTPCarTrimSubsystem::Tick(float DeltaTime)
 			Keep(*Hull, *Worn, bShow);
 			Wearing += bShow ? 1 : 0;
 		}
+		const bool bLit = bLampTime && !Car->IsHidden() && Hull->IsVisible() && !Car->IsWrecked() && GTPCarTrim::IsShown(Worn->bLampsShown, Metres, LampNearMetres)
+			&& !(Car->IsPlayersCar() && Car->IsInteriorView());
+		if (bLit && !Worn->Lamps.IsValid() && LampsToMake > 0)
+		{
+			--LampsToMake;
+			MakeLamps(*Car, *Hull, *Worn);
+		}
+		if (Worn->Lamps.IsValid())
+		{
+			KeepLamps(*Hull, *Worn, bLit, bLit && Hour->IsBrakeShown(Car), Metres);
+			Shining += bLit ? 1 : 0;
+		}
 	}
 	if (NextTold <= 0.f)
 	{
@@ -163,7 +203,7 @@ void UGTPCarTrimSubsystem::Tick(float DeltaTime)
 				It.RemoveCurrent();
 			}
 		}
-		GTP_TRACE(LogGTPCarTrim, TEXT("car trim: %d car(s) wear it now, of %d in the city"), Wearing, Cars.Num());
+		GTP_TRACE(LogGTPCarTrim, TEXT("car trim: %d car(s) wear it now, %d with lit lamps, of %d in the city"), Wearing, Shining, Cars.Num());
 	}
 }
 
@@ -252,5 +292,86 @@ void UGTPCarTrimSubsystem::Keep(const USkeletalMeshComponent& Hull, FWorn& Worn,
 		{
 			Piece->SetRelativeLocation(Place);
 		}
+	}
+}
+
+bool UGTPCarTrimSubsystem::KeepLampPaint(const UGTPEnvironmentSubsystem& Hour)
+{
+	if (LampPaints.Num() == 0)
+	{
+		UMaterialInterface* Paint = LoadObject<UMaterialInterface>(nullptr, CarLampPaint);
+		if (!Paint)
+		{
+			GTP_TRACE(LogGTPCarTrim, TEXT("car trim: %s NOT THERE, the lamps do not shine"), CarLampPaint);
+			bLamps = false;
+			return false;
+		}
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			LampPaints.Add(UMaterialInstanceDynamic::Create(Paint, this));
+		}
+	}
+	const float Glow = Hour.GetLampGlow(HeadlightGreys);
+	if (FMath::Abs(Glow - LampGlowNow) > 0.05f * FMath::Max(Glow, KINDA_SMALL_NUMBER))
+	{
+		LampGlowNow = Glow;
+		LampPaints[0]->SetVectorParameterValue(TEXT("BaseColor"), CarLampWhite * 0.5f);
+		LampPaints[0]->SetVectorParameterValue(TEXT("Emissive"), CarLampWhite * Glow);
+		LampPaints[1]->SetVectorParameterValue(TEXT("BaseColor"), CarLampRed * 0.1f);
+		LampPaints[1]->SetVectorParameterValue(TEXT("Emissive"), CarLampRed * (Glow * CarTailShare));
+		LampPaints[2]->SetVectorParameterValue(TEXT("BaseColor"), CarLampRed * 0.1f);
+		LampPaints[2]->SetVectorParameterValue(TEXT("Emissive"), CarLampRed * (Glow * CarBrakeShare));
+	}
+	return true;
+}
+
+void UGTPCarTrimSubsystem::MakeLamps(AGTPVehicle& Car, USkeletalMeshComponent& Hull, FWorn& Worn) const
+{
+	const GTPCarTrim::FModel& Model = GTPCarTrim::Models()[static_cast<size_t>(Worn.Model)];
+	if (Model.Lamps.size() != 2 || LampPaints.Num() < 2)
+	{
+		return;
+	}
+	UProceduralMeshComponent* Piece = AddTrim(Car, Hull, GTPCarTrim::LitGlass(Model.Lamps[0]), NAME_None, FTransform::Identity);
+	FillTrim(*Piece, 1, GTPCarTrim::LitGlass(Model.Lamps[1]));
+	Piece->SetMaterial(0, LampPaints[0]);
+	Piece->SetMaterial(1, LampPaints[1]);
+	Worn.Lamps = Piece;
+}
+
+void UGTPCarTrimSubsystem::KeepLamps(const USkeletalMeshComponent& Hull, FWorn& Worn, bool bShow, bool bBraking, double Metres) const
+{
+	Worn.bLampsShown = bShow;
+	UProceduralMeshComponent* Piece = Worn.Lamps.Get();
+	if (!Piece)
+	{
+		return;
+	}
+	if (Piece->GetVisibleFlag() != bShow)
+	{
+		Piece->SetVisibility(bShow, false);
+	}
+	if (!bShow || LampPaints.Num() < 3)
+	{
+		return;
+	}
+	const FName Dents[] = {FName(TEXT("Dent_Front")), FName(TEXT("Dent_Rear"))};
+	for (int32 End = 0; End < 2; ++End)
+	{
+		const bool bWhole = Hull.GetMorphTarget(Dents[End]) < static_cast<float>(GTPCarTrim::LampBreaksAt);
+		if (Piece->IsMeshSectionVisible(End) != bWhole)
+		{
+			Piece->SetMeshSectionVisible(End, bWhole);
+		}
+	}
+	UMaterialInterface* Tail = LampPaints[bBraking ? 2 : 1];
+	if (Piece->GetMaterial(1) != Tail)
+	{
+		Piece->SetMaterial(1, Tail);
+	}
+	const FVector Stretch(GTPCarTrim::LampStretch(Metres), 1.0, 1.0);
+	if (!Piece->GetRelativeScale3D().Equals(Stretch, 0.001))
+	{
+		Piece->SetRelativeScale3D(Stretch);
 	}
 }

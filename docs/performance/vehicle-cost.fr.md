@@ -419,3 +419,17 @@ Interrupteurs : `-CarTyres=0` (les trous), `-CarBadges=0` (les écussons), `-Car
 démarrage, une fois par modèle (4 bandes et 1 ou 2 ovales attendus, ni « NOT THERE » ni « NOT AS MEASURED »), puis toutes les
 30 s. Contrôlé hors du jeu sur les modèles d'origine : aucun écusson ne traverse son ovale, aucun trou ne reste, quel que soit le
 tour de roue. Ni compilé ni vu en jeu à l'écriture.
+
+### Feux allumés la nuit (2/1/2027)
+
+À 22 h, les vues de rue montraient des voitures à l'avant éteint : les feux des dix plus proches éclairent la route, mais ce sont
+des lumières sans corps, et les phares ne sont que peints dans la texture de la voiture. Le même sous-système pose maintenant un
+verre allumé sur chaque phare et chaque feu arrière de nos trois voitures, dès la nuit tombante, jusqu'à 250 m : une ellipse qui
+suit le verre peint, 1 cm devant lui (mesuré sur les modèles d'origine, nulle part dessous sauf 0,01 % des feux arrière de la
+Clio). Même matière que les lentilles des feux tricolores, 15 gris moyens pour les phares, un tiers pour les feux arrière, autant
+que les phares quand l'une des dix voitures les plus proches freine. Éteints sur une épave, au bout d'une voiture enfoncée de plus
+d'un quart, et depuis l'intérieur de la voiture du joueur. La voiture de police est un autre modèle et n'est pas faite.
+
+Coût, calculé : un composant, deux dessins et 640 triangles vus par voiture, rien de jour. Interrupteurs : `-CarLamps=0` (comme
+avant), `-CarLampGreys=N`, `-CarLampNear=M`. Journal : « car trim: ... with lit lamps » toutes les 30 s. Ni compilé ni vu en jeu à
+l'écriture.

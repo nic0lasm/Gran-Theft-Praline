@@ -12,6 +12,9 @@
  *
  * A plain oval over each badge that can be read: a rim of bright metal, dark within.
  *
+ * At night, a lit glass on each headlight and each tail light: the lamps are painted in the car's one texture, they lit the
+ * road without shining themselves.
+ *
  * Centimetres, in the axes of the car's mesh: X forward, Y to its right, Z up. Colours are places in the car's own
  * textures, a single point for each piece. No engine types here: checked by tools/vehicles/car_trim_test.
  */
@@ -90,6 +93,22 @@ struct FCover
 	FTexel Dark;
 };
 
+/** The lit part of a pair of lamps, front or rear: an ellipse laid on the glass. Said for the lamp on the car's right. */
+struct FLamp
+{
+	/** 1 on the front, -1 on the rear. */
+	double End = 1.0;
+	/** Its middle: to the car's right, and up (cm). */
+	double Right = 0.0;
+	double Up = 0.0;
+	double HalfWidth = 8.0;
+	double HalfHeight = 4.0;
+	/** How much its outer end is raised (degrees). */
+	double Tilt = 0.0;
+	/** The glass, from the middle of the car towards that end (cm): 1, A, B, A A, A B, B B, where A goes outwards along it and B up across it. */
+	double Glass[6] = {};
+};
+
 /** What one of our cars gets. Measured on the models as they were made (tools/vehicles/prepare_vehicle.py). */
 struct FModel
 {
@@ -99,6 +118,8 @@ struct FModel
 	std::vector<FCover> Covers;
 	/** How far a full dent of that end pushes the least pushed part of the badge (cm), one for each oval. */
 	std::vector<double> Dents;
+	/** The headlights, then the tail lights. */
+	std::vector<FLamp> Lamps;
 };
 
 inline const std::vector<FModel>& Models()
@@ -113,10 +134,16 @@ inline const std::vector<FModel>& Models()
 		const FTexel KangooDark = {0.99109, 0.51111};
 		return std::vector<FModel>{
 			{"ClioV", {32.2, 10.4, 11.3, 0.4, {0.12512, 0.17151}},
-				{{1.0, -0.87, 68.5, 9.6, 12.2, 199.5, 202.1, ClioMetal, ClioDark}, {-1.0, -0.45, 97.05, 9.2, 3.5, 194.9, 196.0, ClioMetal, ClioDark}}, {5.9, 10.0}},
+				{{1.0, -0.87, 68.5, 9.6, 12.2, 199.5, 202.1, ClioMetal, ClioDark}, {-1.0, -0.45, 97.05, 9.2, 3.5, 194.9, 196.0, ClioMetal, ClioDark}}, {5.9, 10.0},
+				{{1.0, 62.0, 75.7, 8.0, 4.0, 8.0, {181.55, -0.686, 0.062, -0.0240, -0.0009, -0.0721}},
+					{-1.0, 62.0, 94.6, 15.0, 4.6, 4.0, {184.52, -0.570, -0.103, -0.0168, -0.0059, -0.0869}}}},
 			{"208II", {31.9, 10.6, 11.6, 0.4, {0.53235, 0.41956}},
-				{{1.0, 0.0, 68.7, 9.6, 6.4, 201.8, 202.3, PeugeotMetal, PeugeotDark}, {-1.0, -0.4, 97.55, 8.9, 4.6, 198.4, 199.1, PeugeotMetal, PeugeotDark}}, {6.0, 8.8}},
-			{"Kangoo", {32.7, 11.3, 11.3, 0.4, {0.36365, 0.51114}}, {{1.0, -0.2, 77.9, 9.4, 11.4, 201.8, 205.3, KangooMetal, KangooDark}}, {6.3}}};
+				{{1.0, 0.0, 68.7, 9.6, 6.4, 201.8, 202.3, PeugeotMetal, PeugeotDark}, {-1.0, -0.4, 97.55, 8.9, 4.6, 198.4, 199.1, PeugeotMetal, PeugeotDark}}, {6.0, 8.8},
+				{{1.0, 66.0, 77.6, 9.0, 3.8, 14.0, {177.57, -0.758, -0.100, -0.0200, -0.0163, -0.0782}},
+					{-1.0, 66.0, 96.0, 11.0, 5.5, 0.0, {183.12, -0.595, -0.344, -0.0048, -0.0089, -0.0023}}}},
+			{"Kangoo", {32.7, 11.3, 11.3, 0.4, {0.36365, 0.51114}}, {{1.0, -0.2, 77.9, 9.4, 11.4, 201.8, 205.3, KangooMetal, KangooDark}}, {6.3},
+				{{1.0, 62.0, 88.6, 10.0, 5.0, 14.0, {185.56, -0.693, -0.230, -0.0122, 0.0127, -0.0454}},
+					{-1.0, 77.0, 91.0, 4.6, 8.0, 0.0, {193.01, -0.210, 0.060, -0.0297, 0.0113, -0.0091}}}}};
 	}();
 	return All;
 }
@@ -224,6 +251,64 @@ inline FMesh Plate(const FCover& Oval, int Around = 40)
 		}
 	}
 	return Mesh;
+}
+
+/** How far before the painted glass the lit one is (cm): what the measured surface is wrong by, and a little. */
+constexpr double LampAhead = 1.0;
+/** Past this part of a full dent, the lamps of that end are broken. */
+constexpr double LampBreaksAt = 0.25;
+
+/** The lit glass of the two lamps of one end, in the car's axes: a cap that follows the painted glass, and a skirt into the car. */
+inline FMesh LitGlass(const FLamp& Lamp, int Around = 20)
+{
+	FMesh Mesh;
+	const double Turned = Lamp.Tilt * 3.14159265358979323846 / 180.0;
+	const double Cos = std::cos(Turned);
+	const double Sin = std::sin(Turned);
+	const double* const G = Lamp.Glass;
+	struct FRing
+	{
+		double Share;
+		double Out;
+		bool bSkirt;
+	};
+	const std::vector<FRing> Rings = {{1.0, -4.0, true}, {1.0, LampAhead, true}, {1.0, LampAhead, false}, {0.75, LampAhead, false}, {0.4, LampAhead, false}, {0.0, LampAhead, false}};
+	const int Each = Around + 1;
+	for (const double Side : {1.0, -1.0})
+	{
+		const int First = static_cast<int>(Mesh.Points.size());
+		for (size_t Ring = 0; Ring < Rings.size(); ++Ring)
+		{
+			const FRing& Is = Rings[Ring];
+			for (int Turn = 0; Turn < Each; ++Turn)
+			{
+				const double Angle = 2.0 * 3.14159265358979323846 * static_cast<double>(Turn % Around) / static_cast<double>(Around);
+				const double A = Lamp.HalfWidth * Is.Share * std::cos(Angle);
+				const double B = Lamp.HalfHeight * Is.Share * std::sin(Angle);
+				const double Out = G[0] + G[1] * A + G[2] * B + G[3] * A * A + G[4] * A * B + G[5] * B * B + Is.Out;
+				Mesh.Points.push_back({Lamp.End * Out, Side * (Lamp.Right + A * Cos - B * Sin), Lamp.Up + A * Sin + B * Cos});
+				// Of the cap: how the glass falls back along A and across it. Of the skirt: away from the middle.
+				const double AlongA = Is.bSkirt ? std::cos(Angle) / Lamp.HalfWidth : -(G[1] + 2.0 * G[3] * A + G[4] * B);
+				const double AcrossB = Is.bSkirt ? std::sin(Angle) / Lamp.HalfHeight : -(G[2] + G[4] * A + 2.0 * G[5] * B);
+				Mesh.Normals.push_back(Unit({Is.bSkirt ? 0.0 : Lamp.End, Side * (AlongA * Cos - AcrossB * Sin), AlongA * Sin + AcrossB * Cos}));
+				Mesh.Texels.push_back({0.5, 0.5});
+				// The skirt ends where the cap begins: the same place, no face between.
+				if (Turn < Around && Ring + 1 < Rings.size() && Rings[Ring + 1].bSkirt == Is.bSkirt)
+				{
+					const int Here = First + static_cast<int>(Ring) * Each + Turn;
+					AddFace(Mesh, Here, Here + 1, Here + Each);
+					AddFace(Mesh, Here + 1, Here + Each + 1, Here + Each);
+				}
+			}
+		}
+	}
+	return Mesh;
+}
+
+/** The car's length is that much more for its lit glasses, far away: the plainer bodies drawn there bulge a little before the real one. */
+inline double LampStretch(double Metres)
+{
+	return Metres < 20.0 ? 1.0 : Metres < 60.0 ? 1.01 : 1.02;
 }
 
 /** How far a knock pushes an oval into the car (cm): Dent 0 to 1 as the body wears it, Deep what a full dent does there. */
