@@ -77,7 +77,7 @@ brûlés ; avec 2,5 EV, 62 à 71 et 51. Pour essayer d'autres valeurs sur une m�
 ### Une rue sous la pluie en plein jour
 
 `DaySunGain` et `DaySkyGain` d'une météo multiplient le soleil et la lumière du ciel, de jour seulement (fondu entre 6 degrés
-au-dessus et 6 au-dessous de l'horizon) : Rain 2,5 et 1,4, Storm 1,6 et 1,4, les autres 1. `-RainSun=X -RainSky=X` essaient d'autres
+au-dessus et 6 au-dessous de l'horizon) : Rain 5 et 2,3, Storm 3,2 et 2,3, les autres 1. `-RainSun=X -RainSky=X` essaient d'autres
 valeurs pour les deux sur n'importe quelle version, Shipping comprise ; 1 et 1 rendent l'image d'avant.
 `-RainWet=X` (0 à 1, 1 par défaut) essaie moins d'assombrissement et de brillance des surfaces mouillées : trempées, leur couleur est
 multipliée par 0,55 (`WET_DARKEN` dans `tools/environment/unreal/gtp_weather.py`), à 0,5 par 0,78. Les flaques restent.
@@ -91,8 +91,19 @@ niveau.
 
 Le gain du soleil blanchit aussi le ciel vu dans la rue et son reflet sur les pavés mouillés ; celui du ciel ne touche pas le ciel vu,
 mais ses reflets. Critère, 14 h, pluie : gris médian de l'image à 70 ou plus et au-dessus de la même vue à 22 h sous la pluie, vitrines
-pas plus claires qu'avant, beau temps et nuit inchangés. Calculé sur les captures : médianes de 82 à 88. Ni compilé ni vu en jeu à
-l'écriture.
+pas plus claires qu'avant, beau temps et nuit inchangés.
+
+Vu en jeu le 2 janvier 2027, clarté moyenne de l'image à 14 h sous la pluie, sur 255 :
+
+| Vue | 2,5 et 1,4 | 4 et 1,9 | 5 et 2,3 | 22 h |
+|---|---|---|---|---|
+| rue Émile-Zola, entière | 68 | 86 | 97 | 66 |
+| rue Émile-Zola, pavés | 63 | 76 | 84 | 63 |
+| entrée de la place | 88 | 112 | 118 | 98 |
+| vitrines et sol | 61 | 70 | 80 | 87 |
+
+2,5 et 1,4, calculés sur d'anciennes captures, ne suffisaient pas. 5 et 2,3 sont les valeurs depuis : 0,17 % de pixels blancs au
+plus, comme avant. Storm a été remonté d'autant et n'a pas été regardé en jeu.
 
 ### Objectif de l'image
 

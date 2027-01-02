@@ -77,7 +77,7 @@ burnt pixels; with 2.5 EV, 62 to 71 and 51. To try other values on one build (no
 ### A street in the rain by day
 
 `DaySunGain` and `DaySkyGain` of a weather multiply the sun and the sky light by day only (faded out with the sun between
-6 degrees over the horizon and 6 under): Rain 2.5 and 1.4, Storm 1.6 and 1.4, the others 1. `-RainSun=X -RainSky=X` try other values
+6 degrees over the horizon and 6 under): Rain 5 and 2.3, Storm 3.2 and 2.3, the others 1. `-RainSun=X -RainSky=X` try other values
 for both on any build, Shipping included; 1 and 1 give the picture from before.
 `-RainWet=X` (0 to 1, default 1) tries less of the darkening and shine of wet surfaces: soaked, their colour is multiplied by 0.55
 (`WET_DARKEN` in `tools/environment/unreal/gtp_weather.py`), at 0.5 by 0.78. The puddles stay.
@@ -90,8 +90,19 @@ raised rather than the eye opened, which would burn the windows: they keep their
 
 The sun's gain also whitens the sky seen in the street and its reflection on wet paving; the sky's does not touch the sky seen, but
 its reflections. Criterion, 2 pm, rain: median grey of the picture 70 or more and above the same view at 10 pm in the rain, shop
-windows no brighter than before, clear weather and night unchanged. Worked out from the captures: medians 82 to 88. Not compiled nor
-seen in the game when written.
+windows no brighter than before, clear weather and night unchanged.
+
+Seen in the game on 2 January 2027, mean brightness of the picture at 2 pm in the rain, of 255:
+
+| View | 2.5 and 1.4 | 4 and 1.9 | 5 and 2.3 | 10 pm |
+|---|---|---|---|---|
+| rue Émile-Zola, whole | 68 | 86 | 97 | 66 |
+| rue Émile-Zola, paving | 63 | 76 | 84 | 63 |
+| way into the square | 88 | 112 | 118 | 98 |
+| shop windows and ground | 61 | 70 | 80 | 87 |
+
+2.5 and 1.4, worked out from older captures, were not enough. 5 and 2.3 are the values since: 0.17 % of white pixels at most, as
+before. Storm was raised by as much and has not been looked at in the game.
 
 ### Lens of the picture
 
