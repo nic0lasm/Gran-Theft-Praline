@@ -156,7 +156,7 @@ inline int TakeOffLanes(GTPWalk::FGraph& G, const FLanes& Lanes, float Share = 0
 		for (std::size_t Index = 0; Index < Found; ++Index)
 		{
 			const GTPWalk::FEdge& On = G.Edges[Out[Index]];
-			const auto Near = [&E, &On, Beside](const GTPWalk::FPoint& A, const GTPWalk::FPoint& B) { return GTPWalk::Distance(E.Points.front(), A) < Beside && GTPWalk::Distance(E.Points.back(), B) < Beside; };
+			const auto Near = [&E, Beside](const GTPWalk::FPoint& A, const GTPWalk::FPoint& B) { return GTPWalk::Distance(E.Points.front(), A) < Beside && GTPWalk::Distance(E.Points.back(), B) < Beside; };
 			if (On.Kind == GTPWalk::EKind::Pedestrian && std::fabs(On.Width - E.Width) < 1.f && On.Length > 2.f * Beside && (Near(On.Points.front(), On.Points.back()) || Near(On.Points.back(), On.Points.front())))
 			{
 				Out.push_back(Id);
