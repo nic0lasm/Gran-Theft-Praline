@@ -112,6 +112,89 @@ inline bool IsInRoad(const FLanes& Lanes, const GTPWalk::FPoint& At, float Refug
 	return false;
 }
 
+/**
+ * Takes out of the graph the ways that lie on the lanes for (almost) all their length: a low quay, which passes under the
+ * street or below it, was put on the cars' lanes of the quay above, and people walked 190 m down the middle of the road. A
+ * pedestrian way comes as several lines side by side: with one of them on the lanes the others go too, they are of the same way
+ * (over the bank of the river, or a second time on the pavement). Crossings that then lead to no way go as well. They keep their
+ * number, with no length. Call right after Finalize, before GTPWalk::MergeNear. Returns how many ways were taken out.
+ */
+inline int TakeOffLanes(GTPWalk::FGraph& G, const FLanes& Lanes, float Share = 0.9f, float Shortest = 1500.f, float Beside = 1500.f)
+{
+	constexpr float Step = 100.f;
+	std::vector<std::size_t> Out;
+	const auto IsWay = [](const GTPWalk::FEdge& E) { return E.Points.size() >= 2 && E.Length > 1.f && (E.Kind == GTPWalk::EKind::Sidewalk || E.Kind == GTPWalk::EKind::Pedestrian); };
+	for (std::size_t Id = 0; Id < G.Edges.size(); ++Id)
+	{
+		const GTPWalk::FEdge& E = G.Edges[Id];
+		if (!IsWay(E) || E.Length < Shortest)
+		{
+			continue;
+		}
+		const int Looks = static_cast<int>(E.Length / Step);
+		const int Off = static_cast<int>((1.f - Share) * static_cast<float>(Looks));
+		int Clear = 0;
+		for (int Look = 0; Look < Looks && Clear <= Off; ++Look)
+		{
+			GTPWalk::FPoint Where, Unused;
+			GTPWalk::SampleEdge(E, (static_cast<float>(Look) + 0.5f) * Step, Where, Unused);
+			Clear += Lanes.IsOn(Where, 0.f) ? 0 : 1;
+		}
+		if (Clear <= Off)
+		{
+			Out.push_back(Id);
+		}
+	}
+	const std::size_t Found = Out.size();
+	for (std::size_t Id = 0; Id < G.Edges.size(); ++Id)
+	{
+		const GTPWalk::FEdge& E = G.Edges[Id];
+		if (E.Kind != GTPWalk::EKind::Pedestrian || !IsWay(E) || std::find(Out.begin(), Out.end(), Id) != Out.end())
+		{
+			continue;
+		}
+		for (std::size_t Index = 0; Index < Found; ++Index)
+		{
+			const GTPWalk::FEdge& On = G.Edges[Out[Index]];
+			const auto Near = [&E, &On, Beside](const GTPWalk::FPoint& A, const GTPWalk::FPoint& B) { return GTPWalk::Distance(E.Points.front(), A) < Beside && GTPWalk::Distance(E.Points.back(), B) < Beside; };
+			if (On.Kind == GTPWalk::EKind::Pedestrian && std::fabs(On.Width - E.Width) < 1.f && On.Length > 2.f * Beside && (Near(On.Points.front(), On.Points.back()) || Near(On.Points.back(), On.Points.front())))
+			{
+				Out.push_back(Id);
+				break;
+			}
+		}
+	}
+	const auto TakeOut = [&G](std::size_t Id)
+	{
+		GTPWalk::FEdge& E = G.Edges[Id];
+		E.Points = {E.Points.front(), E.Points.front()};
+		E.Length = 0.f;
+	};
+	std::vector<char> Left(G.NodeEdges.size(), 0);
+	for (const std::size_t Id : Out)
+	{
+		Left[static_cast<std::size_t>(G.Edges[Id].NodeA)] = Left[static_cast<std::size_t>(G.Edges[Id].NodeB)] = 1;
+		TakeOut(Id);
+	}
+	for (std::size_t Node = 0; Node < Left.size(); ++Node)
+	{
+		const std::vector<int>& Ways = G.NodeEdges[Node];
+		if (Left[Node] == 0 || std::any_of(Ways.begin(), Ways.end(), [&G, &IsWay](int Id) { return IsWay(G.Edges[static_cast<std::size_t>(Id)]); }))
+		{
+			continue;
+		}
+		for (const int Id : Ways)
+		{
+			TakeOut(static_cast<std::size_t>(Id));
+		}
+	}
+	if (!Out.empty())
+	{
+		G.Finalize();
+	}
+	return static_cast<int>(Out.size());
+}
+
 /** From the end of a lane to the start of the next, over the junction: this much of it for sure, whatever way the cars take. */
 constexpr float LinkHalf = 120.f;
 constexpr float LinkLongest = 5000.f;

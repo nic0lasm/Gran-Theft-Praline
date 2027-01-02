@@ -638,6 +638,11 @@ leur feu.
   un tel bout par un passage continue, et quand un même feu tient les deux rues, le bonhomme vert doit suffire pour les deux. Sur la
   vraie carte, 123 bords bougent et le temps passé à attendre au milieu d'une rue baisse de 84 %, sans plus de départs devant des
   voitures lancées ni d'attente plus longue. 0 : comme avant. Journal : `crowd: middle of the road: ...`.
+- *Pas le long des voies (`CrowdOffLanes`, 1).* La carte pose le quai bas du Rhône au niveau de la rue : une de ses trois lignes courait sur
+  194 m au milieu des voies du quai Jean Moulin, une autre au-dessus de la berge, où l'on voyait des gens 2,5 m plus bas que leurs
+  voisins. Un trottoir posé sur les voies pour les neuf dixièmes de sa longueur est retiré au démarrage, avec les lignes du même chemin à
+  côté (`GTPRoadway::TakeOffLanes`) : 7 sur la carte, 0,8 km sur 37, et rien n'est coupé du reste. 0 : comme avant. Journal :
+  `crowd: walkways on the lanes: ...`. Essai : `tools/pedestrians/roadway_test.cpp`.
 - L'un ou l'autre à 0 : comme avant. Journal : `crowd: the green man: ...` et `crowd: road sides: ...` au démarrage, `crowd: the lights:
   ...` toutes les 10 s ; « as it changed » doit rester près de 0.
 

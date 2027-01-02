@@ -625,6 +625,15 @@ int main(int Count, char** Values)
 			std::printf("cannot read them\n");
 			return 1;
 		}
+		GTPRoadway::FLanes OnCars;
+		for (const FLane& Each : Town)
+		{
+			for (size_t Point = 1; !Each.bInside && Point < Each.Points.size(); ++Point)
+			{
+				OnCars.Add(Each.Points[Point - 1], Each.Points[Point], Each.Half);
+			}
+		}
+		std::printf("     %d walkways on the lanes taken out\n", GTPRoadway::TakeOffLanes(G, OnCars));
 		MergeNear(G);
 		SplitNear(G);
 		JoinNear(G);

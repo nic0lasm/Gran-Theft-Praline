@@ -113,6 +113,19 @@ TStatId UGTPCrowdSubsystem::GetStatId() const
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UGTPCrowdSubsystem, STATGROUP_Tickables);
 }
 
+/** The lanes alone, without the links over the junctions. */
+static void AddDriven(const TArray<FGTPTrafficLane>& Lanes, GTPRoadway::FLanes& Driven)
+{
+	const auto Flat = [](const FVector& Point) { return GTPWalk::FPoint{static_cast<float>(Point.X), static_cast<float>(Point.Y)}; };
+	for (const FGTPTrafficLane& Lane : Lanes)
+	{
+		for (int32 Point = 1; Point < Lane.Points.Num(); ++Point)
+		{
+			Driven.Add(Flat(Lane.Points[Point - 1]), Flat(Lane.Points[Point]), 50.f * FMath::Max(Lane.WidthM, 2.5f));
+		}
+	}
+}
+
 void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
@@ -127,6 +140,22 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	if (FParse::Value(FCommandLine::Get(), TEXT("PedMass="), Override))
 	{
 		CrowdCount = FMath::Max(0, Override);
+	}
+	// A low quay put on the lanes of the street above: nobody walks there (CrowdOffLanes=0: as before).
+	int32 OffLanes = 1;
+	GTPCrowdSwitch::Read(TEXT("CrowdOffLanes"), OffLanes);
+	TArray<FGTPTrafficLane> CarLanes;
+	if (OffLanes != 0 && AGTPTrafficNetwork::ReadLanesCsv(AGTPTrafficNetwork::LanesFileFor(UGameplayStatics::GetCurrentLevelName(&InWorld, true)), CarLanes))
+	{
+		const double Began = FPlatformTime::Seconds();
+		GTPRoadway::FLanes Driven;
+		AddDriven(CarLanes, Driven);
+		const int32 TakenOut = GTPRoadway::TakeOffLanes(Graph, Driven);
+		GTP_TRACE(LogGTPCrowd, TEXT("crowd: walkways on the lanes: %d taken out, they lay on the cars' road for all their length or beside one that did; in %.1f ms"), TakenOut, (FPlatformTime::Seconds() - Began) * 1000.0);
+	}
+	else
+	{
+		GTP_TRACE(LogGTPCrowd, TEXT("crowd: walkways on the lanes: %s"), OffLanes != 0 ? TEXT("no lanes known") : TEXT("people walk there (CrowdOffLanes=0)"));
 	}
 	// People go somewhere (-CrowdPurpose=0: a way drawn at every corner, as before). The file has several ends of
 	// walkways for one corner, some not joined: made one first, or the way somewhere goes over the street and back.
@@ -1765,13 +1794,7 @@ void UGTPCrowdSubsystem::LoadRoadway(const FString& MapName, bool bFindSides)
 	{
 		// The lanes alone: the links over a junction go over its pavements where a road bends.
 		GTPRoadway::FLanes Driven;
-		for (const FGTPTrafficLane& Lane : Lanes)
-		{
-			for (int32 Point = 1; Point < Lane.Points.Num(); ++Point)
-			{
-				Driven.Add(Flat(Lane.Points[Point - 1]), Flat(Lane.Points[Point]), 50.f * FMath::Max(Lane.WidthM, 2.5f));
-			}
-		}
+		AddDriven(Lanes, Driven);
 		// Two carriageways with paint or a narrow strip between them are one road: people wait before it, not in the middle
 		// (CrowdMidRoad=0: wherever the walkway ends, as before).
 		GTPRoadSide::FSettings Sides;

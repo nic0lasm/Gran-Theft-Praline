@@ -584,6 +584,10 @@ the red man as soon as no car was within 12 m, and waited at the green one befor
   apart are now one road: the kerb is before the first (`GTPRoadSide::MoveKerbs`), whoever comes to such an end by a crossing goes on, and
   where one light holds both roads the green man has to last for both. On the real map 123 kerbs move and the time spent waiting in the
   middle of a road falls by 84 %, with as few steps before cars let go and no longer wait. 0: as before. Log: `crowd: middle of the road: ...`.
+- *Not along the lanes (`CrowdOffLanes`, 1).* The map lays the low quay of the Rhône at street level: one of its three lines ran 194 m down the
+  lanes of quai Jean Moulin, another over the bank, where people were seen 2.5 m lower than their neighbours. A walkway that lies on
+  the lanes for nine tenths of its length is taken out at the start, with the lines of the same way beside it (`GTPRoadway::TakeOffLanes`):
+  7 of the map, 0.8 of 37 km, and nothing is cut off. 0: as before. Log: `crowd: walkways on the lanes: ...`. Test: `tools/pedestrians/roadway_test.cpp`.
 - Either switch at 0: as before. Logs: `crowd: the green man: ...` and `crowd: road sides: ...` at the start, `crowd: the lights: ...`
   every 10 s; "as it changed" is to stay near 0.
 

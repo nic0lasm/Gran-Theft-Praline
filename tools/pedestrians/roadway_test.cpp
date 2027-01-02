@@ -251,8 +251,32 @@ static void Stop(const FGraph& G, const GTPRoadway::FLanes& Lanes, bool bNew, in
 	}
 }
 
+/** A low quay of three lines put over a street: gone, with what led only to it; the pavement and the way that crosses stay. */
+static void OffLanes()
+{
+	FGraph G;
+	GTPRoadway::FLanes Lanes;
+	Lanes.Add({0.f, -9000.f}, {0.f, 9000.f}, 175.f);
+	G.Edges.push_back(Straight(0, 1, {20.f, -5000.f}, {-20.f, 5000.f}, EKind::Pedestrian));
+	G.Edges.push_back(Straight(2, 3, {900.f, -5000.f}, {900.f, 5000.f}, EKind::Pedestrian));
+	G.Edges.push_back(Straight(4, 5, {400.f, -5200.f}, {400.f, 5200.f}, EKind::Sidewalk));
+	G.Edges.push_back(Straight(6, 4, {-3000.f, -5200.f}, {400.f, -5200.f}, EKind::Sidewalk));
+	G.Edges.push_back(Straight(0, 4, {20.f, -5000.f}, {400.f, -5200.f}, EKind::Crossing));
+	G.Edges.push_back(Straight(5, 7, {400.f, 5200.f}, {-400.f, 5200.f}, EKind::Crossing));
+	G.Edges.push_back(Straight(7, 8, {-400.f, 5200.f}, {-400.f, -4000.f}, EKind::Sidewalk));
+	G.Edges.push_back(Straight(9, 10, {5000.f, -5000.f}, {5000.f, 5000.f}, EKind::Pedestrian));
+	G.Finalize();
+	const int Taken = GTPRoadway::TakeOffLanes(G, Lanes);
+	const bool bGone = !G.IsValidEdge(0) && !G.IsValidEdge(1) && !G.IsValidEdge(4);
+	const bool bKept = G.IsValidEdge(2) && G.IsValidEdge(3) && G.IsValidEdge(5) && G.IsValidEdge(6) && G.IsValidEdge(7);
+	Check(Taken == 2 && bGone, "a low quay on the lanes: its lines and the crossing to them are gone", Taken);
+	Check(bKept, "the pavement, what crosses the road and a way further off stay", Taken);
+	Check(GTPRoadway::TakeOffLanes(G, Lanes) == 0, "a second time: nothing more", 0.0);
+}
+
 int main(int Count, char** Values)
 {
+	OffLanes();
 	GTPRoadway::FLanes Lanes;
 	Lanes.Add({-2500.f, 40.f}, {2500.f, 40.f}, 150.f);
 	Check(Lanes.IsOn({1234.f, 180.f}, 0.f) && !Lanes.IsOn({1234.f, 200.f}, 0.f) && Lanes.IsOn({1234.f, 200.f}, 40.f) && !Lanes.IsOn({1234.f, 180.f}, -30.f), "the side of a lane", 0.0);
@@ -317,6 +341,8 @@ int main(int Count, char** Values)
 			std::printf("cannot read them\n");
 			return 1;
 		}
+		const int Taken = GTPRoadway::TakeOffLanes(G, Town);
+		Check(Taken < 12, "the map: few walkways lie on the lanes", Taken);
 		MergeNear(G);
 		SplitNear(G);
 		JoinNear(G);
