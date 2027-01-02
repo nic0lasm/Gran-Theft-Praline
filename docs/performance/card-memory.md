@@ -32,10 +32,17 @@ Twice a second, the game compares what Windows allows it with what it uses.
 
 | State | What it does |
 |---|---|
-| under 600 MB free | the textures are allowed less, 300 MB at most at a time, every two seconds at most. Never less than what the pictures ask for and 100 MB more, nor than 900 MB |
+| under 600 MB free | the textures are allowed less, 300 MB at most at a time, every four seconds at most. Never less than what the pictures ask for and 100 MB more, nor than 900 MB |
 | under 400 MB free | the same, every second, and down to 85 % of what the pictures ask for: a softer texture rather than a stutter |
-| over 900 MB free for 20 s | 100 MB more, up to the setting of the project |
-| over 750 MB free for 6 s, the pictures asking for more than they get | 100 MB more |
+| over 900 MB free for a minute | 100 MB more, up to the setting of the project |
+| over 750 MB free for 20 s, the pictures asking for more than they get | 100 MB more |
+
+For five minutes after a cut, the textures stay under what they had when the room
+ran short. In three missions of twenty minutes on 2 January 2027 (version 5a456d01,
+with 2 s, 20 s, 6 s and no such wait), the setting went down and up 19 to 30 times:
+a street goes from plenty to short within a minute. The same courses of memory,
+played again outside the game: 24 to 33 changes before, 6 to 9 now, and never less
+than 470 MB free.
 
 What Windows allows goes down when another program takes more. No other program is
 touched. `-CardRoom=0`: as before. `-CardRoom=MB`: another room kept free.
@@ -45,12 +52,14 @@ touched. `-CardRoom=0`: as before. `-CardRoom=MB`: another room kept free.
 1. The log: `card memory: textures 1800 -> 1650 MB (short of room); ...` at each
    change, and a line every 30 s with the least room there was.
 2. `-CardAllowed=6300`: the game behaves as if Windows allowed it 6300 MB at most.
-   Expected within ten seconds: cuts, then the memory used goes down with them,
+   Expected within twenty seconds: cuts, then the memory used goes down with them,
    and nothing that goes up and down in turn.
 3. The mission where it was seen, and the walk of ten minutes, with and without
    `-CardRoom=0`: free room (`GPUMem/LocalBudgetMB` less `GPUMem/LocalUsedMB` in the
    engine's CSV profile), pictures over 33 ms.
 4. By eye, near a shop front and a passer-by, after a cut: as sharp as before.
 
-Written and tried outside the engine (`tools/performance/card_room_test`); not
-measured in the game when this page was written.
+First figures in the game (2 January 2027, missions by day), pictures over 20 ms on
+the card for 1000: 33.4 in 88af908e, 6.4 with the same version held at 1300 MB, 1.7
+to 1.9 in 5a456d01 with this. The runs are not identical. The five minutes' wait was
+tried outside the engine only (`tools/performance/card_room_test`).

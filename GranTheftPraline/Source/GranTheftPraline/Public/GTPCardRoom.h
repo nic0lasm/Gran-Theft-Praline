@@ -27,15 +27,19 @@ struct FRules
 	/** Above what the pictures ask for, always left to the textures; in a hurry, this part of what they ask for. */
 	float Spare = 100.f;
 	float HurryPart = 0.85f;
-	/** What a cut gives back comes within this time (s): the next one waits for it, in a hurry half as long. */
-	float Settle = 2.f;
+	/** What a cut gives back comes within this time (s): the next one waits for it, less in a hurry. */
+	float Settle = 4.f;
+	float SettleHurry = 1.f;
 	/** Room from which the textures are allowed more, for how long it lasted (s), and how much more each time. */
 	float EaseFrom = 900.f;
-	float EaseAfter = 20.f;
+	float EaseAfter = 60.f;
 	float EaseStep = 100.f;
 	/** The same while the pictures ask for more than the textures are allowed: sooner. */
 	float AskedFrom = 750.f;
-	float AskedAfter = 6.f;
+	float AskedAfter = 20.f;
+	/** For this long after a cut (s), they stay under what they had when the room ran short: a street goes back and forth
+	 *  between plenty and short within a minute, and what they had then would only be taken back again. */
+	float Hold = 300.f;
 };
 
 enum class EWhy
@@ -57,6 +61,8 @@ struct FState
 	float Pool = 0.f;
 	float Whole = 0.f;
 	float SinceCut = 1000.f;
+	/** What they had when the last cut was made. */
+	float Short = 0.f;
 	float Eased = 0.f;
 };
 
@@ -94,7 +100,7 @@ inline EWhy Step(const FRules& Rules, FState& State, float Seconds, float Allowe
 	{
 		State.Eased = 0.f;
 		const bool bHurry = Room < Rules.Hurry;
-		if (State.SinceCut < (bHurry ? 0.5f * Rules.Settle : Rules.Settle))
+		if (State.SinceCut < (bHurry ? Rules.SettleHurry : Rules.Settle))
 		{
 			return EWhy::Nothing;
 		}
@@ -107,12 +113,15 @@ inline EWhy Step(const FRules& Rules, FState& State, float Seconds, float Allowe
 		const int Steps = static_cast<int>((Rules.KeepFree + Rules.Further - Room) / Rules.Step) + 1;
 		float Cut = static_cast<float>(Steps) * Rules.Step;
 		Cut = Cut < Rules.MostAtOnce ? Cut : Rules.MostAtOnce;
+		State.Short = State.Pool;
 		State.Pool = State.Pool - Cut > Low ? State.Pool - Cut : Low;
 		State.SinceCut = 0.f;
 		return bHurry ? EWhy::Hurry : EWhy::Less;
 	}
+	const float More = State.Pool + Rules.EaseStep < State.Whole ? State.Pool + Rules.EaseStep : State.Whole;
+	const bool bHeld = State.SinceCut < Rules.Hold && More >= State.Short;
 	const bool bAsked = Asked > State.Pool;
-	if (Room < (bAsked ? Rules.AskedFrom : Rules.EaseFrom) || State.Whole - State.Pool < 1.f)
+	if (bHeld || Room < (bAsked ? Rules.AskedFrom : Rules.EaseFrom) || State.Whole - State.Pool < 1.f)
 	{
 		State.Eased = 0.f;
 		return EWhy::Nothing;
@@ -123,7 +132,7 @@ inline EWhy Step(const FRules& Rules, FState& State, float Seconds, float Allowe
 		return EWhy::Nothing;
 	}
 	State.Eased = 0.f;
-	State.Pool = State.Pool + Rules.EaseStep < State.Whole ? State.Pool + Rules.EaseStep : State.Whole;
+	State.Pool = More;
 	return EWhy::More;
 }
 }

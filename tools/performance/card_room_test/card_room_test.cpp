@@ -112,8 +112,8 @@ int main()
 	const auto JamAsked = [](float T) { return T > 62.f && T < 110.f ? 1000.f : 750.f; };
 	{
 		const auto Allowed = [](float) { return 6800.f; };
-		const FResult Off = Run("caught between cars", false, 300.f, JamOther, JamAsked, Allowed);
-		const FResult On = Run("caught between cars", true, 300.f, JamOther, JamAsked, Allowed);
+		const FResult Off = Run("caught between cars", false, 900.f, JamOther, JamAsked, Allowed);
+		const FResult On = Run("caught between cars", true, 900.f, JamOther, JamAsked, Allowed);
 		CHECK(Off.Least < 50.f);
 		CHECK(On.Under300 <= 2.f);
 		CHECK(On.Under400 <= 4.f);
@@ -127,7 +127,7 @@ int main()
 		const auto Other = [](float T) { return 4300.f + Wave(T, 13.f, 30.f); };
 		const auto Asked = [](float) { return 750.f; };
 		const auto Allowed = [](float T) { return T > 60.f && T < 120.f ? 6300.f : 7000.f; };
-		const FResult On = Run("another program takes 700 MB", true, 500.f, Other, Asked, Allowed);
+		const FResult On = Run("another program takes 700 MB", true, 900.f, Other, Asked, Allowed);
 		CHECK(On.Under300 <= 3.f);
 		CHECK(On.PoolAtEnd >= 1700.f);
 		CHECK(On.BackAndForth == 0);
@@ -139,8 +139,20 @@ int main()
 		const auto Allowed = [](float) { return 6700.f; };
 		const FResult On = Run("much asked for, a full card", true, 200.f, Other, Asked, Allowed);
 		CHECK(On.LeastPool >= 0.85f * 1400.f - 1.f);
-		CHECK(On.Short < 90.f);
+		CHECK(On.Short < 110.f);
 		CHECK(On.PoolAtEnd >= 1400.f);
+	}
+	// Missions of twenty minutes on 2 January 2027: streets with plenty of room and streets short of it, in turn, every
+	// minute or two. What is given back after one is not given again for the next to take.
+	{
+		const auto Other = [](float T) { return 4600.f + Wave(T, 190.f, 330.f) + Wave(T, 41.f, 70.f); };
+		const auto Asked = [](float T) { return Wave(T, 260.f, 1.f) > 0.6f ? 1500.f : 780.f; };
+		const FResult Off = Run("missions, twenty minutes", false, 1200.f, Other, Asked, WalkAllowed);
+		const FResult On = Run("missions, twenty minutes", true, 1200.f, Other, Asked, WalkAllowed);
+		CHECK(Off.Under400 > 200.f);
+		CHECK(On.Under400 <= 2.f);
+		CHECK(On.Cuts + On.Rises <= 12);
+		CHECK(On.BackAndForth == 0);
 	}
 	// Plenty of room: nothing changes.
 	{
