@@ -40,7 +40,8 @@ enum class EObjectiveType
 	 * shaken them off by himself. hide_exit=<zone>: where he comes out again, at the wheel, behind the dark picture.
 	 * With hide_near_m: or held up that near to it for hide_near_s seconds, or come in on foot with the vehicle left that near
 	 * (afoot_near_hint is what to do then): it is fetched, said by done_hideout_near.
-	 * clear_m: the traffic keeps off the lanes that lead there, over that many metres (AGTPTrafficNetwork::KeepClearBefore).
+	 * clear_m: the traffic keeps off the lanes that lead there, over that many metres, and off the whole way there from the
+	 * vehicle (AGTPTrafficNetwork::KeepClearBefore); clear_to=<zone> with it on the objectives before: already then.
 	 */
 	LoseWanted,
 	/** Come to somebody in a zone, on foot, and hear the lines of dialogue=<id> to their end (GTPDialogue.h). */
@@ -408,7 +409,7 @@ inline void LoadTables(const std::string& MissionsCsv, const std::string& Object
 			{
 				Out.Errors.push_back("objectives: " + Mission.Id + "#" + std::to_string(Objective.Index) + ": unknown zone '" + Objective.Target + "'");
 			}
-			for (const char* Key : {"search_zone", "hideout", "hide_exit"})
+			for (const char* Key : {"search_zone", "hideout", "hide_exit", "clear_to"})
 			{
 				const std::string Zone = Objective.ParamStr(Key);
 				if (!Zone.empty() && !Out.FindZone(Zone))

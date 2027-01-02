@@ -365,9 +365,13 @@ void UGTPWantedComponent::BeginPlay()
 	int32 ArrestStill = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("ArrestStill="), ArrestStill);
 	State.SetMustGiveUp(ArrestStill != 0);
-	int32 WheelArrest = 1;
+	int32 WheelArrest = 2;
 	FParse::Value(FCommandLine::Get(), TEXT("WheelArrest="), WheelArrest);
 	State.SetWheelTime(WheelArrest != 0);
+	if (WheelArrest == 1)
+	{
+		State.SetAnyDoor();
+	}
 	int32 CrashFault = 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CrashFault="), CrashFault);
 	if (CrashFault == 0)
@@ -375,7 +379,8 @@ void UGTPWantedComponent::BeginPlay()
 		State.SetForgetSeconds(0.f); // with the old rule of the touches (GTPCarCrash.h)
 	}
 	GTP_TRACE(LogGTPWanted, TEXT("wanted: on foot the police arrest %s"), ArrestStill != 0 ? TEXT("a player who stands still without a fight, or lies there") : TEXT("a player within 7 m whatever he does"));
-	GTP_TRACE(LogGTPWanted, TEXT("wanted: at the wheel the police arrest %s"), WheelArrest != 0 ? TEXT("a player stopped for 6 s with an officer at the door, 20 s with a car beside him") : TEXT("a player stopped for 3 s within 7 m"));
+	GTP_TRACE(LogGTPWanted, TEXT("wanted: at the wheel the police arrest %s"), WheelArrest == 1 ? TEXT("a player stopped for 6 s with an officer at the door, 20 s with a car beside him")
+		: WheelArrest != 0 ? TEXT("a player stopped for 12 s with an officer at the driver's door, 20 s with the police beside him, not while he struggles") : TEXT("a player stopped for 3 s within 7 m"));
 	BindCombat();
 }
 
@@ -672,6 +677,7 @@ void UGTPWantedComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	State.Tick(DeltaTime, bHold, bHiding ? HiddenSearchRate : 1.f);
 	const bool bBusted = State.UpdateArrest(DeltaTime, Look);
 	// Said as long as it goes on: how long he has to drive on or to get out.
+	bAtTheDoor = State.IsAtTheDoor(Look);
 	WheelArrestLeft = !Look.bOnFoot && State.GetSettings().bWheelTime && State.GetArrestProgress() > 0.f && bGivesUp && State.IsPoliceClose(Look) ? State.GetArrestSecondsLeft(Look) : 0.f;
 	// On foot he is told to stop as soon as they are on him, though he runs: standing still is then his to choose.
 	const bool bOnTopOfHim = State.GetArrestProgress() > 0.f || (Look.bOnFoot && State.IsPoliceClose(Look));
@@ -689,8 +695,8 @@ void UGTPWantedComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	}
 	if (bBusted)
 	{
-		GTP_TRACE(LogGTPWanted, TEXT("wanted: arrest: %s at %.0f km/h, police %.1f m away, officer on foot %.1f m (with no round left: %.1f m, -1 = none), last aim, shot or blow %.0f s before, %d star(s)"),
-			!Look.bOnFoot ? TEXT("at the wheel") : Look.bDown ? TEXT("lying down") : TEXT("on foot"), Look.PlayerSpeedKmh, Nearest, Look.NearestOfficerMetres, Look.NearestEmptyHandedMetres, FMath::Min(Look.SinceFight, 999.f), StarsBefore);
+		GTP_TRACE(LogGTPWanted, TEXT("wanted: arrest: %s at %.0f km/h, police %.1f m away, officer on foot %.1f m, %.1f m from his door (with no round left: %.1f m, -1 = none), last aim, shot or blow %.0f s before, %d star(s)"),
+			!Look.bOnFoot ? TEXT("at the wheel") : Look.bDown ? TEXT("lying down") : TEXT("on foot"), Look.PlayerSpeedKmh, Nearest, Look.NearestOfficerMetres, Look.OfficerToDoorMetres, Look.NearestEmptyHandedMetres, FMath::Min(Look.SinceFight, 999.f), StarsBefore);
 		OnBusted();
 	}
 	else if (StarsBefore > 0 && State.GetStars() == 0)
@@ -706,6 +712,9 @@ FGTPArrestLook UGTPWantedComponent::LookAtArrest(APawn* Pawn, float NearestMetre
 	Look.NearestPoliceMetres = NearestMetres;
 	const AGTPVehicle* Vehicle = Cast<AGTPVehicle>(Pawn);
 	Look.bOnFoot = Vehicle == nullptr;
+	Look.X = static_cast<float>(Pawn->GetActorLocation().X) * WantedCmToM;
+	Look.Y = static_cast<float>(Pawn->GetActorLocation().Y) * WantedCmToM;
+	const FVector Door = Vehicle ? Vehicle->GetDriverDoor() : FVector::ZeroVector;
 	Look.PlayerSpeedKmh = Vehicle ? FMath::Abs(Vehicle->GetSpeedKmh()) : static_cast<float>(Pawn->GetVelocity().Size2D()) * 0.036f;
 	if (Look.bOnFoot)
 	{
@@ -728,6 +737,11 @@ FGTPArrestLook UGTPWantedComponent::LookAtArrest(APawn* Pawn, float NearestMetre
 		{
 			const float Metres = static_cast<float>(FVector::Dist(Officer->GetActorLocation(), Pawn->GetActorLocation())) * WantedCmToM;
 			Look.NearestOfficerMetres = Look.NearestOfficerMetres < 0.f ? Metres : FMath::Min(Look.NearestOfficerMetres, Metres);
+			if (Vehicle)
+			{
+				const float ToDoor = static_cast<float>(FVector::Dist2D(Officer->GetActorLocation(), Door)) * WantedCmToM;
+				Look.OfficerToDoorMetres = Look.OfficerToDoorMetres < 0.f ? ToDoor : FMath::Min(Look.OfficerToDoorMetres, ToDoor);
+			}
 			if (Officer->IsEmptyHanded())
 			{
 				Look.NearestEmptyHandedMetres = Look.NearestEmptyHandedMetres < 0.f ? Metres : FMath::Min(Look.NearestEmptyHandedMetres, Metres);

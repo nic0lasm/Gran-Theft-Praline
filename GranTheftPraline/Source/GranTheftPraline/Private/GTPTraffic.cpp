@@ -2728,7 +2728,7 @@ bool AGTPTrafficNetwork::IsLaneShut(int32 Lane) const
 	}, GetWorld()->GetTimeSeconds());
 }
 
-void AGTPTrafficNetwork::KeepClearBefore(const FVector& Place, float Metres)
+void AGTPTrafficNetwork::KeepClearBefore(const FVector& Place, float Metres, int32 FromLane)
 {
 	static const bool bClears = []()
 	{
@@ -2737,20 +2737,21 @@ void AGTPTrafficNetwork::KeepClearBefore(const FVector& Place, float Metres)
 		return Switch != 0;
 	}();
 	const float Wanted = bClears ? FMath::Max(Metres, 0.f) : 0.f;
-	if (Wanted == ClearMetres && (Wanted <= 0.f || Place.Equals(ClearPlace, 1.0)))
+	if (Wanted == ClearMetres && (Wanted <= 0.f || (Place.Equals(ClearPlace, 1.0) && FromLane == ClearFrom)))
 	{
 		return;
 	}
-	if (ClearLanes.Num() > 0)
+	if (ClearLanes.Num() > 0 && Wanted <= 0.f)
 	{
 		GTP_TRACE(LogGTPTraffic, TEXT("traffic: %d lane(s) no longer kept clear, %d car(s) taken off them out of sight"), ClearLanes.Num(), TakenOffClearLanes);
 	}
 	ClearLanes.Reset();
 	ClearPlace = Place;
 	ClearMetres = Wanted;
-	TakenOffClearLanes = 0;
+	ClearFrom = FromLane;
 	if (Wanted <= 0.f)
 	{
+		TakenOffClearLanes = 0;
 		return;
 	}
 	std::vector<GTPClearWay::FLane> Ways(static_cast<size_t>(Lanes.Num()));
@@ -2783,7 +2784,21 @@ void AGTPTrafficNetwork::KeepClearBefore(const FVector& Place, float Metres)
 		ClearLanes.Add(Lane);
 		Names += FString::Printf(TEXT(" %d"), Lane);
 	}
-	GTP_TRACE(LogGTPTraffic, TEXT("traffic: %d lane(s) kept clear over %.0f m before %s:%s"), ClearLanes.Num(), Wanted, *Place.ToCompactString(), *Names);
+	FString WayNames;
+	if (At != INDEX_NONE && Lanes.IsValidIndex(FromLane))
+	{
+		const auto GoalMetres = [At](int Lane) -> float { return Lane == At ? 0.f : 1.e9f; };
+		ClearLanes.Add(FromLane);
+		WayNames = FString::Printf(TEXT(" %d"), FromLane);
+		for (const int Lane : GTPLaneRoute::Toward(FromLane, Lanes.Num(), GoalMetres(FromLane), [this](int Of) -> const TArray<int32>& { return Lanes[Of].Next; },
+			[&Ways](int Of) -> float { return Ways[static_cast<size_t>(Of)].Metres; }, GoalMetres))
+		{
+			ClearLanes.Add(Lane);
+			WayNames += FString::Printf(TEXT(" %d"), Lane);
+		}
+	}
+	GTP_TRACE(LogGTPTraffic, TEXT("traffic: %d lane(s) kept clear over %.0f m before %s:%s; on the way there:%s"), ClearLanes.Num(), Wanted, *Place.ToCompactString(), *Names,
+		WayNames.IsEmpty() ? TEXT(" not known") : *WayNames);
 }
 
 void AGTPTrafficNetwork::CountCarsOnLanes(TArray<int32>& Out) const
@@ -4226,7 +4241,9 @@ void AGTPTrafficNetwork::Tick(float DeltaSeconds)
 		const bool bGaveUp = AIDriver && AIDriver->GivesLaneUp() && Player && FVector::Dist2D(Car->GetActorLocation(), Player->GetActorLocation()) > 1500.0;
 		// On a lane that is kept clear (KeepClearBefore).
 		const bool bInTheWay = AIDriver && IsKeptClear(AIDriver->GetLane()) && Player && FVector::Dist2D(Car->GetActorLocation(), Player->GetActorLocation()) > 1500.0;
-		if (bEndedFar || ((bFar || bStuck || bOverturned || bGaveUp || bInTheWay) && !IsSeenByPlayer(Car->GetActorLocation())))
+		// Far ahead of him a queue there goes though he sees it: he comes fast, and it would hold him.
+		const bool bQueuesFar = bInTheWay && AIDriver->GetStoppedTime() > 1.f && FVector::Dist2D(Car->GetActorLocation(), Player->GetActorLocation()) > 12000.0;
+		if (bEndedFar || bQueuesFar || ((bFar || bStuck || bOverturned || bGaveUp || bInTheWay) && !IsSeenByPlayer(Car->GetActorLocation())))
 		{
 			TakenOffClearLanes += bInTheWay ? 1 : 0;
 			if (bOverturned)

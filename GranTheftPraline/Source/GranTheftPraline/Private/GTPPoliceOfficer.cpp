@@ -13,6 +13,7 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "GTPDoorWalk.h"
 #include "GTPHealth.h"
 #include "GTPLog.h"
 #include "GTPSkinMatch.h"
@@ -520,6 +521,22 @@ void AGTPPoliceOfficer::Tick(float DeltaSeconds)
 		Goal = FVector(To.X, To.Y, Goal.Z);
 	}
 
+	// A car that stands: to the driver's door, every other one of them; the others stay beside it.
+	const AGTPVehicle* HisCar = Cast<AGTPVehicle>(Pawn);
+	const bool bToTheDoor = bSees && HisCar && SlotIndex % 2 == 0 && Distance < 1500.f && Wanted->DoesPlayerGiveUp() && Wanted->GoToTheDoor();
+	if (bToTheDoor)
+	{
+		const USkeletalMesh* Body = HisCar->GetMesh() ? HisCar->GetMesh()->GetSkeletalMeshAsset() : nullptr;
+		const FVector Size = Body ? Body->GetBounds().BoxExtent : FVector(220.0, 90.0, 80.0);
+		const FTransform Frame(FRotator(0.f, HisCar->GetActorRotation().Yaw, 0.f), Player);
+		const FVector Mine = Frame.InverseTransformPosition(Here);
+		const FVector Door = Frame.InverseTransformPosition(HisCar->GetDriverDoor());
+		const GTPDoorWalk::FPoint To = GTPDoorWalk::Next({static_cast<float>(Size.X) * 0.01f, static_cast<float>(Size.Y) * 0.01f, 0.6f},
+			{static_cast<float>(Mine.X) * 0.01f, static_cast<float>(Mine.Y) * 0.01f}, {static_cast<float>(Door.X) * 0.01f, static_cast<float>(Door.Y) * 0.01f});
+		Goal = Frame.TransformPosition(FVector(To.X * 100.0, To.Y * 100.0, 0.0));
+		Goal.Z = Player.Z;
+	}
+
 	// Close in until about two metres, then hold (the arrest is the wanted component's, by proximity). A man he shoots
 	// at he shoots from further, and comes up to him once he gives up.
 	const bool bEmpty = IsEmptyHanded();
@@ -534,7 +551,7 @@ void AGTPPoliceOfficer::Tick(float DeltaSeconds)
 		GTP_TRACE(LogTemp, TEXT("police: officer has nothing left to shoot with, %.0f m away: goes to seize him (slot %d/%d)"), Distance * 0.01f, SlotIndex, SlotCount);
 	}
 	const bool bShoots = bSees && !bEmpty && GTPPoliceTactics::ShootsOnSight(Tactics, Stars, Wanted->IsPlayerAggressive());
-	const bool bFar = FVector::Dist2D(Here, Goal) > GTPPoliceTactics::HoldRange(Tactics, bShoots, Wanted->DoesPlayerGiveUp(), bHoldsFire, bSees && bEmpty);
+	const bool bFar = FVector::Dist2D(Here, Goal) > (bToTheDoor ? 60.f : GTPPoliceTactics::HoldRange(Tactics, bShoots, Wanted->DoesPlayerGiveUp(), bHoldsFire, bSees && bEmpty));
 	bHoldsFire = bShoots && !bFar;
 	if (bFar)
 	{

@@ -312,7 +312,8 @@ void AGTPHUD::DrawWanted(float Scale)
 	if ((Wanted->GetWarningTime() > 0.f || WheelLeft > 0.f) && Wanted->GetBustedBannerTime() <= 0.f)
 	{
 		const FText Warning = WheelLeft > 0.f
-			? FText::FromString(FString::Printf(TEXT("POLICE ! REPARTEZ OU DESCENDEZ : ARRESTATION DANS %d S"), FMath::CeilToInt(WheelLeft)))
+			? FText::FromString(FString::Printf(TEXT("%s %d S"), Wanted->IsDoorBeingOpened() ? TEXT("DÉGAGEZ OU DESCENDEZ, ILS OUVRENT LA PORTIÈRE :")
+				: TEXT("POLICE ! REPARTEZ OU DESCENDEZ : ARRESTATION DANS"), FMath::CeilToInt(WheelLeft)))
 			: FText::FromString(TEXT("POLICE ! NE BOUGEZ PLUS !"));
 		const float FontHeight = FMath::Max(1.f, static_cast<float>(MeasureText(Font, FText::FromString(TEXT("Ag")), 1.f).Y));
 		const float TextScale = 36.f * Scale / FontHeight;

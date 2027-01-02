@@ -378,8 +378,24 @@ void UGTPMissionSubsystem::KeepWayClear()
 		return;
 	}
 	GTPMission::FObjective Objective;
-	const GTPMission::FZone* Hideout = GetObjective(Objective) ? Tables.FindZone(Runner->HideoutAhead()) : nullptr;
-	Network->KeepClearBefore(Hideout ? ToCm(Hideout->X, Hideout->Y) : FVector::ZeroVector, Hideout ? Objective.Param("clear_m", 0.f) : 0.f);
+	const bool bObjective = GetObjective(Objective);
+	// Before he has the car: from where it waits for him, so that the streets have emptied out of his sight by then.
+	const std::string Later = bObjective ? Objective.ParamStr("clear_to") : std::string();
+	const GTPMission::FZone* Hideout = bObjective ? Tables.FindZone(Later.empty() ? Runner->HideoutAhead() : Later) : nullptr;
+	if (!Hideout)
+	{
+		WayFromLane = INDEX_NONE;
+		Network->KeepClearBefore(FVector::ZeroVector, 0.f);
+		return;
+	}
+	const AGTPVehicle* From = Later.empty() ? BoundVehicle.Get() : MissionCar.Get();
+	int32 Lane = INDEX_NONE;
+	int32 Point = 0;
+	if (From && Network->FindNearestLane(From->GetActorLocation(), static_cast<float>(From->GetActorRotation().Yaw), 1200.f, Lane, Point))
+	{
+		WayFromLane = Lane;
+	}
+	Network->KeepClearBefore(ToCm(Hideout->X, Hideout->Y), Objective.Param("clear_m", 0.f), WayFromLane);
 }
 
 void UGTPMissionSubsystem::BringOut(AGTPVehicle& Car, const FString& ZoneId)

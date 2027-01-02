@@ -119,6 +119,8 @@ public:
 
 	/** At the wheel, stopped, the police on him: seconds he has left to drive on or to get out; 0 otherwise. */
 	float GetWheelArrestLeft() const { return WheelArrestLeft; }
+	/** An officer is at his door meanwhile. */
+	bool IsDoorBeingOpened() const { return bAtTheDoor; }
 
 	/** Seconds left of the "arrested" banner, 0 when not shown. */
 	UFUNCTION(BlueprintPure, Category = "Wanted")
@@ -169,6 +171,8 @@ public:
 
 	/** On foot he stands still without a fight, or he lies there: the officers come up to him (-ArrestStill=0: always). */
 	bool DoesPlayerGiveUp() const { return bGivesUp; }
+	/** The officers go to the driver's door of a car that stands (-WheelArrest=1 and 0: near the car, as before). */
+	bool GoToTheDoor() const { return State.GetSettings().bWheelTime && State.GetSettings().bDriversDoor; }
 
 	/** The police are told where the player is for DispatchSeconds (a scripted jump, a radio call). */
 	void CallPolice() { DispatchLeft = DispatchSeconds; }
@@ -308,6 +312,7 @@ private:
 	bool bGivesUp = false;
 	float WarningLeft = 0.f;
 	float WheelArrestLeft = 0.f;
+	bool bAtTheDoor = false;
 	bool bDeadNow = false;
 };
 

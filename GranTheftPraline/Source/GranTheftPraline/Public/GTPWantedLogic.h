@@ -12,7 +12,9 @@
 //   runner arrests him too.
 // - At the wheel, his car stopped: longer, so that a driver held up in a queue
 //   has the time to drive on or to get out. WheelSeconds with an officer at the
-//   door, WheelCarSeconds with only a police car within ArrestRange.
+//   driver's door, WheelCarSeconds with the police only within ArrestRange. While
+//   the car gets anywhere, or shoves what holds it up, nobody opens its door
+//   (FGTPWheelStruggle).
 
 #include <algorithm>
 
@@ -63,7 +65,10 @@ struct FGTPWantedSettings
 	float ArrestSeconds = 3.f;
 	/** At the wheel: an officer at the door is this near (m) to the middle of the car; how long it then takes, and with a car alone (s). */
 	float DoorRange = 3.5f;
-	float WheelSeconds = 6.f;
+	float WheelSeconds = 12.f;
+	/** The officer has to be this near (m) to the driver's door itself, and a car that struggles is not opened. False: DoorRange, whatever the car does (as until 2 January). */
+	bool bDriversDoor = true;
+	float DoorReach = 1.8f;
 	float WheelCarSeconds = 20.f;
 	/** Faster than this he drives: at a crawl in a queue he is not told to drive on while he does. */
 	float WheelMaxSpeedKmh = 5.f;
@@ -101,6 +106,71 @@ struct FGTPArrestLook
 	float NearestEmptyHandedMetres = -1.f;
 	/** The nearest officer on foot who can still act (m); negative: none. */
 	float NearestOfficerMetres = -1.f;
+	/** The same, to the driver's door of his car (m); negative: none. */
+	float OfficerToDoorMetres = -1.f;
+	/** Where he is (m). */
+	float X = 0.f;
+	float Y = 0.f;
+};
+
+/**
+ * Does a car held up with the police on it still move? Anything more than the shaking of a car that stands counts, the
+ * shoves at the car ahead too; but at one place that helps only so long, or he would rock there for ever.
+ */
+struct FGTPWheelStruggle
+{
+	/** It moved if it is this far (m) from where it was, this lately (s). */
+	float StepMetres = 0.4f;
+	float LatelySeconds = 0.7f;
+	/** That helps for so long (s) until he has got this far (m). */
+	float HelpsSeconds = 15.f;
+	float PlaceMetres = 8.f;
+
+	void Reset()
+	{
+		bKnown = false;
+		SinceMoved = 1000.f;
+		Struggled = 0.f;
+	}
+
+	/** True while it moves. */
+	bool Step(float DeltaSeconds, float X, float Y)
+	{
+		if (!bKnown)
+		{
+			bKnown = true;
+			StepX = PlaceX = X;
+			StepY = PlaceY = Y;
+			return false;
+		}
+		SinceMoved += DeltaSeconds;
+		if (IsFrom(StepX, StepY, X, Y, StepMetres))
+		{
+			StepX = X;
+			StepY = Y;
+			SinceMoved = 0.f;
+		}
+		if (IsFrom(PlaceX, PlaceY, X, Y, PlaceMetres))
+		{
+			PlaceX = X;
+			PlaceY = Y;
+			Struggled = 0.f;
+		}
+		const bool bMoves = SinceMoved < LatelySeconds && Struggled < HelpsSeconds;
+		Struggled += bMoves ? DeltaSeconds : 0.f;
+		return bMoves;
+	}
+
+private:
+	static bool IsFrom(float AX, float AY, float BX, float BY, float Metres) { return (AX - BX) * (AX - BX) + (AY - BY) * (AY - BY) >= Metres * Metres; }
+
+	bool bKnown = false;
+	float StepX = 0.f;
+	float StepY = 0.f;
+	float PlaceX = 0.f;
+	float PlaceY = 0.f;
+	float SinceMoved = 1000.f;
+	float Struggled = 0.f;
 };
 
 enum class EGTPWantedPhase
@@ -220,6 +290,13 @@ public:
 		return !Settings.bMustGiveUp || Look.bDown || (Look.PlayerSpeedKmh < Settings.StillKmh && Look.SinceFight >= Settings.QuietSeconds);
 	}
 
+	/** An officer on foot is at his door. */
+	bool IsAtTheDoor(const FGTPArrestLook& Look) const
+	{
+		const float Metres = Settings.bDriversDoor ? Look.OfficerToDoorMetres : Look.NearestOfficerMetres;
+		return !Look.bOnFoot && Metres >= 0.f && Metres <= (Settings.bDriversDoor ? Settings.DoorReach : Settings.DoorRange);
+	}
+
 	/** How long the whole arrest takes as he is now (s). */
 	float SecondsToArrest(const FGTPArrestLook& Look) const
 	{
@@ -227,7 +304,7 @@ public:
 		{
 			return Settings.ArrestSeconds;
 		}
-		return Look.NearestOfficerMetres >= 0.f && Look.NearestOfficerMetres <= Settings.DoorRange ? Settings.WheelSeconds : Settings.WheelCarSeconds;
+		return IsAtTheDoor(Look) ? Settings.WheelSeconds : Settings.WheelCarSeconds;
 	}
 
 	/** Seconds left before the arrest if nothing changes, for the warning on the screen. */
@@ -242,11 +319,20 @@ public:
 			Arrest = std::min(Arrest, Settings.KeptOnFoot);
 		}
 		bWasOnFoot = Look.bOnFoot;
+		bool bStruggles = false;
+		if (Look.bOnFoot || !Settings.bWheelTime || !Settings.bDriversDoor || !IsPoliceClose(Look))
+		{
+			Struggle.Reset();
+		}
+		else
+		{
+			bStruggles = Struggle.Step(DeltaSeconds, Look.X, Look.Y);
+		}
 		// Seized though he runs: by anybody while the police do not shoot, by an officer with no round left at any level.
 		const bool bSeized = Look.NearestEmptyHandedMetres >= 0.f && Look.NearestEmptyHandedMetres <= Settings.TouchRange;
 		const bool bHeld = Look.bOnFoot && Look.SinceFight >= Settings.QuietSeconds
 			&& (bSeized || (!Look.bUnderFire && Look.NearestPoliceMetres <= Settings.TouchRange));
-		if (GetStars() > 0 && IsPoliceClose(Look) && (GivesUp(Look) || bHeld))
+		if (GetStars() > 0 && IsPoliceClose(Look) && ((GivesUp(Look) && !bStruggles) || bHeld))
 		{
 			Arrest += DeltaSeconds / std::max(0.01f, SecondsToArrest(Look));
 		}
@@ -279,6 +365,12 @@ public:
 	const FGTPWantedSettings& GetSettings() const { return Settings; }
 	void SetMustGiveUp(bool bMust) { Settings.bMustGiveUp = bMust; }
 	void SetWheelTime(bool bTime) { Settings.bWheelTime = bTime; }
+	/** As from 27 December to 2 January: 6 s with an officer anywhere within DoorRange, and only driving on empties the bar. */
+	void SetAnyDoor()
+	{
+		Settings.bDriversDoor = false;
+		Settings.WheelSeconds = 6.f;
+	}
 	void SetForgetSeconds(float Seconds) { Settings.ForgetSeconds = Seconds; }
 
 private:
@@ -295,6 +387,7 @@ private:
 	/** How much of the arrest is done, 0 to 1. */
 	float Arrest = 0.f;
 	bool bWasOnFoot = true;
+	FGTPWheelStruggle Struggle;
 	float LastAnyTime = -1000.f;
 	float LastCrimeTime[GTPCrimeKindCount] = {-1000.f, -1000.f, -1000.f, -1000.f, -1000.f, -1000.f, -1000.f, -1000.f, -1000.f};
 };

@@ -763,9 +763,10 @@ public:
 	/**
 	 * The traffic keeps off the lanes that lead to Place over the last Metres before it (GTPClearWay.h): no car is put
 	 * there nor turns in there while it has another way, those there drive on, and out of sight they are taken away.
-	 * 0 metres: nowhere any more. Asked again with the same place it costs nothing. -TrafficClearWay=0: never.
+	 * FromLane: so does it on the shortest way from that lane to the place. 0 metres: nowhere any more. Asked again with
+	 * the same it costs nothing. -TrafficClearWay=0: never.
 	 */
-	void KeepClearBefore(const FVector& Place, float Metres);
+	void KeepClearBefore(const FVector& Place, float Metres, int32 FromLane = INDEX_NONE);
 	bool IsKeptClear(int32 Lane) const { return ClearLanes.Contains(Lane); }
 
 	/** A car on Lane can do nothing but wait there (FGTPHeldLanes::Report). Told when the lane was not held before. */
@@ -1299,6 +1300,7 @@ private:
 	TSet<int32> ClearLanes;
 	FVector ClearPlace = FVector::ZeroVector;
 	float ClearMetres = 0.f;
+	int32 ClearFrom = INDEX_NONE;
 	int32 TakenOffClearLanes = 0;
 	int32 CarsTurnedAway = 0;
 	int32 CarsPassed = 0;

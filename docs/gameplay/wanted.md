@@ -51,9 +51,14 @@ See ADR-0004: level 1 one car at 70 km/h; 2 three cars at 90, one comes from in 
 A unit within 7 m, for three seconds, of a player on foot who gives up: under 5 km/h with no aim, shot or blow of his for 2 s, or lying on the ground. As soon as they are on him the police shout (`OnArrestWarning`, for sound and subtitle). Then: banner, the weapon is holstered and the ammunition taken, the stars are cleared, and after `BustedSeconds` the player reappears at a TargetPoint tagged `GTPPoliceStation`, else at `ArrestReturnLocation`, else at the player start.
 
 **At the wheel, the time to drive on or to get out** (27/12, `-WheelArrest=0`: three seconds under 12 km/h, as before). A
-player stopped in a queue, behind cars, was taken in three seconds. The bar now fills in 6 s with an officer on foot at the
-door (3.5 m), in 20 s with only a police car within 7 m, and under 5 km/h only: at a crawl in a queue he drives. The screen
-says "Police! Drive on or get out: arrest in N s". It empties as soon as he drives on; getting out he keeps a quarter of it at
+player stopped in a queue, behind cars, was taken in three seconds. The bar now fills in 12 s with an officer on foot at the
+driver's door (1.8 m), in 20 s with the police only within 7 m, and under 5 km/h only: at a crawl in a queue he drives. The
+screen says "Police! Drive on or get out: arrest in N s", and with an officer at the door "Get clear or get out, they are
+opening the door: N s". Every other officer goes to that door, round the car (`GTPDoorWalk.h`); before, he stayed where he
+arrived, at times in front of the bonnet. **A car that struggles is not opened** (2/1): 40 cm gained, forwards, backwards or
+shoving the one ahead, and the bar goes down; 15 s at most at one place (8 m), so that nobody rocks there for ever.
+`-WheelArrest=1`: 6 s with an officer within 3.5 m, whatever the car does, as from 27/12 to 2/1; four games in six of the first
+mission ended there, stuck in a queue. The bar empties as soon as he drives on; getting out he keeps a quarter of it at
 most. The arrests at the wheel of `-GTARun` before that date no longer compare.
 
 **A player who runs or fights is not arrested** (`-ArrestStill=0`: anybody on foot within 7 m is, as before). Measured in

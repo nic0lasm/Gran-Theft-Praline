@@ -1,7 +1,9 @@
 // Checks the wanted level rules (GTPWantedLogic.h, the header the game compiles).
 //   g++ -O2 -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/vehicles/wanted_sim/wanted_test.cpp -o /tmp/wanted_test && /tmp/wanted_test
+#include "GTPDoorWalk.h"
 #include "GTPWantedLogic.h"
 
+#include <cmath>
 #include <cstdio>
 
 static int Failures = 0;
@@ -133,8 +135,9 @@ int main()
 		FGTPArrestLook Queue = AtTheWheel(2.6f, 0.f);
 		CHECK(ArrestedAfter(2, Queue) > 19.8f && ArrestedAfter(2, Queue) < 20.2f);
 		Queue.NearestOfficerMetres = 2.6f;
-		CHECK(ArrestedAfter(2, Queue) > 5.8f && ArrestedAfter(2, Queue) < 6.2f);
-		Queue.NearestOfficerMetres = 6.f; // on his way, not at the door
+		Queue.OfficerToDoorMetres = 1.2f;
+		CHECK(ArrestedAfter(2, Queue) > 11.8f && ArrestedAfter(2, Queue) < 12.2f);
+		Queue.OfficerToDoorMetres = 3.6f; // on the other side of the car
 		CHECK(ArrestedAfter(2, Queue) > 19.8f);
 		CHECK(ArrestedAfter(2, AtTheWheel(2.6f, 8.f)) < 0.f); // the queue moves at a crawl
 		CHECK(ArrestedAfter(2, AtTheWheel(8.f, 0.f)) < 0.f);  // nobody near enough
@@ -143,9 +146,9 @@ int main()
 		S.ForceStars(2);
 		for (int I = 0; I < 100; ++I) CHECK(!S.UpdateArrest(0.1f, AtTheWheel(5.f, 0.f)));
 		CHECK(S.GetArrestProgress() > 0.49f && S.GetArrestProgress() < 0.51f);
-		Queue.NearestOfficerMetres = 2.f;
-		CHECK(S.GetArrestSecondsLeft(Queue) > 2.9f && S.GetArrestSecondsLeft(Queue) < 3.1f);
-		for (int I = 0; I < 28; ++I) CHECK(!S.UpdateArrest(0.1f, Queue));
+		Queue.OfficerToDoorMetres = 1.f;
+		CHECK(S.IsAtTheDoor(Queue) && S.GetArrestSecondsLeft(Queue) > 5.9f && S.GetArrestSecondsLeft(Queue) < 6.1f);
+		for (int I = 0; I < 58; ++I) CHECK(!S.UpdateArrest(0.1f, Queue));
 		// He gets out: a quarter is left at most. Standing there he is arrested, running he is not.
 		CHECK(!S.UpdateArrest(0.01f, OnFoot(2.f, 0.f)) && S.GetArrestProgress() < 0.26f);
 		FGTPWantedState Runs = S;
@@ -160,6 +163,32 @@ int main()
 		for (int I = 0; I < 50; ++I) Gone.UpdateArrest(0.1f, Queue);
 		for (int I = 0; I < 15; ++I) CHECK(!Gone.UpdateArrest(0.1f, AtTheWheel(2.6f, 20.f)));
 		CHECK(Gone.GetArrestProgress() == 0.f);
+		// He rocks between two cars: as long as he gets a little way each time nobody opens, but not for ever at one place.
+		const auto Rocks = [&Queue](float ForSeconds, float Metres, float PerStepDrift)
+		{
+			FGTPWantedState R;
+			R.ForceStars(2);
+			for (int I = 0; I < static_cast<int>(ForSeconds * 10.f); ++I)
+			{
+				Queue.X = PerStepDrift * static_cast<float>(I) + (I % 10 < 5 ? 0.f : Metres);
+				if (R.UpdateArrest(0.1f, Queue)) return 0.1f * static_cast<float>(I + 1);
+			}
+			return -1.f;
+		};
+		CHECK(Rocks(14.f, 0.5f, 0.f) < 0.f);
+		CHECK(Rocks(60.f, 0.5f, 0.f) > 26.f && Rocks(60.f, 0.5f, 0.f) < 29.f);
+		CHECK(Rocks(60.f, 0.5f, 0.1f) < 0.f);                                   // he shoves his way out, 1 m a second
+		CHECK(Rocks(60.f, 0.1f, 0.f) > 11.8f && Rocks(60.f, 0.1f, 0.f) < 12.2f); // the shaking of a car that stands
+		Queue.X = 0.f;
+		// -WheelArrest=1: 6 s with an officer anywhere near, whatever the car does.
+		FGTPWantedState Any;
+		Any.SetAnyDoor();
+		Any.ForceStars(2);
+		FGTPArrestLook Near = AtTheWheel(2.6f, 0.f);
+		Near.NearestOfficerMetres = 2.6f;
+		int AnySteps = 0;
+		while (AnySteps < 300 && !Any.UpdateArrest(0.1f, Near)) { ++AnySteps; Near.X = AnySteps % 10 < 5 ? 0.f : 1.f; }
+		CHECK(AnySteps >= 57 && AnySteps <= 61);
 		// -WheelArrest=0: as before.
 		FGTPWantedState Old;
 		Old.SetWheelTime(false);
@@ -167,6 +196,29 @@ int main()
 		int Steps = 0;
 		while (Steps < 100 && !Old.UpdateArrest(0.1f, AtTheWheel(5.f, 10.f))) ++Steps;
 		CHECK(Steps >= 28 && Steps <= 31);
+	}
+	{
+		// To the driver's door from anywhere round the car: there in a few seconds, never through it.
+		const GTPDoorWalk::FCar Car{2.6f, 1.f, 0.6f};
+		const GTPDoorWalk::FPoint Door{0.1f, -1.5f};
+		for (int From = 0; From < 24; ++From)
+		{
+			const float Turn = 6.2832f * static_cast<float>(From) / 24.f;
+			GTPDoorWalk::FPoint At{5.f * std::cos(Turn), 5.f * std::sin(Turn)};
+			float Left = 100.f;
+			bool bThrough = false;
+			for (int I = 0; I < 100 && Left > 0.6f; ++I)
+			{
+				const GTPDoorWalk::FPoint To = GTPDoorWalk::Next(Car, At, Door);
+				const float Far = std::hypot(To.X - At.X, To.Y - At.Y);
+				At.X += Far > 0.f ? (To.X - At.X) / Far * 0.2f : 0.f;
+				At.Y += Far > 0.f ? (To.Y - At.Y) / Far * 0.2f : 0.f;
+				bThrough = bThrough || (std::fabs(At.X) < Car.HalfLength && std::fabs(At.Y) < Car.HalfWidth);
+				Left = std::hypot(Door.X - At.X, Door.Y - At.Y);
+			}
+			CHECK(Left <= 0.6f);
+			CHECK(!bThrough);
+		}
 	}
 	{
 		CHECK(GTPWanted::UnitsForStars(0, 3) == 0);

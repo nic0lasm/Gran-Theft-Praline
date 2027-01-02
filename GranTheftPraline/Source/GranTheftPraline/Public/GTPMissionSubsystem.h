@@ -171,6 +171,8 @@ private:
 	void FetchCar();
 	/** The traffic keeps off the lanes before the hideout he is on his way to (clear_m). */
 	void KeepWayClear();
+	/** The lane the way to keep clear begins on: kept while he is beside the lanes. */
+	int32 WayFromLane = INDEX_NONE;
 	/** The car just put there is held until its physics are back. */
 	void TendMovedCar();
 	GTPDialogue::FCurtain Curtain;

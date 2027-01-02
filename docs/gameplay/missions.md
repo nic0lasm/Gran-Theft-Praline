@@ -74,11 +74,11 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
 - **Blocked before Nono's**: the van stopped for 4 s within 70 m of him with the police after it (16 s without them, a red
   light is not enough), or left within 70 m and the player come on foot, is hidden too (`hide_near_m`, `hide_near_s`,
   `afoot_near_hint`, `done_hideout_near`): Nono's men fetch it, and he comes out at the wheel in rue Childebert. The 4 s come
-  before the 6 s of the arrest at the wheel. Log: `mission: he came in on foot, the car is fetched at ...`.
+  before the 12 s of the arrest at the wheel. Log: `mission: he came in on foot, the car is fetched at ...`.
 - **The way kept clear**: as long as he has to go there, the traffic keeps off the lanes that lead to Nono's over the last 150 m
-  (`clear_m`, `GTPClearWay.h`): no car is put there nor turns in there when it has another way, those there drive on, and out of
-  sight they are taken away. Police cars come all the same. `-TrafficClearWay=0`: as before. Log: `traffic: N lane(s) kept
-  clear over 150 m`. He was arrested 58 m from Nono's in a queue of rue Grolée in the first game played.
+  (`clear_m`, `GTPClearWay.h`), and off the whole way from the van as soon as it is there to steal (`clear_to`): no car is put there nor turns in there when it has another way, those there drive on, and out of
+  sight they are taken away (beyond 120 m one that stands goes even when seen). Police cars come all the same. `-TrafficClearWay=0`: as before. Log: `traffic: N lane(s) kept
+  clear over 150 m ... on the way there: ...`. He was arrested 58 m from Nono's in a queue of rue Grolée in the first game played.
 - **The van**: parked in rue Édouard-Herriot, just past the junction of rue des Archers, where a queue blocked the way out, then brought against the
   kerb (`GTPKerbSide.h`, by the walkways of the passers-by) when nothing is in the way; the delivery man stands on that
   pavement. Log: `mission: the car goes against the kerb` and `story: beside the car, on the pavement`.

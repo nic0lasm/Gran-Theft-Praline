@@ -119,6 +119,7 @@ public:
 	/** World position where a character stands to open this door. */
 	UFUNCTION(BlueprintPure, Category = "Vehicle|Seats")
 	FVector GetDoorLocation(EGTPVehicleSide Side) const;
+	FVector GetDriverDoor() const { return GetDoorLocation(DriverSide); }
 
 	/**
 	 * Starts the entry sequence: Character walks to the driver door, opens
