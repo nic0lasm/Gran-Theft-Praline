@@ -632,17 +632,25 @@ leur feu.
   avec voitures et passants : 32 à 61 % traversaient au rouge, 4 à 16 % maintenant, sur une rue vide ; pas de file de voitures plus
   longue, attente la plus longue 26 s. La vraie carte, 4000 personnes, 10 minutes : sur une voie hors des passages avec les
   voitures lancées, 2634 sur 5698 avant, 1 sur 5426 maintenant.
-- *Pas au milieu (`CrowdMidRoad`, 400 cm).* Beaucoup de trottoirs de la carte finissent entre deux chaussées, dans un vide d'un ou deux
+- *Pas au milieu (`CrowdMidRoad`, 500 cm).* Beaucoup de trottoirs de la carte finissent entre deux chaussées, dans un vide d'un ou deux
   mètres avec de la peinture ou une rangée d'arbres, et on attendait là, des voitures devant et derrière (vu quai Jean Moulin). Deux
   voies séparées de moins que cela sont maintenant une seule rue : le bord est avant la première (`GTPRoadSide::MoveKerbs`), qui arrive à
-  un tel bout par un passage continue, et quand un même feu tient les deux rues, le bonhomme vert doit suffire pour les deux. Sur la
-  vraie carte, 123 bords bougent et le temps passé à attendre au milieu d'une rue baisse de 84 %, sans plus de départs devant des
+  un tel bout par un passage continue, et quand un même feu tient les deux rues, le bonhomme vert doit suffire pour les deux. Un
+  trottoir pris entre deux voies d'un bout à l'autre n'a pas de bord : personne n'y attend pour un passage sans feu. Sur la vraie
+  carte, 141 bords bougent et le temps passé à attendre au milieu d'une rue baisse de 92 %, sans plus de départs devant des
   voitures lancées ni d'attente plus longue. 0 : comme avant. Journal : `crowd: middle of the road: ...`.
 - *Pas le long des voies (`CrowdOffLanes`, 1).* La carte pose le quai bas du Rhône au niveau de la rue : une de ses trois lignes courait sur
   194 m au milieu des voies du quai Jean Moulin, une autre au-dessus de la berge, où l'on voyait des gens 2,5 m plus bas que leurs
-  voisins. Un trottoir posé sur les voies pour les neuf dixièmes de sa longueur est retiré au démarrage, avec les lignes du même chemin à
-  côté (`GTPRoadway::TakeOffLanes`) : 7 sur la carte, 0,8 km sur 37, et rien n'est coupé du reste. 0 : comme avant. Journal :
+  voisins. Un trottoir posé sur les voies, ou entre deux voies d'une seule rue (`CrowdMidRoad`), pour les neuf dixièmes de sa longueur est retiré au démarrage, avec les lignes du même chemin à
+  côté (`GTPRoadway::TakeOffLanes`) : 12 sur la carte, 1,2 km sur 37, et rien n'est coupé du reste. 0 : comme avant. Journal :
   `crowd: walkways on the lanes: ...`. Essai : `tools/pedestrians/roadway_test.cpp`.
+- *Pas à côté d'une voiture qui attend (`CrowdPassHeld`, 1).* Qui s'écartait devant une voiture qui avance restait à côté d'elle jusqu'à
+  son départ, 40 s au plus. Quand elle attendait ensuite son tour au carrefour, il restait avec elle entre deux voies, et d'autres avec
+  lui. Il la contourne maintenant après une seconde, sauf si une voiture avance le long de lui (`FSettings::CarOutStill`, puis
+  `GTPRoundCar.h`). Dans un modèle du carrefour du quai Jean Moulin et de la rue Gentil (trottoirs et voies de la carte, 150 personnes,
+  plus de voitures qu'il n'en laisse passer), avec les deux points ci-dessus : 16,7 personnes debout sur la chaussée en moyenne, 4,5
+  maintenant ; 25 par minute pendant plus de 8 s, 3,6 maintenant ; 5,9 voitures par minute, 8,6 maintenant. 0 : comme avant.
+  Journal : `crowd: beside a car that waits for something else: ...`.
 - L'un ou l'autre à 0 : comme avant. Journal : `crowd: the green man: ...` et `crowd: road sides: ...` au démarrage, `crowd: the lights:
   ...` toutes les 10 s ; « as it changed » doit rester près de 0.
 

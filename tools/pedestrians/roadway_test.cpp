@@ -272,11 +272,90 @@ static void OffLanes()
 	Check(Taken == 2 && bGone, "a low quay on the lanes: its lines and the crossing to them are gone", Taken);
 	Check(bKept, "the pavement, what crosses the road and a way further off stay", Taken);
 	Check(GTPRoadway::TakeOffLanes(G, Lanes) == 0, "a second time: nothing more", 0.0);
+	MergeNear(G);
+	JoinNear(G);
+	Check(!G.IsValidEdge(0) && !G.IsValidEdge(1) && !G.IsValidEdge(4) && G.IsValidEdge(2), "the corners made one: what was taken out does not come back", 0.0);
+}
+
+/** A walkway along the row of trees between two lanes: taken out where they count as one road. */
+static void OffStrip()
+{
+	for (const float Refuge : {0.f, 500.f})
+	{
+		FGraph G;
+		GTPRoadway::FLanes Lanes;
+		Lanes.Add({-400.f, -9000.f}, {-400.f, 9000.f}, 200.f);
+		Lanes.Add({400.f, -9000.f}, {400.f, 9000.f}, 200.f);
+		G.Edges.push_back(Straight(0, 1, {10.f, -3000.f}, {-10.f, 3000.f}, EKind::Sidewalk));
+		G.Edges.push_back(Straight(2, 3, {900.f, -3000.f}, {900.f, 3000.f}, EKind::Sidewalk));
+		G.Edges.push_back(Straight(0, 2, {10.f, -3000.f}, {900.f, -3000.f}, EKind::Crossing));
+		G.Edges.push_back(Straight(1, 3, {-10.f, 3000.f}, {900.f, 3000.f}, EKind::Crossing));
+		G.Finalize();
+		const int Taken = GTPRoadway::TakeOffLanes(G, Lanes, Refuge);
+		Check(Taken == (Refuge > 0.f ? 1 : 0) && G.IsValidEdge(0) == (Refuge <= 0.f) && G.IsValidEdge(2) == (Refuge <= 0.f) && G.IsValidEdge(1), Refuge > 0.f ? "between two lanes of one road: nobody walks there" : "the lanes apart: they do", Taken);
+	}
+}
+
+/**
+ * A car comes on, he makes way, and then it stands for a minute for its turn at the junction (quai Jean Moulin, 2 January):
+ * how long until he is over the road.
+ */
+static float PastHeldCar(float Still)
+{
+	constexpr float Dt = 1.f / 30.f;
+	FGraph G;
+	G.Edges.push_back(Straight(0, 1, {-2500.f, -700.f}, {0.f, -700.f}, EKind::Sidewalk));
+	G.Edges.push_back(Straight(1, 2, {0.f, -700.f}, {0.f, 700.f}, EKind::Crossing));
+	G.Edges.push_back(Straight(2, 3, {0.f, 700.f}, {2500.f, 700.f}, EKind::Sidewalk));
+	G.Finalize();
+	FSettings S;
+	S.PauseChancePerSecond = 0.f;
+	S.CarOutStill = Still;
+	FSettings Road = S;
+	Road.CarWaitSeconds = 1.e6f;
+	FRng Rng(5);
+	FWalker W;
+	W.Edge = 1;
+	W.S = 620.f;
+	GTPRoundCar::FRound Round;
+	GTPStreetThings::FAside Aside;
+	GTPRoundCar::FTally Tally;
+	for (float T = 0.f; T < 90.f; T += Dt)
+	{
+		FCarBox Car;
+		Car.Center = {-330.f, 0.f};
+		Car.bComes = T < 3.f;
+		const std::vector<GTPStreetThings::FThing> Things{GTPRoundCar::AsThing(Car, S)};
+		GTPRoundCar::FMoved Moved;
+		const auto Anywhere = [](const FPoint&) { return true; };
+		if ((Round.IsOn() || W.BlockedTime > 0.f) && GTPRoundCar::Take(G, W, Round, Aside, Things, Anywhere, S.WalkSpeed, Dt, GTPRoundCar::FSettings(), Moved, Tally))
+		{
+			continue;
+		}
+		FPoint Beside{Aside.X, Aside.Y};
+		const bool bOut = (W.bOut || W.AtCarTime > 0.f || Car.bComes) && StepOutOfWay(G, W, &Car, 1, S, Dt, &Beside);
+		Aside.X = Beside.X;
+		Aside.Y = Beside.Y;
+		if (!bOut && AvoidBox(G, W, Car, Road, Dt) != EAround::Wait)
+		{
+			W.BlockedTime = std::max(0.f, W.BlockedTime - Dt);
+			Step(G, W, Dt, Rng, S, false);
+		}
+		if (W.Edge != 1)
+		{
+			return T;
+		}
+	}
+	return 90.f;
 }
 
 int main(int Count, char** Values)
 {
 	OffLanes();
+	OffStrip();
+	const float Waits = PastHeldCar(0.f), Passes = PastHeldCar(1.f);
+	Check(Waits > 30.f, "beside a car that waits for its turn, before: he stands with it", Waits);
+	Check(Passes < 15.f, "now he goes round it", Passes);
 	GTPRoadway::FLanes Lanes;
 	Lanes.Add({-2500.f, 40.f}, {2500.f, 40.f}, 150.f);
 	Check(Lanes.IsOn({1234.f, 180.f}, 0.f) && !Lanes.IsOn({1234.f, 200.f}, 0.f) && Lanes.IsOn({1234.f, 200.f}, 40.f) && !Lanes.IsOn({1234.f, 180.f}, -30.f), "the side of a lane", 0.0);
@@ -341,8 +420,8 @@ int main(int Count, char** Values)
 			std::printf("cannot read them\n");
 			return 1;
 		}
-		const int Taken = GTPRoadway::TakeOffLanes(G, Town);
-		Check(Taken < 12, "the map: few walkways lie on the lanes", Taken);
+		const int Taken = GTPRoadway::TakeOffLanes(G, Town, 500.f);
+		Check(Taken < 15, "the map: few walkways lie on the lanes", Taken);
 		MergeNear(G);
 		SplitNear(G);
 		JoinNear(G);

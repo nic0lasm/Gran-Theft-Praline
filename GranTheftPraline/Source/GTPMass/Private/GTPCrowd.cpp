@@ -144,14 +144,16 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	// A low quay put on the lanes of the street above: nobody walks there (CrowdOffLanes=0: as before).
 	int32 OffLanes = 1;
 	GTPCrowdSwitch::Read(TEXT("CrowdOffLanes"), OffLanes);
+	// Nor along the strip between two lanes that are one road (CrowdMidRoad, LoadRoadway).
+	GTPCrowdSwitch::Read(TEXT("CrowdMidRoad"), MidRoadGap);
 	TArray<FGTPTrafficLane> CarLanes;
 	if (OffLanes != 0 && AGTPTrafficNetwork::ReadLanesCsv(AGTPTrafficNetwork::LanesFileFor(UGameplayStatics::GetCurrentLevelName(&InWorld, true)), CarLanes))
 	{
 		const double Began = FPlatformTime::Seconds();
 		GTPRoadway::FLanes Driven;
 		AddDriven(CarLanes, Driven);
-		const int32 TakenOut = GTPRoadway::TakeOffLanes(Graph, Driven);
-		GTP_TRACE(LogGTPCrowd, TEXT("crowd: walkways on the lanes: %d taken out, they lay on the cars' road for all their length or beside one that did; in %.1f ms"), TakenOut, (FPlatformTime::Seconds() - Began) * 1000.0);
+		const int32 TakenOut = GTPRoadway::TakeOffLanes(Graph, Driven, static_cast<float>(FMath::Max(MidRoadGap, 0)));
+		GTP_TRACE(LogGTPCrowd, TEXT("crowd: walkways on the lanes: %d taken out, they lay on the cars' road or between two of its lanes for all their length, or beside one that did; in %.1f ms"), TakenOut, (FPlatformTime::Seconds() - Began) * 1000.0);
 	}
 	else
 	{
@@ -388,9 +390,13 @@ void UGTPCrowdSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	GTPCrowdSwitch::Read(TEXT("CrowdRoundCars"), RoundCars);
 	bOffRoad = bLife && OffRoad != 0;
 	bRoundCars = bCarBody && bLife && RoundCars != 0;
+	// Who made way for a car that waits for its turn goes round it, he does not stand between two lanes with it (CrowdPassHeld=0: until it has gone, as before).
+	int32 PassHeld = 1;
+	GTPCrowdSwitch::Read(TEXT("CrowdPassHeld"), PassHeld);
+	Settings.CarOutStill = bRoundCars && PassHeld != 0 ? 1.f : 0.f;
+	GTP_TRACE(LogGTPCrowd, TEXT("crowd: beside a car that waits for something else: %s"), Settings.CarOutStill > 0.f ? TEXT("people who made way for it go round it") : TEXT("people stand until it has gone (CrowdPassHeld=0)"));
 	int32 AskedSides = 1, AskedGreen = 1;
 	GTPCrowdSwitch::Read(TEXT("CrowdRoadSides"), AskedSides);
-	GTPCrowdSwitch::Read(TEXT("CrowdMidRoad"), MidRoadGap);
 	GTPCrowdSwitch::Read(TEXT("CrowdGreenMan"), AskedGreen);
 	const bool bSides = bWaitRoom && bLife && AskedSides != 0;
 	bGreenMan = bWaitRoom && AskedGreen != 0;
@@ -1898,6 +1904,11 @@ bool UGTPCrowdSubsystem::MustWait(int32 Road, const FGTPCrowdWalkerFragment& W, 
 	if (RoadLights.IsValidIndex(Road) && RoadLights[Road].Red >= 0.f)
 	{
 		return bDangerous || GTPCrossingLight::Waits(RoadLights[Road], RoadLengths[Road] + Before, Settings.WalkSpeed * W.Walker.SpeedScale, W.Own, W.Walker.CrossingWait > 0.f, LightRules);
+	}
+	if (!bDangerous && Road != W.Walker.Edge && !Graph.HasKerb(W.Walker.Edge, W.Walker.bForward))
+	{
+		// Between two lanes already, and no light to wait for: he goes on.
+		return false;
 	}
 	return Cars != 0 && GTPWalk::CrossingUnsafe(Road, Now, (Cars & CrossingHasCarNear) != 0, bDangerous, Settings);
 }

@@ -77,6 +77,8 @@ struct FGraph
 	std::vector<float> KerbBack;
 	/** By node, once GTPRoadSide::MoveKerbs has run: it is in the middle of a road. */
 	std::vector<char> MidRoad;
+	/** By end of a walkway, as KerbBack: 1 where it lies in the road all along, so that nobody waits at it for a next crossing without a light. */
+	std::vector<char> NoKerb;
 	/** Places people walk to (nodes), once FindGoals has run, and for each of them the way left from every node (cm). */
 	std::vector<int> Goals;
 	std::vector<float> ToGoal;
@@ -88,6 +90,13 @@ struct FGraph
 	{
 		const size_t End = static_cast<size_t>(Edge) * 2 + (bForward ? 1 : 0);
 		return End < KerbBack.size() ? KerbBack[End] : 0.f;
+	}
+
+	/** Is there a kerb at the end he walks to, or does this walkway lie in the road all along? */
+	bool HasKerb(int Edge, bool bForward) const
+	{
+		const size_t End = static_cast<size_t>(Edge) * 2 + (bForward ? 1 : 0);
+		return End >= NoKerb.size() || NoKerb[End] == 0;
 	}
 
 	/** Computes lengths and the edges of each node; call once after filling Edges. */
@@ -107,6 +116,10 @@ struct FGraph
 		NodeEdges.assign(Nodes, {});
 		for (size_t i = 0; i < Edges.size(); ++i)
 		{
+			if (Edges[i].NodeA == Edges[i].NodeB && Edges[i].Points.size() > 1 && Edges[i].Length <= 0.f)
+			{
+				continue; // taken out (GTPRoadway::TakeOffLanes): it keeps its number and leads nowhere
+			}
 			NodeEdges[Edges[i].NodeA].push_back(static_cast<int>(i));
 			if (Edges[i].NodeB != Edges[i].NodeA)
 			{
@@ -406,6 +419,7 @@ struct FSettings
 	float CarOutLeast = 40.f;       // from its flank, where another car leaves no more
 	float CarOutClear = 2.f;        // he comes back once no car has stood behind him for so long
 	float CarOutMost = 40.f;        // or after that
+	float CarOutStill = 0.f;        // beside a car that waits for something else, he goes round it after that long (GTPRoundCar, the caller's); 0: he waits with it
 	float CarComesAhead = 250.f;    // nobody walks this near the nose of a car that comes on (FCarBox::bComes), and who is there steps out at once
 	float CarComesKerb = 600.f;     // and nobody steps off the kerb before it, this near its nose (LookAtCarThatComes); 0: they do
 	float CarTouch = 20.f;          // no step, sideways or to a place at the kerb, takes a walker this near its body (HoldOutOfCar)
@@ -1542,6 +1556,15 @@ inline float InFrontOf(const FCarBox& Box, const FPoint& P, const FSettings& S)
 	return Nose > -30.f && Nose < S.CarOutAhead && Side < BesideCar(Box, S) - 5.f ? std::max(Nose, 0.f) : -1.f;
 }
 
+/** As it comes on, this car goes by who stands here, beside its way or on it. */
+inline bool PassesBy(const FCarBox& Box, const FPoint& P, const FSettings& S)
+{
+	const float Dx = P.X - Box.Center.X;
+	const float Dy = P.Y - Box.Center.Y;
+	const float Along = Dx * Box.Forward.X + Dy * Box.Forward.Y;
+	return Along > -Box.HalfLength && Along < Box.HalfLength + 2.f * S.CarComesAhead && std::fabs(Dy * Box.Forward.X - Dx * Box.Forward.Y) < BesideCar(Box, S) + 30.f;
+}
+
 /** Beside this car, across its nose: the nearer flank first, unless another car stands there. Sets FWalker::OutTo. */
 inline bool FindWayOut(const FPoint& Pos, const FCarBox& Holds, const FCarBox* Cars, int NumCars, const FSettings& S, FWalker& W)
 {
@@ -1679,6 +1702,18 @@ inline bool StepOutOfWay(const FGraph& G, FWalker& W, const FCarBox* Cars, int N
 	}
 	W.OutClear = bCar ? 0.f : W.OutClear + Dt;
 	W.OutTime += Dt;
+	// Between two rows of cars he is sent from one flank to the other and back: that is long enough too.
+	if (S.CarOutStill > 0.f && Aside && W.OutTime >= S.CarOutStill * (Left <= 1.f ? 1.f : 4.f)
+		&& std::none_of(Cars, Cars + NumCars, [&Pos, &S](const FCarBox& Car) { return Car.bComes && PassesBy(Car, Pos, S); }))
+	{
+		// He made way and it does not come: its turn at the junction may be a minute away, and he stood between two lanes for it.
+		*Aside = {W.Out.X + Aside->X, W.Out.Y + Aside->Y};
+		W.Out = W.OutTo = FPoint{0.f, 0.f};
+		W.bOut = false;
+		W.AtCarTime = W.HeldTime = 0.f;
+		W.BlockedTime = std::max(W.BlockedTime, 1.f);
+		return false;
+	}
 	if (Left <= 1.f && (W.OutClear >= S.CarOutClear || W.OutTime >= S.CarOutMost))
 	{
 		W.bOut = false;

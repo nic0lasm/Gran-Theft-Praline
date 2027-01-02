@@ -579,15 +579,22 @@ the red man as soon as no car was within 12 m, and waited at the green one befor
   cars and people: from 32 to 61 % of the people crossed at the red man, 4 to 16 % now, on an empty road; no longer queue of cars,
   longest wait 26 s. The real map, 4000 people, 10 minutes: over a lane away from the crossings with the cars let go, 2634 of 5698
   before, 1 of 5426 now.
-- *Not in the middle (`CrowdMidRoad`, 400 cm).* Many walkways of the map end between two carriageways, in a gap of a metre or two with
+- *Not in the middle (`CrowdMidRoad`, 500 cm).* Many walkways of the map end between two carriageways, in a gap of a metre or two with
   paint or a row of trees, and people waited there, cars before and behind them (seen on quai Jean Moulin). Two lanes less than this
   apart are now one road: the kerb is before the first (`GTPRoadSide::MoveKerbs`), whoever comes to such an end by a crossing goes on, and
-  where one light holds both roads the green man has to last for both. On the real map 123 kerbs move and the time spent waiting in the
-  middle of a road falls by 84 %, with as few steps before cars let go and no longer wait. 0: as before. Log: `crowd: middle of the road: ...`.
+  where one light holds both roads the green man has to last for both. A walkway that
+  lies between two lanes from one end to the other has no kerb: nobody waits on it for a crossing without a light. On the real map 141
+  kerbs move and the time spent waiting in the middle of a road falls by 92 %, with as few steps before cars let go and no longer wait. 0: as before. Log: `crowd: middle of the road: ...`.
 - *Not along the lanes (`CrowdOffLanes`, 1).* The map lays the low quay of the Rhône at street level: one of its three lines ran 194 m down the
   lanes of quai Jean Moulin, another over the bank, where people were seen 2.5 m lower than their neighbours. A walkway that lies on
-  the lanes for nine tenths of its length is taken out at the start, with the lines of the same way beside it (`GTPRoadway::TakeOffLanes`):
-  7 of the map, 0.8 of 37 km, and nothing is cut off. 0: as before. Log: `crowd: walkways on the lanes: ...`. Test: `tools/pedestrians/roadway_test.cpp`.
+  the lanes, or between two of them that are one road (`CrowdMidRoad`), for nine tenths of its length is taken out at the start, with the lines of the same way beside it (`GTPRoadway::TakeOffLanes`):
+  12 of the map, 1.2 of 37 km, and nothing is cut off. 0: as before. Log: `crowd: walkways on the lanes: ...`. Test: `tools/pedestrians/roadway_test.cpp`.
+- *Not beside a car that waits (`CrowdPassHeld`, 1).* Whoever steps out of the way of a car that comes on stood beside it until it had gone,
+  40 s at most. Where the car then waited for its turn at the junction he stood between two lanes with it, and others with him. He
+  now goes round it after a second, unless a car comes on past him (`FSettings::CarOutStill`, then `GTPRoundCar.h`). In a model of the
+  junction quai Jean Moulin and rue Gentil (the map's walkways and lanes, 150 people, more cars than it lets through), with the two
+  points above: 16.7 people stood in the road on average, 4.5 now; 25 a minute for more than 8 s, 3.6 now; 5.9 cars a minute, 8.6 now.
+  0: as before. Log: `crowd: beside a car that waits for something else: ...`.
 - Either switch at 0: as before. Logs: `crowd: the green man: ...` and `crowd: road sides: ...` at the start, `crowd: the lights: ...`
   every 10 s; "as it changed" is to stay near 0.
 

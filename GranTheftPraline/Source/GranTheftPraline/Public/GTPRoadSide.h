@@ -189,9 +189,11 @@ inline int MoveKerbs(GTPWalk::FGraph& G, const GTPRoadway::FLanes& Lanes, float 
 {
 	constexpr float Step = 25.f;
 	constexpr float Furthest = 2500.f;
+	constexpr float OneStands = 90.f;
 	int Moved = 0;
 	G.MidRoad.assign(G.NodeEdges.size(), 0);
 	G.KerbBack.resize(G.Edges.size() * 2, 0.f);
+	G.NoKerb.assign(G.Edges.size() * 2, 0);
 	for (std::size_t Node = 0; Node < G.NodeEdges.size(); ++Node)
 	{
 		const std::vector<int>& Ways = G.NodeEdges[Node];
@@ -219,10 +221,13 @@ inline int MoveKerbs(GTPWalk::FGraph& G, const GTPRoadway::FLanes& Lanes, float 
 				bIn = GTPRoadway::IsInRoad(Lanes, Where, Refuge);
 			}
 			// In the road from one end to the other, or along a lane for long: there is no kerb on it to wait at.
-			float& Kerb = G.KerbBack[static_cast<std::size_t>(Id) * 2 + (bEnd ? 1 : 0)];
+			const std::size_t End = static_cast<std::size_t>(Id) * 2 + (bEnd ? 1 : 0);
+			G.NoKerb[End] = bIn ? 1 : 0;
+			float& Kerb = G.KerbBack[End];
 			if (Back < Furthest && Back < E.Length && Back > Kerb)
 			{
-				Kerb = Back;
+				// Room before it for one who waits, on a short walkway too: he stands this far from the kerb (GTPWalk::FSettings::WaitFirstRow).
+				Kerb = std::max(Kerb, std::min(Back, E.Length - OneStands));
 				++Moved;
 			}
 		}

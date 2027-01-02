@@ -86,7 +86,13 @@ inline bool IsInRoad(const FLanes& Lanes, const GTPWalk::FPoint& At, float Refug
 	{
 		return true;
 	}
-	if (Refuge <= 0.f || !Lanes.IsOn(At, std::min(Refuge * 0.5f, MostGap)))
+	if (Refuge <= 0.f)
+	{
+		return false;
+	}
+	// Most places are far from any lane: seen at once. A lane is looked for no further than MostGap from a point.
+	const float Half = Refuge * 0.5f, Out = std::max(0.f, Half - MostGap * 0.7f), Gap = std::min(Half, MostGap);
+	if (!Lanes.IsOn(At, Gap) && (Out <= 0.f || !(Lanes.IsOn({At.X + Out, At.Y}, Gap) || Lanes.IsOn({At.X - Out, At.Y}, Gap) || Lanes.IsOn({At.X, At.Y + Out}, Gap) || Lanes.IsOn({At.X, At.Y - Out}, Gap))))
 	{
 		return false;
 	}
@@ -119,7 +125,7 @@ inline bool IsInRoad(const FLanes& Lanes, const GTPWalk::FPoint& At, float Refug
  * (over the bank of the river, or a second time on the pavement). Crossings that then lead to no way go as well. They keep their
  * number, with no length. Call right after Finalize, before GTPWalk::MergeNear. Returns how many ways were taken out.
  */
-inline int TakeOffLanes(GTPWalk::FGraph& G, const FLanes& Lanes, float Share = 0.9f, float Shortest = 1500.f, float Beside = 1500.f)
+inline int TakeOffLanes(GTPWalk::FGraph& G, const FLanes& Lanes, float Refuge = 0.f, float Share = 0.9f, float Shortest = 1500.f, float Beside = 1500.f)
 {
 	constexpr float Step = 100.f;
 	std::vector<std::size_t> Out;
@@ -138,7 +144,7 @@ inline int TakeOffLanes(GTPWalk::FGraph& G, const FLanes& Lanes, float Share = 0
 		{
 			GTPWalk::FPoint Where, Unused;
 			GTPWalk::SampleEdge(E, (static_cast<float>(Look) + 0.5f) * Step, Where, Unused);
-			Clear += Lanes.IsOn(Where, 0.f) ? 0 : 1;
+			Clear += IsInRoad(Lanes, Where, Refuge) ? 0 : 1;
 		}
 		if (Clear <= Off)
 		{
@@ -167,6 +173,8 @@ inline int TakeOffLanes(GTPWalk::FGraph& G, const FLanes& Lanes, float Share = 0
 	const auto TakeOut = [&G](std::size_t Id)
 	{
 		GTPWalk::FEdge& E = G.Edges[Id];
+		// At one end alone: MergeNear puts both points of a way back where its ends are, and it led over the road again.
+		E.NodeB = E.NodeA;
 		E.Points = {E.Points.front(), E.Points.front()};
 		E.Length = 0.f;
 	};

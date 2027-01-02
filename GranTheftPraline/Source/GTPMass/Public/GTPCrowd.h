@@ -1333,7 +1333,7 @@ private:
 	/** Nobody stops for an errand nearer than this to the player and the camera (cm, CrowdPlayerRoom; 0: anywhere). */
 	int32 PlayerRoom = 350;
 	/** Nobody waits between two lanes less than this apart (cm, CrowdMidRoad; 0: wherever his walkway ends). */
-	int32 MidRoadGap = 400;
+	int32 MidRoadGap = 500;
 	bool bRoundCars = true;
 	GTPRoundCar::FTally RoundTally;
 	int32 RoundNow = 0;
