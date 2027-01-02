@@ -223,6 +223,20 @@ public:
 	bool HasLeftVehicle() const { return Status == EStatus::Active && bLeftVehicle; }
 	/** Got out near enough to the hideout (hide_near_m): he goes there on foot, the vehicle is fetched. */
 	bool GoesToHideoutOnFoot() const { return Status == EStatus::Active && bOnFootToHideout; }
+	/** The zone where a vehicle waits for him, or will on an objective to come; empty once he has it. */
+	std::string VehicleZoneAhead() const
+	{
+		const FMission* Mission = Status == EStatus::Active ? Tables->Find(ActiveId) : nullptr;
+		for (size_t Index = static_cast<size_t>(ObjectiveIndex); Mission && Index < Mission->Objectives.size(); ++Index)
+		{
+			const std::string Spawn = Mission->Objectives[Index].ParamStr("spawn_vehicle");
+			if (const size_t At = Spawn.find('@'); At != std::string::npos)
+			{
+				return Spawn.substr(At + 1);
+			}
+		}
+		return std::string();
+	}
 	/** The hideout he is on his way to now, empty when there is none. */
 	std::string HideoutAhead() const
 	{

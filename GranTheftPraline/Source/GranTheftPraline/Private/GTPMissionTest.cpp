@@ -455,6 +455,14 @@ void UGTPMissionTest::DriveTo(AGTPVehicle& Car, const FVector& Goal)
 			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: %s after %.0f m and %.0f s"), bPast ? TEXT("past the queue") : TEXT("NOT past the queue"), Gone / 100.0, LastTime - PassSince);
 			Aside = 0.f;
 			NextPass = LastTime + NextPassAfter;
+			if (!bPast && Gone < 100.0)
+			{
+				// His nose is against it: straight back first, else he turns his wheels there until he is arrested.
+				GTP_TRACE(LogGTPMissionTest, TEXT("mission test: he has not moved, straight back first"));
+				BackUntil = LastTime + 1.8;
+				BackSteer = 0.f;
+				NextPass = BackUntil + 0.3;
+			}
 		}
 		SlowSince = 0.0;
 	}
@@ -476,7 +484,7 @@ void UGTPMissionTest::DriveTo(AGTPVehicle& Car, const FVector& Goal)
 		}
 		else if (Cast<AGTPVehicle>(Before))
 		{
-			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: %d star(s) and a queue at %s, no way past it: %.0f m free on the left, %.0f m on the right"), Police->GetStars(), *At.ToCompactString(),
+			GTP_TRACE(LogGTPMissionTest, TEXT("mission test: %d star(s) and a queue at %s, no way past it: free for %.0f m ahead on the left, %.0f m on the right"), Police->GetStars(), *At.ToCompactString(),
 				FreeBeside(Car, -380.f), FreeBeside(Car, 380.f));
 		}
 	}

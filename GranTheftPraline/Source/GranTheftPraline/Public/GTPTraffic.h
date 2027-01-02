@@ -639,6 +639,11 @@ public:
 	 * For scripted runs (UGTPTheftDemoLibrary); null when no kerb spot is free.
 	 */
 	AGTPVehicle* SpawnStreetParkedNear(const FVector& Near, float RadiusCm, bool bLocked, bool bAlarm);
+	/**
+	 * No street parked car is put within RadiusCm of Place, and the keeper's own that stand there go, unseen or far from the
+	 * player: where a mission's car has to pull out. 0: nowhere any more.
+	 */
+	void KeepParkedOff(const FVector& Place, float RadiusCm);
 
 	/** -Traffic=mass on the command line (MassTraffic of City Sample, module GTPMass). */
 	static bool IsMassTrafficRequested();
@@ -1138,6 +1143,10 @@ private:
 	/** After a jump of the player (Tick), until then: every cooled pooled car goes back at once, not four a tick. */
 	double PoolRefillUntil = 0.0;
 	TArray<FStreetParked> StreetParked;
+	/** KeepParkedOff. */
+	FVector NoParkingPlace = FVector::ZeroVector;
+	float NoParkingRadius = 0.f;
+	bool IsNoParking(const FVector& At) const { return NoParkingRadius > 0.f && FVector::Dist2D(At, NoParkingPlace) < NoParkingRadius; }
 	double NextStreetParkedTime = 0.0;
 	int32 StreetParkedWanted = -1;
 	int32 StreetParkedMisses = 0;

@@ -689,12 +689,12 @@ static void TestHideoutNear(const std::string& Dir)
 		R.OnEvent({"dialogue.done", "dlg_van_job", 0.f});
 		FContext Ctx = At(T, "z_van");
 		R.Tick(0.1f, Ctx);
-		CHECK(R.HideoutAhead().empty());
+		CHECK(R.HideoutAhead().empty() && R.VehicleZoneAhead() == "z_van");
 		Ctx.bInVehicle = true;
 		Ctx.VehicleTag = "pralus_van";
 		Ctx.BoundVehicleDistM = 0.f;
 		R.Tick(0.1f, Ctx);
-		CHECK(R.GetObjectiveIndex() == 3 && R.HideoutAhead() == "z_hideout");
+		CHECK(R.GetObjectiveIndex() == 3 && R.HideoutAhead() == "z_hideout" && R.VehicleZoneAhead().empty());
 		R.TakeCommands();
 		// Where he was arrested in the first game played on etape-4c, rue Grolee, 58 m from Nono.
 		Ctx.X = 278.4f;
@@ -703,6 +703,8 @@ static void TestHideoutNear(const std::string& Dir)
 		return Ctx;
 	};
 	FRunner R(&T);
+	CHECK(R.VehicleZoneAhead().empty() && R.Start("story_pralus_van") && R.VehicleZoneAhead() == "z_van");
+	R.Abort();
 	FContext Ctx = Chased(R);
 	Ctx.SpeedKmh = 30.f; // drives by
 	R.Tick(10.f, Ctx);

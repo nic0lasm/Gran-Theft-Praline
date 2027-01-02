@@ -82,6 +82,9 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
 - **The van**: parked in rue Édouard-Herriot, just past the junction of rue des Archers, where a queue blocked the way out, then brought against the
   kerb (`GTPKerbSide.h`, by the walkways of the passers-by) when nothing is in the way; the delivery man stands on that
   pavement. Log: `mission: the car goes against the kerb` and `story: beside the car, on the pavement`.
+- **Nothing parked ahead of it**: from the mission taken until the theft, no car is parked within 30 m of the van (`KeepParkedOff`), and
+  those that stand there go, out of sight or beyond 80 m. One parked 8 m ahead was hit a second after the start, 4 times in 15. For
+  every mission that gives a car (`spawn_vehicle`). Log: `traffic: no car parked within ...`.
 - **Delivered from a queue**: stopped for 4 s within 60 m of the end, or come on foot with the van left within 60 m, it is
   delivered (`near_m`, `near_s`, `done_near`): Lulu says to leave it there. One night test never ended, 36 m away.
 - **The ground under people**: looked for within 1.5 m of the player's street, else the person waits for him to come nearer;

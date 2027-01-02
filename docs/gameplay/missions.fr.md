@@ -82,6 +82,9 @@ g++ -std=c++17 -I GranTheftPraline/Source/GranTheftPraline/Public tools/missions
 - **La camionnette** : garée rue Édouard-Herriot, juste après le carrefour de la rue des Archers, où une file bloquait le départ, puis poussée contre le
   trottoir (`GTPKerbSide.h`, d'après les chemins des passants) si rien ne gêne ; le livreur se tient sur ce trottoir. Journal :
   `mission: the car goes against the kerb` et `story: beside the car, on the pavement`.
+- **Rien de garé devant elle** : dès la mission acceptée et jusqu'au vol, aucune voiture n'est garée à moins de 30 m de la camionnette
+  (`KeepParkedOff`), et celles qui y sont partent hors de vue ou à plus de 80 m. Une voiture garée 8 m devant était heurtée une
+  seconde après le départ, 4 fois sur 15. Vaut pour toute mission qui donne une voiture (`spawn_vehicle`). Journal : `traffic: no car parked within ...`.
 - **La livraison dans une file** : arrêté 4 s à moins de 60 m de l'arrivée, ou venu à pied avec la camionnette laissée à moins
   de 60 m, c'est livré (`near_m`, `near_s`, `done_near`) : Lulu dit de la laisser là. Un essai de nuit n'en finissait pas, à 36 m.
 - **Le sol sous les gens** : cherché à moins de 1,5 m de la rue du joueur, sinon la personne attend qu'il approche ; regardé

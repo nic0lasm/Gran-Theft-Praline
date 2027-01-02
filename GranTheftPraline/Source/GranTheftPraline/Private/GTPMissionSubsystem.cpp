@@ -377,6 +377,10 @@ void UGTPMissionSubsystem::KeepWayClear()
 	{
 		return;
 	}
+	// Nothing parked where the car he is to take pulls out: one 8 m ahead of it was hit a second after the start, 4 times in 15.
+	const GTPMission::FZone* Waits = Tables.FindZone(Runner->VehicleZoneAhead());
+	const FVector WaitsAt = !Waits ? FVector::ZeroVector : MissionCar.IsValid() ? MissionCar->GetActorLocation() : ToCm(Waits->X, Waits->Y);
+	Network->KeepParkedOff(WaitsAt, !Waits ? 0.f : MissionCar.IsValid() ? 3000.f : 3000.f + Waits->RadiusM * 100.f);
 	GTPMission::FObjective Objective;
 	const bool bObjective = GetObjective(Objective);
 	// Before he has the car: from where it waits for him, so that the streets have emptied out of his sight by then.

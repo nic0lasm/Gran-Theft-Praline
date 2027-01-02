@@ -5328,6 +5328,16 @@ void AGTPTrafficNetwork::UpdatePlayerShots(const APawn* Player)
 
 // --- Real cars parked along the streets, to steal --------------------------------
 
+void AGTPTrafficNetwork::KeepParkedOff(const FVector& Place, float RadiusCm)
+{
+	if ((RadiusCm > 0.f) != (NoParkingRadius > 0.f))
+	{
+		GTP_TRACE(LogGTPTraffic, TEXT("traffic: %s"), RadiusCm > 0.f ? *FString::Printf(TEXT("no car parked within %.0f m of %s"), RadiusCm / 100.f, *Place.ToCompactString()) : TEXT("cars are parked anywhere again"));
+	}
+	NoParkingPlace = Place;
+	NoParkingRadius = RadiusCm;
+}
+
 void AGTPTrafficNetwork::UpdateStreetParked(const APawn* Player)
 {
 	if (StreetParkedWanted < 0)
@@ -5404,6 +5414,13 @@ void AGTPTrafficNetwork::UpdateStreetParked(const APawn* Player)
 			}
 		}
 		const float Distance = static_cast<float>(FVector::Dist2D(Car->GetActorLocation(), PlayerLocation));
+		if (!StreetParked[Index].bOnRequest && IsNoParking(Car->GetActorLocation()) && (Distance > 8000.f || !IsSeenByPlayer(Car->GetActorLocation())))
+		{
+			GTP_TRACE(LogGTPTraffic, TEXT("traffic: street parked %s taken away, where a mission's car pulls out, %.0f m from the player"), *Car->GetName(), Distance / 100.f);
+			Car->Destroy();
+			StreetParked.RemoveAt(Index);
+			continue;
+		}
 		bool bAsleep = Distance > StreetParkedWakeDistance;
 		if (!bAsleep && Car->IsParkedAsleep())
 		{
@@ -5445,7 +5462,7 @@ void AGTPTrafficNetwork::UpdateStreetParked(const APawn* Player)
 		const TArray<FVector>& Points = Lanes[StreetParkedLanes[Random.RandRange(0, StreetParkedLanes.Num() - 1)]].Points;
 		const FVector& Point = Points[Random.RandRange(0, Points.Num() - 1)];
 		const double Distance = FVector::Dist2D(Point, PlayerLocation);
-		if (Distance >= 5000.0 && Distance <= 11000.0)
+		if (Distance >= 5000.0 && Distance <= 11000.0 && !IsNoParking(Point))
 		{
 			Near = Point;
 			break;
@@ -5461,9 +5478,9 @@ void AGTPTrafficNetwork::UpdateStreetParked(const APawn* Player)
 		++StreetParkedMisses;
 		return;
 	}
-	if (FVector::Dist2D(Car->GetActorLocation(), PlayerLocation) < 4000.f || IsSeenByPlayer(Car->GetActorLocation()))
+	if (FVector::Dist2D(Car->GetActorLocation(), PlayerLocation) < 4000.f || IsSeenByPlayer(Car->GetActorLocation()) || IsNoParking(Car->GetActorLocation()))
 	{
-		// Popped up close or in view: no.
+		// Popped up close or in view, or where a mission's car pulls out: no.
 		Car->Destroy();
 		return;
 	}
